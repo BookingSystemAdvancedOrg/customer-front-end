@@ -105,7 +105,7 @@ export function ticketPage(pending: Pending = false, resale = false) {
   }
 }
 
-/** Stripe.js-attrapp: Elements ritar ett stilla fält, confirmPayment lyckas. */
+/** Stripe.js-attrapp: Elements ritar ett stilla fält, confirmPayment och confirmSetup lyckas. */
 const FAKE_STRIPE = `
 window.Stripe = function Stripe() {
   function element() {
@@ -123,7 +123,8 @@ window.Stripe = function Stripe() {
   return {
     elements: function () { return { create: element, getElement: function () { return null; }, update: function () {}, submit: function () { return Promise.resolve({}); } }; },
     createToken: function () {}, createPaymentMethod: function () {}, confirmCardPayment: function () {},
-    confirmPayment: function () { window.__paid = true; return Promise.resolve({ paymentIntent: { id: 'pi_e2e', status: 'succeeded' } }); }
+    confirmPayment: function () { window.__paid = true; return Promise.resolve({ paymentIntent: { id: 'pi_e2e', status: 'succeeded' } }); },
+    confirmSetup: function () { window.__cardSaved = true; return Promise.resolve({ setupIntent: { id: 'seti_e2e', status: 'succeeded' } }); }
   };
 };
 window.Stripe.version = 3;
@@ -152,7 +153,7 @@ export async function fakeApi(page: Page, { events = true, free = false, resale 
   await page.route(`${API}/**`, async (route) => {
     const req = route.request()
     if (req.method() === 'OPTIONS') {
-      return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,DELETE', 'Access-Control-Allow-Headers': 'Content-Type,Accept' } })
+      return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,POST,DELETE', 'Access-Control-Allow-Headers': 'Content-Type,Accept,X-Manage-Token' } })
     }
     const url = new URL(req.url())
     const path = url.pathname

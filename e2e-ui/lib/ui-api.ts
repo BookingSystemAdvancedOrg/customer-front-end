@@ -2,8 +2,12 @@ import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { API, EVENT, EVENTS, LOCATION_ID, TICKET_TOKEN, fakeApi, siteConfig, ticketPage } from '../../e2e/fakeApi'
+import { guestChangeFake } from '../../packages/site-kit/src/test/guestChange'
+import type { GuestChangeFakeOptions } from '../../packages/site-kit/src/test/guestChange'
 
 export { TICKET_TOKEN, EVENT }
+/** The guest's own booking (manage link): /bokning/loc-1/r1#tok, with Ändra bokning (site-kit guestChangeFake). */
+export const MANAGE_PATH = `/bokning/${LOCATION_ID}/r1#tok`
 const dish = readFileSync(resolve(import.meta.dirname, '../fixtures/dish.jpg'))
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) })
@@ -46,15 +50,19 @@ const cateringQuote = {
 }
 const giftOffer = { amountsSek: [300, 500, 1000], customMinSek: 100, customMaxSek: 5000, validityMonths: 24 }
 
-/** All guest-site features on, with data on every page. Falls back to the e2e fakeApi for events and tickets. */
-export async function uiApi(page: Page) {
+/** All guest-site features on, with data on every page. Falls back to the e2e fakeApi for events and tickets.
+ * `change` sets up the manage page's fake backend (card from 5 people by default). */
+export async function uiApi(page: Page, change: GuestChangeFakeOptions = {}) {
   await fakeApi(page)
+  const manage = guestChangeFake({ locationId: LOCATION_ID, ...change })
   await page.route('https://img.e2e.test/**', (r) => r.fulfill({ status: 200, contentType: 'image/jpeg', body: dish }))
   await page.route(`${API}/**`, async (route) => {
     const req = route.request()
     if (req.method() === 'OPTIONS') return route.fallback()
     const u = new URL(req.url())
     const p = u.pathname
+    const answer = manage.handle(req.method(), p + u.search, req.headers(), req.postData() ? req.postDataJSON() : undefined)
+    if (answer) return route.fulfill(json(answer.body, answer.status))
     if (p === '/site-config') {
       const c = siteConfig(true)
       return route.fulfill(json({ ...c, tenant: { ...c.tenant, features: { reservations: true, ordering: true, catering: true, giftCards: true, waitlist: true, events: true, terminal: false }, branding: { tagline: 'God mat i stan sedan 1998' } }, locations: [{ ...c.locations[0], ...info, waitlist: { publicJoin: true } }] }))

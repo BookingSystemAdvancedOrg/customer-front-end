@@ -6,6 +6,17 @@ CSS variable or class name a site styles) is a major version.
 
 ## Unreleased
 
+- Ändra bokning review fixes: confirm errors after the card step use the
+  change texts (no dead card form, no second SetupIntent confirm), a still
+  held pick is let go on changed_retry, bookings above the online maximum
+  are changed by the restaurant, party or day changes keep the time and
+  table while they fit, bfcache return shows the picker, "1 person".
+- Ändra bokning on the manage page (site-kit 0.6.3): the guest changes party
+  size, day, time or table with the Boka bord picker, the pick is held for 15
+  minutes with the countdown, before and after and the new card guarantee
+  fees are shown, a new party that needs a card gets the card step first,
+  and Behåll bokningen lets the pick go. `bookingApi` change routes,
+  `GuaranteeStep` `mode="change"`, `testing.guestChangeFake()`.
 - Table picker (step 3, 2D and 3D): tables that can be booked for the party
   are warm and light and breathe slowly (2.4 s, all in step); tables of the
   wrong size are dimmed and their title and tap say "För litet bord för 6" /
