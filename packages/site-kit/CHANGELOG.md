@@ -6,6 +6,10 @@ CSS variable or class name a site styles) is a major version.
 
 ## Unreleased
 
+- Dish popup (`DishSheet`, new export) on the menu and on catering: photo or
+  letter plate, name, description, allergens, diet and price; catering
+  dishes show their photo (`imageKey`, `imageFocus`) and keep their own
+  price and the Portioner or Gäster field (site-kit 0.7.0).
 - Ändra bokning review fixes: confirm errors after the card step use the
   change texts (no dead card form, no second SetupIntent confirm), a still
   held pick is let go on changed_retry, bookings above the online maximum
