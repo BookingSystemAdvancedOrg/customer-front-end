@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { VIEWPORTS, CROSS_BROWSER, VISUAL, fullAudit, axeIssues, focusIssues, assertNoIssues, record, setTheme, STABLE_CSS, type Issue } from './lib/ui-audit'
-import { uiApi, EVENT, TICKET_TOKEN } from './lib/ui-api'
+import { uiApi, EVENT, MANAGE_PATH, TICKET_TOKEN } from './lib/ui-api'
 
 /** Every guest-site route x every screen size x light/dark. */
 export const PAGES: { name: string; path: string }[] = [
@@ -20,6 +20,7 @@ export const PAGES: { name: string; path: string }[] = [
   { name: 'evenemang', path: '/evenemang' },
   { name: 'evenemang-detalj', path: `/evenemang/${EVENT.eventId ?? '01JEVENTVINPROVNING0000001'}` },
   { name: 'biljett', path: `/biljett#${TICKET_TOKEN}` },
+  { name: 'bokning', path: MANAGE_PATH },
   { name: 'okand-sida', path: '/finns-inte' },
 ]
 
