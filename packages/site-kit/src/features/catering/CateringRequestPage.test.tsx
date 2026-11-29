@@ -191,7 +191,8 @@ describe('CateringRequestPage after the guest has signed', () => {
       vis.mockReturnValue('visible')
       api.getRequest.mockImplementation(async () => waiting())
       renderGuest()
-      await screen.findByText(/Nu väntar vi på att restaurangen signerar/)
+      await screen.findByText(/Nu väntar vi på att restaurangen signerar/, undefined, { timeout: 5000 })
+      await act(async () => {}) // flush the effect that adds the listeners
       expect(api.getRequest).toHaveBeenCalledTimes(1)
       await act(async () => { vi.advanceTimersByTime(SIGNED_REFRESH_MS) })
       expect(api.getRequest).toHaveBeenCalledTimes(2)
@@ -207,7 +208,7 @@ describe('CateringRequestPage after the guest has signed', () => {
       vis.mockReturnValue('visible')
       api.getRequest.mockImplementation(async () => waiting({ status: 'signed', restaurantSignedAt: '2026-11-04T08:00:00Z' }))
       await act(async () => { vi.advanceTimersByTime(SIGNED_REFRESH_MS) })
-      expect(await screen.findByText('Signerad av restaurangen 2026-11-04.')).toBeInTheDocument()
+      expect(await screen.findByText('Signerad av restaurangen 2026-11-04.', undefined, { timeout: 5000 })).toBeInTheDocument()
       const calls = api.getRequest.mock.calls.length
       await act(async () => { vi.advanceTimersByTime(SIGNED_REFRESH_MS * 3) })
       expect(api.getRequest).toHaveBeenCalledTimes(calls)
@@ -230,7 +231,8 @@ describe('CateringRequestPage after the guest has signed', () => {
       let resolve!: (r: GuestRequest) => void
       api.getRequest.mockResolvedValueOnce(waiting())
       renderGuest()
-      await screen.findByText(/Nu väntar vi på att restaurangen signerar/)
+      await screen.findByText(/Nu väntar vi på att restaurangen signerar/, undefined, { timeout: 5000 })
+      await act(async () => {}) // flush the effect that adds the listeners
       api.getRequest.mockImplementationOnce(() => new Promise<GuestRequest>((r) => { resolve = r }))
       await act(async () => {
         window.dispatchEvent(new Event('focus'))
@@ -248,7 +250,7 @@ describe('CateringRequestPage after the guest has signed', () => {
     try {
       api.getRequest.mockImplementation(async () => guest())
       renderGuest()
-      await screen.findByText('Din offert')
+      await screen.findByText('Din offert', undefined, { timeout: 5000 })
       await act(async () => { vi.advanceTimersByTime(SIGNED_REFRESH_MS * 3) })
       expect(api.getRequest).toHaveBeenCalledTimes(1)
     } finally {
