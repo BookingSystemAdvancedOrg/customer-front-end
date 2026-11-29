@@ -18,6 +18,7 @@ import {
   ALLERGEN_LABEL,
   DIETARY_LABEL,
   createRequest,
+  errorField,
   errorMessage,
   firstDate,
   getCateringMenu,
@@ -27,6 +28,7 @@ import {
   kronor,
   nextTier,
   rememberToken,
+  splitPortions,
 } from './cateringApi'
 import type { CateringDish, CateringMenu, CateringSettings, EquipmentReturn, Quote, QuoteInput, Tier } from './cateringApi'
 import { FlowSteps } from '../../shared/FlowSteps'
@@ -37,8 +39,9 @@ import { DateInput, TimeInput, formatDate } from '../../shared/DateInput'
 import { SkelCard } from '../../shared/Skeleton'
 import { Plate } from '../../shared/Plate'
 import { DishSheet } from '../../shared/DishSheet'
+import { CateringLines, CateringTotals } from './CateringTotals'
 
-const STEPS = [{ label: 'Meny' }, { label: 'När & var' }, { label: 'Uppgifter' }, { label: 'Skicka' }]
+const STEPS = [{ label: 'Meny' }, { label: 'Leverans' }, { label: 'Uppgifter' }, { label: 'Skicka' }]
 /** Väntetid efter senaste ändringen innan priset hämtas på nytt. */
 export const QUOTE_DEBOUNCE_MS = 350
 
@@ -76,18 +79,62 @@ const EMPTY: Form = {
 
 const addressComplete = (f: Form) => Boolean(f.street.trim() && /^\d{3} ?\d{2}$/.test(f.postalCode.trim()) && f.city.trim())
 
-/** Fältet som ska markeras och få fokus (null när inget enskilt fält är fel). */
-type FieldKey = keyof Form | null
+/**
+ * Fältet som ska markeras och få fokus (null när inget enskilt fält är fel):
+ * ett fält i formuläret, 'split' (brytaren) eller 'percent' (alla
+ * procentrutor; fokus på den första).
+ */
+type FieldKey = keyof Form | 'split' | 'percent' | null
 const ERROR_ID = 'catering-error'
 const SHEET_QTY_ID = 'catering-sheet-qty'
+const SPLIT_LEFT_ID = 'catering-split-left'
+/** Minuter Leverans måste ligga fram i tiden när den är i dag (som servern). */
+const MIN_MINUTES_AHEAD = 60
 
-function check(form: Form, guests: number, minGuests: number, chosen: number, dates: { min: string; max: string }): { field: FieldKey; message: string } | null {
+const percentId = (id: string) => `catering-percent-${id.slice(2)}`
+
+/** Klockan i Stockholm i minuter sedan midnatt. */
+function stockholmMinutes(now: Date): number {
+  const [h, m] = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', hour: '2-digit', minute: '2-digit',
+    hourCycle: 'h23' }).format(now).split(':').map(Number)
+  return h * 60 + m
+}
+
+/** Portioner som heltal i procent (största rest): tillsammans exakt 100, varje rätt minst 1. */
+function toPercents(weights: number[]): number[] {
+  const total = weights.reduce((a, b) => a + b, 0)
+  const exact = weights.map((w) => (w * 100) / total)
+  const out = exact.map((e) => Math.max(1, Math.floor(e)))
+  let left = 100 - out.reduce((a, b) => a + b, 0)
+  const order = exact.map((_, i) => i).sort((a, b) => (exact[b] % 1) - (exact[a] % 1) || a - b)
+  for (let k = 0; left > 0; k = (k + 1) % order.length, left--) out[order[k]] += 1
+  for (; left < 0; left++) out[out.indexOf(Math.max(...out))] -= 1
+  return out
+}
+
+interface Split {
+  on: boolean
+  /** Antal rätter med en andel, och hur mycket som är fördelat. */
+  count: number
+  sum: number
+}
+
+function check(form: Form, guests: number, minGuests: number, chosen: number, dates: { min: string; max: string },
+  split: Split, now: Date = new Date()): { field: FieldKey; message: string } | null {
   const fail = (field: FieldKey, message: string) => ({ field, message })
   if (!guests) return fail('guests', 'Fyll i antal gäster.')
   if (guests < minGuests) return fail('guests', `Minst ${minGuests} gäster.`)
+  if (split.on && split.count === 0) return fail('split', 'Välj minst en rätt att fördela, eller stäng av Fördela mängden.')
   if (chosen === 0) return fail(null, 'Välj minst ett paket eller en rätt.')
+  if (split.on && split.sum !== 100) return fail('percent', `Procenten ska bli 100 tillsammans. Nu är det ${split.sum} %.`)
   if (!form.deliveryDate) return fail('deliveryDate', `Välj ett datum mellan ${formatDate(dates.min)} och ${formatDate(dates.max)}.`)
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(form.deliveryTime)) return fail('deliveryTime', 'Välj en tid.')
+  if (form.deliveryDate === firstDate(0, now)) {
+    const [h, m] = form.deliveryTime.split(':').map(Number)
+    if (h * 60 + m < stockholmMinutes(now) + MIN_MINUTES_AHEAD) {
+      return fail('deliveryTime', 'Välj en tid som är minst en timme fram i tiden.')
+    }
+  }
   if (form.fulfilment === 'delivery' && !addressComplete(form)) {
     const field = !form.street.trim() ? 'street' : !/^\d{3} ?\d{2}$/.test(form.postalCode.trim()) ? 'postalCode' : 'city'
     return fail(field, 'Fyll i leveransadressen (gata, postnummer och ort).')
@@ -119,14 +166,16 @@ function Tags({ allergens, dietary }: { allergens?: string[]; dietary?: string[]
 }
 
 /**
- * Cateringkalkylen: gästen anger antal gäster, väljer paket (pris per gäst)
- * och rätter (pris per portion), datum, avhämtning eller leverans och sina
- * uppgifter, och skickar en förfrågan. Priset räknas alltid av servern
- * (getQuote) och visas som ett uppskattat pris; restaurangen svarar med en
- * offert som båda signerar (CateringRequestPage).
+ * Cateringkalkylen: gästen anger antal gäster, väljer paket (antal gäster)
+ * och rätter (portioner, eller med "Fördela mängden" en andel i procent),
+ * Leverans (datum och tid), avhämtning eller leverans och sina uppgifter,
+ * och skickar en förfrågan. Priset räknas alltid av servern (getQuote) och
+ * visas bara som tre summor (pris exkl. moms, moms, totalt): aldrig ett pris
+ * per rätt (D4). Restaurangen svarar med en offert som gästen signerar först
+ * och restaurangen sedan (CateringRequestPage).
  *
- * Innan restaurangen har lagt upp en cateringmeny visas den vanliga menyn
- * (rätter per portion), som tidigare.
+ * Innan restaurangen har lagt upp en cateringmeny visas den vanliga menyns
+ * rätter (utan pris), som tidigare.
  */
 export default function CateringPage() {
   const cartRef = useStickyCart<HTMLElement>()
@@ -147,6 +196,10 @@ export default function CateringPage() {
   const [loadError, setLoadError] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [quantities, setQuantities] = useState<Record<string, number>>({})
+  /** "Fördela mängden": andel i procent per rätt (samma id som quantities), av som standard. */
+  const [split, setSplit] = useState(false)
+  const [percents, setPercents] = useState<Record<string, number>>({})
+  const [lastShare, setLastShare] = useState<string | null>(null)
   const [form, setForm] = useState<Form>(EMPTY)
   const [error, setError] = useState<string | null>(null)
   const [badField, setBadField] = useState<FieldKey>(null)
@@ -198,16 +251,26 @@ export default function CateringPage() {
   const guests = Number(form.guests) || 0
   const dishById = useMemo(() => new Map(cateringMenu.dishes.map((d) => [d.dishId, d])), [cateringMenu])
   const legacyIds = useMemo(() => new Set(legacyMenu.map((d) => d.menuItemId)), [legacyMenu])
+  /** Rätternas mängd: portioner, eller andel i procent när mängden är fördelad. */
+  const share = (id: string) => (split ? percents[id] : quantities[id]) || 0
   const packages = cateringMenu.packages.map((p) => ({ id: `p:${p.packageId}`, p })).filter(({ id }) => quantities[id] > 0)
-  const dishes = cateringMenu.dishes.map((d) => ({ id: `d:${d.dishId}`, d })).filter(({ id }) => quantities[id] > 0)
-  const legacy = [...legacyIds].filter((id) => quantities[`m:${id}`] > 0)
+  const dishes = cateringMenu.dishes.map((d) => ({ id: `d:${d.dishId}`, d })).filter(({ id }) => share(id) > 0)
+  const legacy = [...legacyIds].filter((id) => share(`m:${id}`) > 0)
   const chosenCount = packages.length + dishes.length + legacy.length
+  const shareIds = [...dishes.map(({ id }) => id), ...legacy.map((id) => `m:${id}`)]
+  const percentSum = split ? shareIds.reduce((sum, id) => sum + (percents[id] || 0), 0) : 0
+  const splitDone = !split || (shareIds.length > 0 && percentSum === 100)
+  const estimated = split && guests > 0 && percentSum === 100
+    ? new Map(splitPortions(guests, shareIds.map((id) => percents[id])).map((n, i) => [shareIds[i], n]))
+    : new Map<string, number>()
+  const amount = (id: string) => (split ? { percent: percents[id] } : { quantity: quantities[id] })
 
-  const selection: Omit<QuoteInput, 'fulfilment'> | null = guests >= minGuests && chosenCount > 0 ? {
+  const selection: Omit<QuoteInput, 'fulfilment'> | null = guests >= minGuests && chosenCount > 0 && splitDone ? {
     guests,
+    ...(split ? { split: true } : {}),
     ...(packages.length ? { packages: packages.map(({ id, p }) => ({ packageId: p.packageId, quantity: quantities[id] })) } : {}),
-    ...(dishes.length ? { dishes: dishes.map(({ id, d }) => ({ dishId: d.dishId, quantity: quantities[id] })) } : {}),
-    ...(legacy.length ? { items: legacy.map((id) => ({ menuItemId: id, quantity: quantities[`m:${id}`] })) } : {}),
+    ...(dishes.length ? { dishes: dishes.map(({ id, d }) => ({ dishId: d.dishId, ...amount(id) })) } : {}),
+    ...(legacy.length ? { items: legacy.map((id) => ({ menuItemId: id, ...amount(`m:${id}`) })) } : {}),
   } : null
   const address = form.fulfilment === 'delivery' && addressComplete(form)
     ? { street: form.street.trim(), postalCode: form.postalCode.trim(), city: form.city.trim() } : undefined
@@ -259,14 +322,62 @@ export default function CateringPage() {
     setError(null)
   }
 
+  function setPercent(id: string, text: string) {
+    const value = Math.min(100, Number(text.replace(/\D/g, '').slice(0, 3)) || 0)
+    setPercents((p) => ({ ...p, [id]: value }))
+    setLastShare(value > 0 ? id : null)
+    setError(null)
+    setBadField(null)
+  }
+
+  /** Brytaren: andelarna börjar från de portioner som redan är ifyllda, och tvärtom. */
+  function toggleSplit(on: boolean) {
+    const ids = [...cateringMenu.dishes.map((d) => `d:${d.dishId}`), ...[...legacyIds].map((id) => `m:${id}`)]
+    if (on) {
+      const chosen = ids.filter((id) => quantities[id] > 0)
+      const total = chosen.reduce((sum, id) => sum + quantities[id], 0)
+      const parts = total ? toPercents(chosen.map((id) => quantities[id])) : []
+      setPercents(Object.fromEntries(chosen.map((id, i) => [id, parts[i]])))
+    } else {
+      const chosen = ids.filter((id) => percents[id] > 0)
+      const sum = chosen.reduce((s, id) => s + percents[id], 0)
+      if (guests > 0 && sum === 100) {
+        const parts = splitPortions(guests, chosen.map((id) => percents[id]))
+        setQuantities((q) => ({ ...q, ...Object.fromEntries(ids.map((id) => [id, 0])),
+          ...Object.fromEntries(chosen.map((id, i) => [id, parts[i]])) }))
+      }
+    }
+    setSplit(on)
+    setLastShare(null)
+    setError(null)
+    setBadField(null)
+  }
+
+  /** "Fördela resten": det som är kvar läggs på den senast ändrade rätten, annars den sista. */
+  function fillRest() {
+    const left = 100 - percentSum
+    const target = lastShare && percents[lastShare] > 0 ? lastShare : shareIds[shareIds.length - 1]
+    if (left <= 0 || !target) return
+    setPercents((p) => ({ ...p, [target]: (p[target] || 0) + left }))
+    setError(null)
+    setBadField(null)
+  }
+
+  /** Visa felet vid fältet: markera det och flytta fokus dit. */
+  function showAt(key: FieldKey, message: string) {
+    setError(message)
+    setBadField(key)
+    const id = key === 'percent' ? (shareIds[0] ? percentId(shareIds[0]) : 'catering-split') : key ? `catering-${key}` : null
+    if (id) document.getElementById(id)?.focus()
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!settings) return
-    const problem = check(form, guests, minGuests, chosenCount, { min: minDate, max: maxDate })
+    const problem = check(form, guests, minGuests, chosenCount, { min: minDate, max: maxDate },
+      { on: split, count: shareIds.length, sum: percentSum })
     if (problem) {
-      setError(problem.message)
-      setBadField(problem.field)
-      if (problem.field) document.getElementById(`catering-${problem.field}`)?.focus()
+      showAt(problem.field, problem.message)
       return
     }
     if (!form.equipmentReturn || !quoteInput) return
@@ -295,7 +406,12 @@ export default function CateringPage() {
       rememberToken(created.requestId, created.token)
       navigate(`/catering/${created.locationId}/${created.requestId}?skickad=1`)
     } catch (err) {
-      setError(errorMessage(err, phone))
+      // Servern pekar ut fältet ({"field": "deliveryTime"}): felet visas där.
+      const at = errorField(err)
+      const key: FieldKey = at === 'split' || at === 'percent' ? (split ? 'percent' : null)
+        : at === 'deliveryAddress' ? 'street'
+          : at && at in EMPTY ? (at as keyof Form) : null
+      showAt(key && (key === 'percent' || document.getElementById(`catering-${key}`)) ? key : null, errorMessage(err, phone))
     } finally {
       setBusy(false)
     }
@@ -333,6 +449,39 @@ export default function CateringPage() {
       onChange={(e) => setQty(id, Number(e.target.value))}
     />
   )
+  /** Andel i procent för en rätt (Fördela mängden). */
+  const percentInput = (id: string, name: string, inputId?: string) => {
+    const own = inputId ?? percentId(id)
+    const bad = badField === 'percent'
+    return (
+      <span className="catering-percent">
+        {!inputId && <label className="sr-only" htmlFor={own}>{`Andel för ${name} (%)`}</label>}
+        <input
+          id={own}
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={3}
+          value={percents[id] || ''}
+          placeholder="0"
+          aria-invalid={bad || undefined}
+          aria-describedby={bad ? ERROR_ID : SPLIT_LEFT_ID}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => setPercent(id, e.target.value)}
+        />
+        <span aria-hidden="true">%</span>
+      </span>
+    )
+  }
+  /** Rättens fält: portioner, eller andel när mängden är fördelad. */
+  const dishInput = (id: string, name: string, inputId?: string) =>
+    split ? percentInput(id, name, inputId) : qtyInput(id, `Portioner ${name}`, inputId)
+  /** Ungefär så många portioner blir andelen (bara när allt är fördelat). */
+  const shareNote = (id: string) => (
+    <span className="dish-price catering-share">
+      {split && estimated.get(id) ? `≈ ${estimated.get(id)} portioner` : ''}
+    </span>
+  )
   /** Antal gäster för ett paket, med "Alla N" när det inte redan är alla. */
   const packageQty = (id: string, name: string, inputId?: string) => (
     <>
@@ -358,8 +507,16 @@ export default function CateringPage() {
     </h3>
   )
   const packageImage = (dishes: CateringDish[]) => dishes.find((d) => menuImageUrl(d.imageKey))
+  // Rengöringsavgiften per bleck (äldre API: en fast avgift).
+  const perTray = settings.cleaningFeePerTray
+  const notCleanedLabel = perTray != null
+    ? (perTray > 0 ? `Ej rengjord utrustning (${kronor(perTray * 100)} per bleck)` : 'Ej rengjord utrustning (ingen extra kostnad)')
+    : 'Ej rengjord utrustning (rengöringsavgift tillkommer)'
+  const notCleanedHint = perTray != null
+    ? (perTray > 0 ? 'Ett bleck är en stor form med mat, cirka 14 portioner. Restaurangen räknar antalet.' : '')
+    : (settings.cleaningFee ?? 0) > 0 ? kronor((settings.cleaningFee ?? 0) * 100) : ''
 
-  /** Rutan för den valda raden: cateringens eget pris och samma antal som raden. */
+  /** Rutan för den valda raden: samma antal (eller andel) som raden, inget pris. */
   function renderSheet() {
     if (!sheet) return null
     const [kind, key] = [sheet.slice(0, 1), sheet.slice(2)]
@@ -374,8 +531,7 @@ export default function CateringPage() {
         p.minGuests ? `Från ${p.minGuests} gäster` : ''].filter(Boolean).join('\n')
       return (
         <DishSheet key={sheet} name={p.name} description={contents} imageKey={photo?.imageKey} imageFocus={photo?.imageFocus}
-          allergens={[...new Set(inside.flatMap((d) => d.allergens ?? []))]}
-          priceText={`${kronor(Math.round(p.pricePerGuest * 100))} per gäst`} onClose={close}>
+          allergens={[...new Set(inside.flatMap((d) => d.allergens ?? []))]} onClose={close}>
           <div className="dish-sheet-qty">
             <label htmlFor={SHEET_QTY_ID}>Gäster</label>
             <span className="catering-qty">{packageQty(sheet, p.name, SHEET_QTY_ID)}</span>
@@ -388,14 +544,12 @@ export default function CateringPage() {
     const m = kind === 'm' ? legacyMenu.find((x) => x.menuItemId === key) : undefined
     const item = d ?? m
     if (!item) return null
-    const price = d ? d.pricePerPortion : m!.price
     return (
       <DishSheet key={sheet} name={item.name} description={item.description} imageKey={item.imageKey}
-        imageFocus={item.imageFocus} allergens={item.allergens} dietary={d?.dietary}
-        priceText={`${kronor(Math.round(price * 100))} per portion`} onClose={close}>
+        imageFocus={item.imageFocus} allergens={item.allergens} dietary={d?.dietary} onClose={close}>
         <div className="dish-sheet-qty">
-          <label htmlFor={SHEET_QTY_ID}>Portioner</label>
-          <span className="catering-qty">{qtyInput(sheet, `Portioner ${item.name}`, SHEET_QTY_ID)}</span>
+          <label htmlFor={SHEET_QTY_ID}>{split ? 'Andel (%)' : 'Portioner'}</label>
+          <span className="catering-qty">{dishInput(sheet, item.name, SHEET_QTY_ID)}</span>
         </div>
         {done}
       </DishSheet>
@@ -408,7 +562,7 @@ export default function CateringPage() {
         <p className="hero-kicker">Catering</p>
         <h1>Räkna på catering</h1>
         <p className="hero-sub">
-          Ange antal gäster, välj meny och se ett uppskattat pris direkt. Du får en offert som du godkänner med BankID.
+          Ange antal gäster, välj meny och se ett uppskattat pris direkt. Du får en offert som du signerar med BankID.
         </p>
         <FlowSteps steps={STEPS} current={stepAt} label="Catering" />
       </section>
@@ -432,7 +586,7 @@ export default function CateringPage() {
           {cateringMenu.packages.length > 0 && (
             <section aria-label="Paket">
               <h2 className="menu-content-title">Paket</h2>
-              <p className="order-hint">Pris per gäst. Fyll i hur många gäster som ska ha paketet.</p>
+              <p className="order-hint">Fyll i hur många gäster som ska ha paketet.</p>
               <ul className="dish-list catering-dishes">
                 {cateringMenu.packages.map((p) => {
                   const id = `p:${p.packageId}`
@@ -448,13 +602,28 @@ export default function CateringPage() {
                         <Tags allergens={[...new Set(inside.flatMap((d) => d.allergens ?? []))]} />
                         {p.minGuests ? <p className="dish-desc">Från {p.minGuests} gäster</p> : null}
                       </div>
-                      <span className="dish-price">{`${kronor(Math.round(p.pricePerGuest * 100))} per gäst`}</span>
+                      <span className="dish-price" />
                       <span className="catering-qty">{packageQty(id, p.name)}</span>
                     </li>
                   )
                 })}
               </ul>
             </section>
+          )}
+
+          {(cateringMenu.dishes.length > 0 || legacyMenu.length > 0) && (
+            <div className="catering-split">
+              <label className="catering-switch">
+                <input type="checkbox" role="switch" id="catering-split" checked={split}
+                  aria-invalid={badField === 'split' || undefined}
+                  aria-describedby={badField === 'split' ? ERROR_ID : 'catering-split-hint'}
+                  onChange={(e) => toggleSplit(e.target.checked)} />
+                <span>Fördela mängden (valfritt)</span>
+              </label>
+              <p className="order-hint" id="catering-split-hint">
+                Välj hur stor del av maten varje rätt ska vara. Annars väljer restaurangen.
+              </p>
+            </div>
           )}
 
           {cateringMenu.dishes.length > 0 && (
@@ -469,8 +638,8 @@ export default function CateringPage() {
                       {d.description && <p className="dish-desc">{d.description}</p>}
                       <Tags allergens={d.allergens} dietary={d.dietary} />
                     </div>
-                    <span className="dish-price">{`${kronor(Math.round(d.pricePerPortion * 100))} per portion`}</span>
-                    <span className="catering-qty">{qtyInput(`d:${d.dishId}`, `Portioner ${d.name}`)}</span>
+                    {shareNote(`d:${d.dishId}`)}
+                    <span className="catering-qty">{dishInput(`d:${d.dishId}`, d.name)}</span>
                   </li>
                 ))}
               </ul>
@@ -488,13 +657,25 @@ export default function CateringPage() {
                       {openButton(`m:${dish.menuItemId}`, dish.name)}
                       {dish.description && <p className="dish-desc">{dish.description}</p>}
                     </div>
-                    <span className="dish-price">{`${kronor(Math.round(dish.price * 100))} per portion`}</span>
-                    <span className="catering-qty">{qtyInput(`m:${dish.menuItemId}`, `Portioner ${dish.name}`)}</span>
+                    {shareNote(`m:${dish.menuItemId}`)}
+                    <span className="catering-qty">{dishInput(`m:${dish.menuItemId}`, dish.name)}</span>
                   </li>
                 ))}
               </ul>
             </section>
           ))}
+
+          {split && (
+            <div className="catering-split-left">
+              <p role="status" aria-live="polite" id={SPLIT_LEFT_ID}>
+                {percentSum > 100 ? `Du har fördelat ${percentSum - 100} % för mycket.` : `Kvar att fördela: ${100 - percentSum} %`}
+              </p>
+              <button type="button" className="btn-secondary" disabled={percentSum >= 100 || shareIds.length === 0}
+                onClick={fillRest}>
+                Fördela resten
+              </button>
+            </div>
+          )}
 
           {chosenCount === 0 || guests < minGuests ? (
             <p className="notice catering-next" role="status">
@@ -502,34 +683,38 @@ export default function CateringPage() {
             </p>
           ) : (
           <>
-          <section className="catering-details" aria-label="När och var">
-            <h2 className="catering-step-title">2. När och var</h2>
+          <section className="catering-details" aria-label="Leverans">
+            <h2 className="catering-step-title">2. Leverans</h2>
+            <fieldset className="catering-when" aria-describedby="catering-when-hint">
+              <legend>Leverans</legend>
+              <p className="order-hint" id="catering-when-hint">När vill du ha maten?</p>
+              <div className="booking-grid">
+                <label className="booking-field">
+                  Datum
+                  <DateInput min={minDate} max={maxDate}
+                    value={form.deliveryDate} {...field('deliveryDate')}
+                    onChange={(e) => set('deliveryDate', e.target.value)} />
+                </label>
+                <label className="booking-field">
+                  Tid
+                  <TimeInput value={form.deliveryTime} {...field('deliveryTime')} onChange={(e) => set('deliveryTime', e.target.value)} />
+                </label>
+              </div>
+              {quote?.earliestDate && (
+                <p className="order-hint">{`Tidigast ${new Date(`${quote.earliestDate}T12:00:00Z`).toLocaleDateString('sv-SE',
+                  { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Stockholm' })} för ${guests} gäster.`}</p>
+              )}
+            </fieldset>
             {settings.pickup && settings.delivery && (
-              <div className="segmented" role="radiogroup" aria-label="Avhämtning eller leverans">
+              <div className="segmented" role="radiogroup" aria-label="Hur maten kommer till er">
                 {(['delivery', 'pickup'] as const).map((v) => (
                   <label key={v} className={form.fulfilment === v ? 'on' : ''}>
                     <input type="radio" name="fulfilment" checked={form.fulfilment === v}
                       onChange={() => set('fulfilment', v)} />
-                    {v === 'delivery' ? 'Leverans' : 'Avhämtning'}
+                    {v === 'delivery' ? 'Levereras till en adress' : 'Hämtas hos restaurangen'}
                   </label>
                 ))}
               </div>
-            )}
-            <div className="booking-grid">
-              <label className="booking-field">
-                Datum
-                <DateInput min={minDate} max={maxDate}
-                  value={form.deliveryDate} {...field('deliveryDate')}
-                  onChange={(e) => set('deliveryDate', e.target.value)} />
-              </label>
-              <label className="booking-field">
-                Tid
-                <TimeInput value={form.deliveryTime} {...field('deliveryTime')} onChange={(e) => set('deliveryTime', e.target.value)} />
-              </label>
-            </div>
-            {quote && (
-              <p className="order-hint">{`Tidigast ${new Date(`${quote.earliestDate}T12:00:00Z`).toLocaleDateString('sv-SE',
-                { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Stockholm' })} för ${guests} gäster.`}</p>
             )}
             {form.fulfilment === 'delivery' && (
               <>
@@ -559,11 +744,9 @@ export default function CateringPage() {
                     {...(i === 0 ? field('equipmentReturn') : { 'aria-invalid': badField === 'equipmentReturn' || undefined })}
                     onChange={() => set('equipmentReturn', v)} />
                   <span>
-                    {v === 'cleaned'
-                      ? 'Rengjord utrustning (ingen extra kostnad)'
-                      : 'Ej rengjord utrustning (rengöringsavgift tillkommer)'}
-                    {v === 'not_cleaned' && (settings.cleaningFee ?? 0) > 0 && (
-                      <span className="equipment-return-fee">{kronor((settings.cleaningFee ?? 0) * 100)}</span>
+                    {v === 'cleaned' ? 'Rengjord utrustning (ingen extra kostnad)' : notCleanedLabel}
+                    {v === 'not_cleaned' && notCleanedHint && (
+                      <span className={`equipment-return-fee${perTray != null ? ' equipment-return-hint' : ''}`}>{notCleanedHint}</span>
                     )}
                   </span>
                 </label>
@@ -587,8 +770,8 @@ export default function CateringPage() {
             </div>
             <p className="cell-muted">
               {form.customerType === 'private'
-                ? 'Du betalar online efter att du godkänt offerten.'
-                : `Ni får en faktura med ${settings.paymentTermsDays} dagars betalningsvillkor.`}
+                ? 'Du betalar online här på sidan när både du och restaurangen har signerat offerten.'
+                : 'Ni får en faktura. I offerten står det vilken dag den ska vara betald senast.'}
             </p>
             <div className="booking-grid">
               {form.customerType === 'company' && (
@@ -647,36 +830,19 @@ export default function CateringPage() {
           <h2>Kalkyl{guests > 0 && ` · ${guests} gäster`}</h2>
           {!quote ? (
             <p className="cart-empty" role="status">
-              {quoteError ?? (selection ? 'Räknar…' : `Fyll i antal gäster (minst ${minGuests}) och välj paket eller rätter.`)}
+              {quoteError ?? (selection ? 'Räknar…'
+                : split && guests >= minGuests && shareIds.length > 0
+                  ? `Fördela 100 % mellan rätterna för att se priset. Kvar: ${100 - percentSum} %.`
+                  : `Fyll i antal gäster (minst ${minGuests}) och välj paket eller rätter.`)}
             </p>
           ) : (
             <>
-              <ul className={`cart-list${quoting ? ' is-stale' : ''}`}>
-                {quote.lines.map((l) => (
-                  <li key={`${l.kind}:${l.packageId ?? l.dishId ?? l.menuItemId}`}>
-                    <span className="cart-item-name" translate="no">{`${l.quantity} × ${l.name}`}</span>
-                    <span />
-                    <span className="cart-item-price">{kronor(l.unitPrice * l.quantity)}</span>
-                  </li>
-                ))}
-              </ul>
-              {quote.discount > 0 && (
-                <div className="cart-total catering-discount">
-                  <span>Rabatt {quote.tierName} (-{quote.discountPercent} %)</span>
-                  <span>-{kronor(quote.discount)}</span>
-                </div>
-              )}
-              {form.fulfilment === 'delivery' && (
-                <div className="cart-total">
-                  <span>Leverans{quote.distanceKm != null && ` (${String(quote.distanceKm).replace('.', ',')} km)`}</span>
-                  <span>{quote.deliveryFeeManual ? (address ? 'Sätts i offerten' : 'Ange adress') : kronor(quote.deliveryFee)}</span>
-                </div>
-              )}
-              {(quote.cleaningFee ?? 0) > 0 && (
-                <div className="cart-total"><span>Rengöringsavgift</span><span>{kronor(quote.cleaningFee)}</span></div>
-              )}
-              <div className="cart-total"><span>Uppskattat pris inkl. moms</span><span>{kronor(quote.total)}</span></div>
-              <p className="cart-note">Varav moms {quote.vatRate} %: {kronor(quote.vat)}</p>
+              <CateringLines lines={quote.lines} stale={quoting} />
+              <CateringTotals totals={quote} estimate
+                delivery={form.fulfilment === 'delivery' ? {
+                  label: `Leveransavgift${quote.distanceKm != null ? ` (${String(quote.distanceKm).replace('.', ',')} km)` : ''}`,
+                  value: quote.deliveryFeeManual ? (address ? 'Sätts i offerten' : 'Ange adress') : kronor(quote.deliveryFee),
+                } : null} />
               {quoteError && <p className="notice error" role="alert">{quoteError}</p>}
             </>
           )}

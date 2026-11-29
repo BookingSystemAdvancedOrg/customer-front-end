@@ -17,14 +17,14 @@ vi.mock('./cateringApi', async (orig) => {
 })
 vi.mock('qrcode', () => ({ default: { toDataURL: (d: string) => Promise.resolve(`data:qr,${d}`) } }))
 
-const TOTALS = { subtotal: 150000, discountPercent: 0, discount: 0, deliveryFee: 0, total: 150000, vat: 16071 }
+const TOTALS = { discountPercent: 0, deliveryFee: 0, totalExVat: 133929, total: 150000, vat: 16071, vatRate: 12 }
 function guest(extra: Partial<GuestRequest> = {}): GuestRequest {
   return {
     requestId: 'req-1', locationId: 'loc-1', status: 'offer_sent', customerType: 'private', customerName: 'Anna Andersson',
     deliveryDate: '2026-11-20', deliveryTime: '12:00', fulfilment: 'pickup',
-    request: { lines: [{ name: 'Lasagne', unitPrice: 5000, quantity: 30 }], portions: 30, ...TOTALS },
-    offer: { version: 1, lines: [{ name: 'Lasagne', unitPrice: 5000, quantity: 30 }], totals: TOTALS, validUntil: '2026-11-01',
-      message: 'Välkommen!', terms: 'Villkor', documentHash: 'f'.repeat(64) },
+    request: { lines: [{ kind: 'dish', name: 'Lasagne', quantity: 30 }], portions: 30, ...TOTALS },
+    offer: { version: 1, lines: [{ kind: 'dish', name: 'Lasagne', quantity: 30 }], ...TOTALS, validUntil: '2026-11-01',
+      deliveryDate: '2026-11-20', deliveryTime: '12:00', message: 'Välkommen!', terms: 'Villkor', documentHash: 'f'.repeat(64) },
     canSign: true, canPay: false, ...extra,
   }
 }
@@ -53,7 +53,7 @@ describe('CateringRequestPage retries in place', () => {
     renderGuest()
     expect(screen.getByRole('status')).toHaveTextContent('Hämtar förfrågan')
     await user.click(await screen.findByRole('button', { name: 'Försök igen' }))
-    expect(await screen.findByText('Din offert är klar')).toBeInTheDocument()
+    expect(await screen.findByText('Din offert')).toBeInTheDocument()
     expect(api.getRequest).toHaveBeenCalledTimes(2)
   })
 
@@ -103,7 +103,7 @@ describe('CateringRequestPage and the page translator', () => {
   it('never sends the customer, the company or the offer message', async () => {
     api.getRequest.mockResolvedValue(guest({ customerType: 'company', companyName: 'Gästbolaget AB', customerName: 'Anna Gästsson' } as Partial<GuestRequest>))
     renderGuest()
-    expect(await screen.findByText('Din offert är klar')).toBeInTheDocument()
+    expect(await screen.findByText('Din offert')).toBeInTheDocument()
     const sent = await translatableStrings()
     expect(sent.length).toBeGreaterThan(0)
     expect(leaked(sent, ['Anna Gästsson', 'Gästbolaget AB', 'Välkommen!', 'Lasagne'])).toEqual([])
@@ -151,10 +151,10 @@ describe('CateringRequestPage after payment', () => {
     }
   })
 
-  it('an unpaid private offer says it is paid on the page after signing', async () => {
+  it('an unpaid private offer says it is paid on the page when both have signed', async () => {
     api.getRequest.mockResolvedValue(guest())
     renderGuest()
-    expect(await screen.findByText(/Betalas här på sidan direkt efter signering/)).toBeInTheDocument()
+    expect(await screen.findByText('Direkt här på sidan när båda har signerat.')).toBeInTheDocument()
     expect(screen.queryByText(/Betald med/)).toBeNull()
   })
 })

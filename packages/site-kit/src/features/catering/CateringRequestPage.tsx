@@ -5,9 +5,12 @@ import { Printing } from '@booqy/brand'
 import {
   acceptOffer,
   bankIdMessage,
+  dayText,
+  deliveryText,
   documentLink,
   errorMessage,
   getRequest,
+  headline,
   kronor,
   rejectOffer,
   requestChange,
@@ -16,7 +19,8 @@ import {
   startSigning,
   tokenFor,
 } from './cateringApi'
-import type { CateringPayment, GuestRequest, Line, Totals } from './cateringApi'
+import type { CateringPayment, GuestOffer, GuestRequest } from './cateringApi'
+import { CateringLines, CateringTotals } from './CateringTotals'
 import { useSite } from '../../shared/SiteContext'
 import { PaidStamp, PaymentTicket } from '../../shared/payment/PaymentTicket'
 import type { PayOutcome } from '../../shared/payment/checkout'
@@ -32,56 +36,87 @@ export const RETURN_CHECK_MS = 2_000
 /** Så länge sidan väntar på att Stripe bekräftar betalningen innan Betala visas igen. */
 export const PAYMENT_WAIT_MS = 3 * 60_000
 
-const HEADLINE: Record<GuestRequest['status'], string> = {
-  requested: 'Tack! Din förfrågan är skickad.',
-  offer_sent: 'Din offert är klar',
-  change_requested: 'Restaurangen tittar på dina ändringar',
-  signed: 'Offerten är signerad',
-  confirmed: 'Din catering är bekräftad',
-  delivered: 'Levererad - tack!',
-  closed: 'Levererad - tack!',
-  declined: 'Restaurangen kunde tyvärr inte ta emot beställningen',
-  rejected: 'Du har avböjt offerten',
-  expired: 'Förfrågan har gått ut',
-  cancelled: 'Beställningen är avbokad av restaurangen',
-}
-
 function isMobile(): boolean {
   return /android|iphone|ipad|ipod/i.test(navigator.userAgent)
 }
 
-function LinesTable({ lines, totals }: { lines: Line[]; totals: Totals }) {
+const BOUND = ['signed', 'confirmed', 'delivered', 'closed']
+
+/** Små ikoner till de tre datumen (dekor, skärmläsare läser rubriken). */
+function DateIcon({ kind }: { kind: 'delivery' | 'sign' | 'pay' }) {
+  const paths = {
+    delivery: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5',
+    sign: 'M4 20h16M6 16l9.5-9.5 3 3L9 19H6z',
+    pay: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
+  }
   return (
-    <>
-      <ul className="cart-list">
-        {lines.map((l, i) => (
-          <li key={i}>
-            <span className="cart-item-name" translate="no">{`${l.quantity} × ${l.name}`}</span>
-            <span className="cell-muted">{kronor(l.unitPrice)}</span>
-            <span className="cart-item-price">{kronor(l.unitPrice * l.quantity)}</span>
-          </li>
-        ))}
-      </ul>
-      {totals.discount > 0 && (
-        <div className="cart-total"><span>Rabatt {totals.discountPercent} %</span><span>-{kronor(totals.discount)}</span></div>
-      )}
-      {totals.deliveryFee > 0 && (
-        <div className="cart-total"><span>Leverans</span><span>{kronor(totals.deliveryFee)}</span></div>
-      )}
-      {(totals.cleaningFee ?? 0) > 0 && (
-        <div className="cart-total"><span>Rengöringsavgift</span><span>{kronor(totals.cleaningFee)}</span></div>
-      )}
-      <div className="cart-total"><span>Totalt inkl. moms</span><span>{kronor(totals.total)}</span></div>
-      <p className="cart-note">varav moms {totals.vatRate ?? 12} %: {kronor(totals.vat)}</p>
-    </>
+    <svg className="catering-date-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+      <path d={paths[kind]} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/**
+ * Offertens tre datum, var för sig så de aldrig blandas ihop: Leverans (när
+ * maten kommer), Sista dag att signera (offerten) och, för företag, Fakturan
+ * ska vara betald senast. En privatperson betalar här på sidan i stället.
+ */
+function OfferDates({ request, offer }: { request: GuestRequest; offer: GuestOffer }) {
+  const company = request.customerType === 'company'
+  const iSigned = Boolean(request.customerSigned) || request.status === 'customer_signed' || BOUND.includes(request.status)
+  const due = offer.invoiceDueDate ?? request.invoiceDueDate
+  const paid = Boolean(request.paid || request.paidWith)
+  return (
+    // Ett div (inte section): sajtens look gör varje section i sidan till ett eget kort.
+    <div className="catering-dates" role="region" aria-labelledby="catering-dates-title">
+      <h2 id="catering-dates-title">Datum</h2>
+      <div className="catering-dates-grid">
+        <div className="catering-date">
+          <h3><DateIcon kind="delivery" />Leverans</h3>
+          <p className="catering-date-value">
+            {deliveryText(offer.deliveryDate ?? request.deliveryDate, offer.deliveryTime ?? request.deliveryTime)}
+          </p>
+          <p className="catering-date-note">{request.fulfilment === 'pickup' ? 'Då hämtar du maten.' : 'Då kommer maten.'}</p>
+        </div>
+        <div className="catering-date">
+          <h3><DateIcon kind="sign" />Sista dag att signera</h3>
+          <p className="catering-date-value">{dayText(offer.validUntil, true)}</p>
+          <p className="catering-date-note">
+            {iSigned ? 'Du har signerat.' : 'Signera offerten senast den dagen. Annars går den ut.'}
+          </p>
+        </div>
+        {company ? (
+          <div className="catering-date">
+            <h3><DateIcon kind="pay" />Fakturan ska vara betald senast</h3>
+            <p className="catering-date-value">
+              {due ? dayText(due, true) : `${request.paymentTermsDays ?? 30} dagar efter att fakturan skickats`}
+            </p>
+            <p className="catering-date-note">Fakturan kommer till din e-post när båda har signerat.</p>
+          </div>
+        ) : (
+          <div className="catering-date">
+            <h3><DateIcon kind="pay" />Betalning</h3>
+            <p className="catering-date-value">{paid ? 'Betald' : 'Direkt här på sidan när båda har signerat.'}</p>
+            {request.payBy && !paid && (
+              <p className="catering-date-note">{`Betala senast ${dayText(request.payBy, true)}.`}</p>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
   )
 }
 
 /**
  * Gästens sida för en cateringförfrågan (länken i mejl/sms:
- * /catering/<plats>/<id>#t=<token>). Visar status och offerten, och låter
- * gästen signera med BankID (QR-kod på en annan enhet eller BankID-appen
- * på samma enhet), be om ändringar, avböja och - som privatperson - betala.
+ * /catering/<plats>/<id>#t=<token>). Visar status, offertens tre datum,
+ * rätterna och de tre summorna (aldrig pris per rätt), och låter gästen
+ * signera med BankID (QR-kod på en annan enhet eller BankID-appen på samma
+ * enhet), be om ändringar, avböja och - som privatperson - betala.
+ *
+ * Gästen signerar först, restaurangen sedan (signOrder 'customer_first';
+ * status customer_signed däremellan). Äldre offerter utan signOrder
+ * signerades av restaurangen först och visar då den gamla texten.
  */
 export default function CateringRequestPage() {
   const { locationId = '', requestId = '' } = useParams()
@@ -110,6 +145,10 @@ export default function CateringRequestPage() {
   const waitStart = useRef<number | null>(null)
   const awaitingConfirm = (justPaid !== null || params.get('betalning') === 'klar') && request?.status === 'signed'
     && !waitedOut
+  // Offerten visas så länge den gäller (inte efter nej eller när den gått ut).
+  const showOffer = Boolean(request?.offer) && !['declined', 'expired'].includes(request?.status ?? '')
+  // Äldre offert: restaurangen signerade först (ingen signOrder från servern).
+  const legacy = request?.signOrder !== 'customer_first'
   const paid = useCallback((outcome: PayOutcome) => {
     setPayment(null)
     setJustPaid(outcome)
@@ -311,18 +350,26 @@ export default function CateringRequestPage() {
       )}
       {request && (
         <>
-          <p className="booking-status" aria-live="polite">{HEADLINE[request.status]}</p>
+          <p className="booking-status" aria-live="polite">{headline(request.status)}</p>
           {request.status === 'requested' && (
             <p className="order-hint">
               Restaurangen går igenom förfrågan och skickar en offert till <span translate="no">{request.customerName.split(' ')[0]}</span> via
               mejl och sms. Spara länken i mejlet - där kan du följa förfrågan.
             </p>
           )}
+          {request.status === 'customer_signed' && (
+            <p className="order-hint" role="status">
+              Du får ett mejl när avtalet är klart. Vill du ändra något nu? Ring restaurangen.
+            </p>
+          )}
+          {showOffer && request.offer && <OfferDates request={request} offer={request.offer} />}
           <dl className="booking-summary">
             {request.location?.name && <div><dt>Restaurang</dt><dd translate="no">{request.location.name}</dd></div>}
-            <div><dt>Datum</dt><dd>{request.deliveryDate} kl {request.deliveryTime}</dd></div>
+            {!showOffer && (
+              <div><dt>Leverans</dt><dd>{deliveryText(request.deliveryDate, request.deliveryTime)}</dd></div>
+            )}
             <div>
-              <dt>{request.fulfilment === 'delivery' ? 'Leverans' : 'Avhämtning'}</dt>
+              <dt>{request.fulfilment === 'delivery' ? 'Leveransadress' : 'Hämtas hos'}</dt>
               <dd>
                 {request.fulfilment === 'delivery' && request.deliveryAddress
                   ? `${request.deliveryAddress.street}, ${request.deliveryAddress.city}`
@@ -332,18 +379,19 @@ export default function CateringRequestPage() {
             <div><dt>Beställare</dt><dd translate="no">{`${request.companyName ? `${request.companyName}, ` : ''}${request.customerName}`}</dd></div>
           </dl>
 
-          {request.offer && !['declined', 'expired'].includes(request.status) ? (
+          {showOffer && request.offer ? (
             <div className="catering-offer">
               <h2>Offert{request.offer.version > 1 ? ` (version ${request.offer.version})` : ''}</h2>
               {request.offer.message && <p className="catering-message" translate="no">”{request.offer.message}”</p>}
-              <LinesTable lines={request.offer.lines} totals={request.offer.totals} />
-              <p className="cart-note">
-                Gäller till och med {request.offer.validUntil}.
-                {request.customerType === 'company'
-                  ? ` Faktureras ${request.paymentTermsDays ?? 30} dagar netto efter signering.`
-                  : request.paid || request.paidWith || awaitingConfirm ? '' : ' Betalas här på sidan direkt efter signering.'}
-              </p>
+              <CateringLines lines={request.offer.lines} />
+              <CateringTotals totals={request.offer} />
               {request.customerType === 'private' && <PaidWithNote paidWith={request.paidWith} />}
+              {request.request?.split && (
+                <details className="catering-terms">
+                  <summary>Din förfrågan</summary>
+                  <CateringLines lines={request.request.lines} />
+                </details>
+              )}
               {request.offer.terms && (
                 <details className="catering-terms">
                   <summary>Villkor</summary>
@@ -369,12 +417,13 @@ export default function CateringRequestPage() {
             request.request && (
               <div className="catering-offer">
                 <h2>Din förfrågan</h2>
-                <LinesTable lines={request.request.lines} totals={request.request} />
+                <CateringLines lines={request.request.lines} />
+                <CateringTotals totals={request.request} estimate />
               </div>
             )
           )}
 
-          {request.status === 'offer_sent' && !request.canSign && (
+          {request.status === 'offer_sent' && !request.canSign && legacy && (
             <p className="order-hint" role="status">
               Restaurangen signerar offerten först. Du får ett mejl och sms när du kan signera.
             </p>
@@ -382,8 +431,9 @@ export default function CateringRequestPage() {
           {request.canSign && !signing && !mode && (
             <div className="catering-actions">
               <p>
-                Restaurangen har signerat. Genom att signera godkänner du offerten och villkoren och avtalet blir
-                bindande. Beställningen kan sedan bara avbokas av restaurangen.
+                {legacy
+                  ? 'Restaurangen har signerat. Genom att signera godkänner du offerten och villkoren och avtalet blir bindande. Beställningen kan sedan bara avbokas av restaurangen.'
+                  : 'Genom att signera godkänner du offerten. Restaurangen signerar sedan. Avtalet blir bindande när båda har signerat.'}
               </p>
               <button type="button" className={`btn-primary${busy ? ' is-busy' : ''}`} disabled={busy} onClick={() => void sign()}>
                 Signera med BankID
@@ -448,7 +498,11 @@ export default function CateringRequestPage() {
               <label className="booking-check">
                 <input type="checkbox" checked={acceptForm.terms}
                   onChange={(e) => setAcceptForm({ ...acceptForm, terms: e.target.checked })} />
-                <span>Jag godkänner offerten och villkoren. Avtalet blir bindande.</span>
+                <span>
+                  {legacy
+                    ? 'Jag godkänner offerten och villkoren. Avtalet blir bindande.'
+                    : 'Jag godkänner offerten och villkoren. Avtalet blir bindande när restaurangen också har signerat.'}
+                </span>
               </label>
               <button type="button" className={`btn-primary${busy ? ' is-busy' : ''}`} disabled={busy} onClick={() => void send()}>
                 Godkänn offerten
@@ -493,10 +547,10 @@ export default function CateringRequestPage() {
               summary={
                 <div className="cart-total">
                   <span>Totalt inkl. moms</span>
-                  <span>{request.offer ? kronor(request.offer.totals.total) : ''}</span>
+                  <span>{request.offer ? kronor(request.offer.total) : ''}</span>
                 </div>
               }
-              payLabel={`Betala ${request.offer ? kronor(request.offer.totals.total) : ''}`.trim()}
+              payLabel={`Betala ${request.offer ? kronor(request.offer.total) : ''}`.trim()}
               onPaid={paid}
               onBack={() => setPayment(null)}
               backLabel="Inte nu"
@@ -504,6 +558,7 @@ export default function CateringRequestPage() {
           )}
           {request.canPay && !awaitingConfirm && !payment && (
             <div className="catering-actions">
+              {!request.paid && <p>Båda har signerat. Betala här för att bekräfta beställningen.</p>}
               {params.get('betalning') === 'avbruten' && (
                 <p className="notice" role="status">Betalningen avbröts - inget har dragits. Signaturen gäller fortfarande.</p>
               )}
@@ -515,12 +570,12 @@ export default function CateringRequestPage() {
               <button type="button" className={`btn-primary${busy ? ' is-busy' : ''}`} disabled={busy} onClick={() => void pay()}>
                 {busy
                   ? <><span className="spinner" aria-hidden="true" />Förbereder betalningen…</>
-                  : `Betala ${request.offer ? kronor(request.offer.totals.total) : ''}`.trim()}
+                  : `Betala ${request.offer ? kronor(request.offer.total) : ''}`.trim()}
               </button>
             </div>
           )}
           {request.status === 'signed' && request.customerType === 'company' && (
-            <p className="order-hint">Fakturan skapas och skickas till din e-post.</p>
+            <p className="order-hint">Båda har signerat. Fakturan skickas till din e-post.</p>
           )}
           {request.invoiceUrl && (
             <p className="order-hint">

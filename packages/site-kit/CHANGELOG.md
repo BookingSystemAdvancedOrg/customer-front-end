@@ -6,6 +6,11 @@ CSS variable or class name a site styles) is a major version.
 
 ## Unreleased
 
+- Catering v2 (site-kit 0.8.0): no per-dish prices anywhere in catering,
+  three totals, Leverans (date and time) and the offer's three dates, the
+  optional percent split, cleaning fee per bleck, the customer signs first
+  (`customer_signed`). See site-kit 0.8.0 for the details.
+
 - Real glass (site-kit 0.7.2) instead of frosted glass (owner 2026-11-29: no CSS blur
   anywhere). New export `installLiquidGlass` (from the brand engine, with
   `GlassVariant`, `GlassRegistryEntry`, `LiquidGlass`, `LiquidGlassOptions`):

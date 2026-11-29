@@ -7,10 +7,11 @@ import { DIETARY_LABEL } from '../features/catering/cateringApi'
 
 /**
  * En rätt i en egen ruta: stort foto (eller tallriken med första bokstaven),
- * hela beskrivningen, kost och allergener och priset. Samma ruta för menyn
- * och cateringen; priset kommer som färdig text, så cateringen visar sitt
- * eget pris (per portion eller per gäst). `children` blir rutans fot, till
- * exempel cateringens antal. På telefon glider rutan upp nerifrån.
+ * hela beskrivningen, kost och allergener och (på menyn) priset. Samma ruta
+ * för menyn och cateringen; priset kommer som färdig text och är valfritt:
+ * cateringen visar aldrig ett pris per rätt (bara offertens summor), så där
+ * saknas det. `children` blir rutans fot, till exempel cateringens antal.
+ * På telefon glider rutan upp nerifrån.
  *
  * Fokus flyttas in när rutan öppnas, Tab stannar i den, Escape stänger och
  * fokus går tillbaka dit den kom ifrån. Sidan bakom scrollar inte.
@@ -35,7 +36,8 @@ export function DishSheet({
   allergens?: string[]
   /** Kost som koder (DIETARY_LABEL). */
   dietary?: string[]
-  priceText: string
+  /** Utan pris (cateringen) visas ingen prisrad. */
+  priceText?: string
   onClose: () => void
   children?: ReactNode
 }) {
@@ -128,7 +130,7 @@ export function DishSheet({
             {allergenLine && <p className="dish-allergens">{allergenLine}</p>}
           </div>
         )}
-        <p className="dish-sheet-price">{priceText}</p>
+        {priceText ? <p className="dish-sheet-price">{priceText}</p> : null}
         {children && <div className="dish-sheet-foot">{children}</div>}
       </div>
     </div>,
