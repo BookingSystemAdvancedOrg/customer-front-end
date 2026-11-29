@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CateringPage from './CateringPage'
 import CateringRequestPage, { RETURN_CHECK_MS, SIGN_POLL_MS } from './CateringRequestPage'
-import { errorMessage, firstDate, tokenFor } from './cateringApi'
+import { errorField, errorMessage, firstDate, headline, splitPortions, tokenFor } from './cateringApi'
 import { ApiError } from '../../shared/api'
 import type { CateringSettings, GuestRequest, Quote, Tier } from './cateringApi'
 import { WithSite } from '../../test/siteFixture'
@@ -57,21 +57,21 @@ const SETTINGS: CateringSettings = {
   allowOutsideArea: false, terms: 'Villkor', offerValidDays: 7, paymentTermsDays: 30, minGuests: 15,
 }
 const QUOTE: Quote = {
-  lines: [{ kind: 'menu', menuItemId: 'm1', name: 'Lasagne', unitPrice: 5000, quantity: 30, vatRate: 12 }],
-  guests: 30, portions: 30, tierName: 'Nivå 1', subtotal: 150000, discountPercent: 10, discount: 15000, deliveryFee: 0,
-  cleaningFee: 0, total: 135000, vat: 14464, vatRate: 12, serviceIncluded: true, distanceKm: null,
+  lines: [{ kind: 'menu', menuItemId: 'm1', name: 'Lasagne', quantity: 30 }],
+  guests: 30, portions: 30, split: false, tierName: 'Nivå 1', discountPercent: 10, deliveryFee: 0,
+  cleaningFee: 0, totalExVat: 120536, total: 135000, vat: 14464, vatRate: 12, serviceIncluded: true, distanceKm: null,
   deliveryFeeManual: false, earliestDate: '2026-11-01',
 }
 const TIERS: Tier[] = [{ tierId: 't1', name: 'Nivå 1', fromPortions: 30, toPortions: null, discountPercent: 10, active: true }]
-const TOTALS = { subtotal: 150000, discountPercent: 10, discount: 15000, deliveryFee: 0, total: 135000, vat: 14464 }
+const TOTALS = { discountPercent: 10, deliveryFee: 0, totalExVat: 120536, total: 135000, vat: 14464, vatRate: 12 }
 
 function guest(extra: Partial<GuestRequest> = {}): GuestRequest {
   return {
     requestId: 'req-1', locationId: 'loc-1', status: 'offer_sent', customerType: 'private', customerName: 'Anna Andersson',
     deliveryDate: '2026-11-20', deliveryTime: '12:00', fulfilment: 'pickup',
-    request: { lines: [{ name: 'Lasagne', unitPrice: 5000, quantity: 30 }], portions: 30, ...TOTALS },
-    offer: { version: 1, lines: [{ name: 'Lasagne', unitPrice: 5000, quantity: 30 }], totals: TOTALS, validUntil: '2026-11-01',
-      message: 'Välkommen!', terms: 'Villkor', documentHash: 'f'.repeat(64) },
+    request: { lines: [{ kind: 'menu', name: 'Lasagne', quantity: 30 }], portions: 30, ...TOTALS },
+    offer: { version: 1, lines: [{ kind: 'menu', name: 'Lasagne', quantity: 30 }], ...TOTALS, validUntil: '2026-11-01',
+      deliveryDate: '2026-11-20', deliveryTime: '12:00', message: 'Välkommen!', terms: 'Villkor', documentHash: 'f'.repeat(64) },
     canSign: true, canPay: false, ...extra,
   }
 }
@@ -156,8 +156,13 @@ describe('CateringPage', () => {
     expect(within(cart).getByText(/Fyll i antal gäster/)).toBeInTheDocument()
     expect(api.getQuote).not.toHaveBeenCalled()
     await user.type(screen.getByLabelText('Antal gäster'), '30')
-    expect(await within(cart).findByText(/Rabatt Nivå 1/)).toBeInTheDocument()
+    expect(await within(cart).findByText('Mängdrabatt 10 % på maten ingår')).toBeInTheDocument()
     expect(within(cart).getByText('1 350 kr')).toBeInTheDocument()
+    expect(within(cart).getByText('Pris exkl. moms')).toBeInTheDocument()
+    expect(within(cart).getByText('1 205,36 kr')).toBeInTheDocument()
+    expect(within(cart).getByText('Totalt inkl. moms')).toBeInTheDocument()
+    expect(within(cart).getByText('30 portioner')).toBeInTheDocument()
+    expect(cart).not.toHaveTextContent(/per portion|per gäst/)
     expect(within(cart).getByText('Uppskattat pris, bindande först när offerten signerats.')).toBeInTheDocument()
     expect(api.getQuote).toHaveBeenLastCalledWith('loc-1', expect.objectContaining({
       guests: 30, items: [{ menuItemId: 'm1', quantity: 30 }], fulfilment: 'pickup',
@@ -212,11 +217,11 @@ describe('CateringPage', () => {
     api.getSettings.mockResolvedValue({ ...SETTINGS, delivery: true, cleaningFee: 300 })
     api.getTiers.mockResolvedValue([])
     api.getCateringMenu.mockResolvedValue({
-      dishes: [{ dishId: 'd1', name: 'Kycklingspett', pricePerPortion: 85, allergens: ['milk'], dietary: ['gluten_free'] }],
-      packages: [{ packageId: 'p1', name: 'Buffé Roma', pricePerGuest: 245, dishIds: ['d1'], minGuests: 20 }],
+      dishes: [{ dishId: 'd1', name: 'Kycklingspett', allergens: ['milk'], dietary: ['gluten_free'] }],
+      packages: [{ packageId: 'p1', name: 'Buffé Roma', dishIds: ['d1'], minGuests: 20 }],
     })
     api.getQuote.mockResolvedValue({ ...QUOTE, lines: [{ kind: 'package', packageId: 'p1', name: 'Buffé Roma',
-      unitPrice: 24500, quantity: 40 }], discount: 0, deliveryFee: 59500, distanceKm: 12.4, total: 1039500 })
+      quantity: 40 }], discountPercent: 0, deliveryFee: 59500, distanceKm: 12.4, total: 1039500, totalExVat: 928125, vat: 111375 })
     api.createRequest.mockResolvedValue({ requestId: 'req-9', locationId: 'loc-1', token: 'tok-9' })
     renderCalculator()
     await user.type(await screen.findByLabelText('Antal gäster'), '40')
@@ -225,11 +230,12 @@ describe('CateringPage', () => {
     await user.click(screen.getByRole('button', { name: 'Alla 40' }))
     expect(screen.getByLabelText('Gäster Buffé Roma')).toHaveFocus()
     const cart = screen.getByRole('complementary', { name: 'Kalkyl' })
-    expect(await within(cart).findByText('40 × Buffé Roma')).toBeInTheDocument()
+    expect(await within(cart).findByText('Buffé Roma')).toBeInTheDocument()
+    expect(within(cart).getByText('40 gäster')).toBeInTheDocument()
     await user.type(screen.getByLabelText('Gatuadress'), 'Storgatan 1')
     await user.type(screen.getByLabelText('Postnummer'), '111 22')
     await user.type(screen.getByLabelText('Ort'), 'Stockholm')
-    expect(await within(cart).findByText('Leverans (12,4 km)')).toBeInTheDocument()
+    expect(await within(cart).findByText('Leveransavgift (12,4 km)')).toBeInTheDocument()
     await waitFor(() => expect(api.getQuote).toHaveBeenLastCalledWith('loc-1', expect.objectContaining({
       guests: 40, packages: [{ packageId: 'p1', quantity: 40 }], fulfilment: 'delivery',
       deliveryAddress: { street: 'Storgatan 1', postalCode: '111 22', city: 'Stockholm' },
@@ -261,7 +267,7 @@ describe('CateringPage', () => {
     const { ApiError } = await import('../../shared/api')
     api.getSettings.mockResolvedValue(SETTINGS)
     api.getTiers.mockResolvedValue([])
-    api.getCateringMenu.mockResolvedValue({ dishes: [{ dishId: 'd1', name: 'Kycklingspett', pricePerPortion: 85 }], packages: [] })
+    api.getCateringMenu.mockResolvedValue({ dishes: [{ dishId: 'd1', name: 'Kycklingspett' }], packages: [] })
     api.getQuote.mockRejectedValue(new ApiError(409, 'catering_outside_area'))
     renderCalculator()
     await user.type(await screen.findByLabelText('Antal gäster'), '20')
@@ -291,7 +297,7 @@ describe('CateringPage', () => {
     const { ApiError } = await import('../../shared/api')
     api.getSettings.mockRejectedValueOnce(new ApiError(503, 'unavailable')).mockResolvedValue(SETTINGS)
     api.getTiers.mockResolvedValue([])
-    api.getCateringMenu.mockResolvedValue({ dishes: [{ dishId: 'd1', name: 'Kycklingspett', pricePerPortion: 85 }], packages: [] })
+    api.getCateringMenu.mockResolvedValue({ dishes: [{ dishId: 'd1', name: 'Kycklingspett' }], packages: [] })
     renderCalculator()
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(/Cateringformuläret kunde inte laddas\. Försök igen, eller ring .+ på /)
@@ -312,7 +318,7 @@ describe('CateringPage', () => {
 })
 
 describe('CateringPage dishes like the menu', () => {
-  const DISH = { dishId: 'd1', name: 'Kycklingspett', description: 'Grillad kyckling med citron', pricePerPortion: 85,
+  const DISH = { dishId: 'd1', name: 'Kycklingspett', description: 'Grillad kyckling med citron',
     allergens: ['milk'], imageKey: 'menu-images/t/loc-1/menu/spett.webp', imageFocus: { x: 30, y: 70 } }
   beforeEach(() => {
     configureSiteKit({ menuImageBaseUrl: 'https://cdn.test/' })
@@ -323,8 +329,8 @@ describe('CateringPage dishes like the menu', () => {
   afterEach(() => configureSiteKit({ menuImageBaseUrl: '' }))
 
   it('shows the catering photo of a dish that has one, and the plate letter otherwise', async () => {
-    api.getCateringMenu.mockResolvedValue({ dishes: [DISH, { dishId: 'd2', name: 'Sallad', pricePerPortion: 40 }], packages: [
-      { packageId: 'p1', name: 'Buffé', pricePerGuest: 245, dishIds: ['d1'] }] })
+    api.getCateringMenu.mockResolvedValue({ dishes: [DISH, { dishId: 'd2', name: 'Sallad' }], packages: [
+      { packageId: 'p1', name: 'Buffé', dishIds: ['d1'] }] })
     renderCalculator()
     const rows = await screen.findByRole('region', { name: 'Rätter' })
     const img = within(rows).getByRole('img', { name: 'Kycklingspett' })
@@ -336,7 +342,7 @@ describe('CateringPage dishes like the menu', () => {
       .toHaveAttribute('src', 'https://cdn.test/menu-images/t/loc-1/menu/spett.webp')
   })
 
-  it('a row tap opens the sheet with the catering price, and its quantity is the order', async () => {
+  it('a row tap opens the sheet without a price, and its quantity is the order', async () => {
     const user = userEvent.setup()
     api.getCateringMenu.mockResolvedValue({ dishes: [DISH], packages: [] })
     renderCalculator()
@@ -344,7 +350,7 @@ describe('CateringPage dishes like the menu', () => {
     const open = screen.getByRole('button', { name: 'Kycklingspett' })
     await user.click(open)
     const sheet = screen.getByRole('dialog', { name: 'Kycklingspett' })
-    expect(within(sheet).getByText('85 kr per portion')).toBeInTheDocument()
+    expect(sheet).not.toHaveTextContent(/kr/)
     expect(within(sheet).getByText('Grillad kyckling med citron')).toBeInTheDocument()
     expect(within(sheet).getByRole('img', { name: 'Kycklingspett' })).toBeInTheDocument()
     await user.type(within(sheet).getByLabelText('Portioner'), '20')
@@ -360,12 +366,12 @@ describe('CateringPage dishes like the menu', () => {
   it('a package sheet asks for guests and offers all of them', async () => {
     const user = userEvent.setup()
     api.getCateringMenu.mockResolvedValue({ dishes: [DISH], packages: [
-      { packageId: 'p1', name: 'Buffé', description: 'Varm buffé', pricePerGuest: 245, dishIds: ['d1'], minGuests: 20 }] })
+      { packageId: 'p1', name: 'Buffé', description: 'Varm buffé', dishIds: ['d1'], minGuests: 20 }] })
     renderCalculator()
     await user.type(await screen.findByLabelText('Antal gäster'), '30')
     await user.click(screen.getByRole('button', { name: 'Buffé' }))
     const sheet = screen.getByRole('dialog', { name: 'Buffé' })
-    expect(within(sheet).getByText('245 kr per gäst')).toBeInTheDocument()
+    expect(sheet).not.toHaveTextContent(/kr/)
     expect(within(sheet).getByText(/Från 20 gäster/)).toBeInTheDocument()
     await user.click(within(sheet).getByRole('button', { name: 'Alla 30' }))
     expect(within(sheet).getByLabelText('Gäster')).toHaveValue(30)
@@ -394,7 +400,7 @@ describe('CateringPage dishes like the menu', () => {
     renderCalculator()
     await user.click(await screen.findByRole('button', { name: 'Lasagne' }))
     const sheet = screen.getByRole('dialog', { name: 'Lasagne' })
-    expect(within(sheet).getByText('50 kr per portion')).toBeInTheDocument()
+    expect(sheet).not.toHaveTextContent(/kr/)
     expect(within(sheet).getByRole('img', { name: 'Lasagne' })).toHaveAttribute('src', 'https://cdn.test/menu-images/t/loc-1/menu/lasagne.webp')
   })
 })
@@ -409,7 +415,7 @@ describe('CateringRequestPage', () => {
       .mockResolvedValueOnce({ status: 'pending', hintCode: 'outstandingTransaction', qrData: 'bankid.a.1.c' })
       .mockResolvedValueOnce({ status: 'complete', request: guest({ status: 'signed', canSign: false, canPay: true, signedBy: 'Anna Andersson' }) })
     renderGuest()
-    expect(await screen.findByText('Din offert är klar')).toBeInTheDocument()
+    expect(await screen.findByText('Din offert')).toBeInTheDocument()
     expect(screen.getByText('”Välkommen!”')).toBeInTheDocument()
     expect(api.getRequest).toHaveBeenCalledWith('loc-1', 'req-1', 'tok-1')
 
@@ -464,13 +470,23 @@ describe('CateringRequestPage', () => {
     expect(await screen.findByText('Restaurangen tittar på dina ändringar')).toBeInTheDocument()
   })
 
-  it('shows the cleaning fee as its own line in the offer', async () => {
-    const totals = { ...TOTALS, cleaningFee: 30000, total: 165000, vat: 17679 }
+  it('shows the cleaning fee as its own line: bleck x price per bleck', async () => {
     api.getRequest.mockResolvedValue(guest({ equipmentReturn: 'not_cleaned',
-      offer: { ...guest().offer!, totals, equipmentReturn: 'not_cleaned' } }))
+      offer: { ...guest().offer!, cleaningTrays: 3, cleaningFeePerTray: 9900, cleaningFee: 29700, total: 164700,
+        vat: 17646, totalExVat: 147054, equipmentReturn: 'not_cleaned' } }))
+    renderGuest()
+    expect(await screen.findByText('Rengöringsavgift om utrustningen lämnas tillbaka orengjord: 3 bleck x 99 kr'))
+      .toBeInTheDocument()
+    expect(screen.getByText('297 kr')).toBeInTheDocument()
+    expect(screen.getByText('1 647 kr')).toBeInTheDocument()
+  })
+
+  it('an older offer with a fixed cleaning fee keeps its plain line', async () => {
+    api.getRequest.mockResolvedValue(guest({ offer: { ...guest().offer!, cleaningFee: 30000, total: 165000, vat: 17679,
+      totalExVat: undefined } }))
     renderGuest()
     expect(await screen.findByText('Rengöringsavgift')).toBeInTheDocument()
-    expect(screen.getAllByText('1 650 kr').length).toBeGreaterThan(0)
+    expect(screen.getByText('1 473,21 kr')).toBeInTheDocument()
   })
 
   it('waits for the restaurant to sign before the guest can', async () => {
@@ -541,5 +557,275 @@ describe('CateringRequestPage', () => {
     renderGuest('')
     expect(await screen.findByRole('alert')).toHaveTextContent('Länken är ofullständig')
     expect(api.getRequest).not.toHaveBeenCalled()
+  })
+})
+
+describe('catering v2 helpers', () => {
+  it('splits portions by largest remainder, like the server', () => {
+    expect(splitPortions(50, [40, 20, 40])).toEqual([20, 10, 20])
+    const seven = splitPortions(7, [33, 33, 34])
+    expect(seven.reduce((a, b) => a + b, 0)).toBe(7)
+    expect(splitPortions(2, [98, 1, 1])).toEqual([1, 1, 1])
+  })
+
+  it('maps the v2 errors to Swedish and points at the field', () => {
+    const tooSoon = new ApiError(409, 'catering_too_soon', { error: 'catering_too_soon', field: 'deliveryTime' })
+    expect(errorMessage(tooSoon)).toBe('Välj en tid som är minst en timme fram i tiden.')
+    expect(errorField(tooSoon)).toBe('deliveryTime')
+    expect(errorMessage(new ApiError(409, 'catering_too_soon', { field: 'deliveryDate' }))).toMatch(/^Datumet är för nära/)
+    expect(errorMessage(new ApiError(400, 'percents must add up to 100', { field: 'split' })))
+      .toBe('Procenten ska bli 100 tillsammans.')
+    expect(errorMessage(new ApiError(400, 'percent must be between 1 and 100'))).toBe('Skriv ett heltal mellan 1 och 100.')
+    expect(errorField(new ApiError(400, 'percent must be between 1 and 100'))).toBe('split')
+    expect(errorMessage(new ApiError(409, 'already_signed'))).toBe('Du har redan signerat. Restaurangen signerar nu.')
+    expect(errorMessage(new ApiError(409, 'offer_expired'))).toMatch(/^Sista dag att signera har passerat/)
+  })
+
+  it('a status from a newer API does not crash the headline', () => {
+    expect(headline('customer_signed')).toBe('Du har signerat. Nu signerar restaurangen.')
+    expect(headline('something_new')).toBe('Din cateringförfrågan')
+  })
+})
+
+describe('CateringPage v2: no dish prices, Leverans, Fördela mängden', () => {
+  const MENU = {
+    dishes: [
+      { dishId: 'd1', name: 'Oxfilé', description: 'Med rödvinssås' },
+      { dishId: 'd2', name: 'Sallad' },
+      { dishId: 'd3', name: 'Potatissallad' },
+    ],
+    packages: [{ packageId: 'p1', name: 'Buffé', dishIds: ['d1', 'd2'] }],
+  }
+  beforeEach(() => {
+    api.getSettings.mockResolvedValue({ ...SETTINGS, cleaningFeePerTray: 99 })
+    api.getTiers.mockResolvedValue([])
+    api.getCateringMenu.mockResolvedValue(MENU)
+    api.getQuote.mockResolvedValue({ ...QUOTE, split: true, lines: [
+      { kind: 'dish', dishId: 'd1', name: 'Oxfilé', quantity: 20, percent: 40 },
+      { kind: 'dish', dishId: 'd2', name: 'Sallad', quantity: 10, percent: 20 },
+      { kind: 'dish', dishId: 'd3', name: 'Potatissallad', quantity: 20, percent: 40 },
+    ], equipmentReturn: 'not_cleaned', cleaningTrays: 4, cleaningFeePerTray: 9900, cleaningFee: 39600 })
+  })
+
+  it('never shows a price per dish or per guest, on the rows or in the popup', async () => {
+    const user = userEvent.setup()
+    renderCalculator()
+    await user.type(await screen.findByLabelText('Antal gäster'), '50')
+    const main = document.querySelector('.order-menu')!
+    expect(main).not.toHaveTextContent(/kr per|per portion|per gäst/)
+    await user.click(screen.getByRole('button', { name: 'Oxfilé' }))
+    expect(screen.getByRole('dialog', { name: 'Oxfilé' })).not.toHaveTextContent(/kr/)
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: 'Buffé' }))
+    expect(screen.getByRole('dialog', { name: 'Buffé' })).not.toHaveTextContent(/kr/)
+  })
+
+  it('the cleaning choice says 99 kr per bleck and what a bleck is', async () => {
+    const user = userEvent.setup()
+    renderCalculator()
+    await user.type(await screen.findByLabelText('Antal gäster'), '50')
+    await user.type(screen.getByLabelText('Portioner Oxfilé'), '50')
+    expect(await screen.findByRole('radio', { name: /Ej rengjord utrustning \(99 kr per bleck\)/ })).toBeInTheDocument()
+    expect(screen.getByText(/Ett bleck är en stor form med mat, cirka 14 portioner/)).toBeInTheDocument()
+    const cart = screen.getByRole('complementary', { name: 'Kalkyl' })
+    expect(await within(cart).findByText(
+      'Rengöringsavgift om utrustningen lämnas tillbaka orengjord: cirka 4 bleck x 99 kr')).toBeInTheDocument()
+    expect(within(cart).getByText('396 kr')).toBeInTheDocument()
+    expect(within(cart).getByText('Uppskattat pris')).toBeInTheDocument()
+  })
+
+  it('Leverans is one group with a date and a time', async () => {
+    const user = userEvent.setup()
+    renderCalculator()
+    await user.type(await screen.findByLabelText('Antal gäster'), '50')
+    await user.type(screen.getByLabelText('Portioner Oxfilé'), '50')
+    expect(await screen.findByRole('heading', { name: '2. Leverans' })).toBeInTheDocument()
+    const group = screen.getByRole('group', { name: 'Leverans' })
+    expect(within(group).getByLabelText('Datum')).toBeInTheDocument()
+    expect(within(group).getByLabelText('Tid')).toBeInTheDocument()
+    expect(within(group).getByText('När vill du ha maten?')).toBeInTheDocument()
+  })
+
+  it('a time less than an hour from now today is stopped at the Tid field', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-12-01T10:00:00Z') }) // 11:00 in Stockholm
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    api.getSettings.mockResolvedValue({ ...SETTINGS, advanceDays: 0, cleaningFeePerTray: 99 })
+    api.getQuote.mockResolvedValue({ ...QUOTE, earliestDate: '2026-12-01' })
+    renderCalculator()
+    await user.type(await screen.findByLabelText('Antal gäster'), '20')
+    await user.type(screen.getByLabelText('Portioner Oxfilé'), '20')
+    const time = await screen.findByLabelText('Tid')
+    await user.clear(time)
+    await user.type(time, '11:30')
+    const cart = screen.getByRole('complementary', { name: 'Kalkyl' })
+    await user.click(within(cart).getByRole('button', { name: 'Skicka förfrågan' }))
+    expect(await within(cart).findByRole('alert')).toHaveTextContent('Välj en tid som är minst en timme fram i tiden.')
+    expect(time).toHaveFocus()
+    expect(time).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('the server says the time is too soon: the error is shown at the Tid field', async () => {
+    const user = userEvent.setup()
+    api.createRequest.mockRejectedValue(new ApiError(409, 'catering_too_soon', { error: 'catering_too_soon', field: 'deliveryTime' }))
+    renderCalculator()
+    await user.type(await screen.findByLabelText('Antal gäster'), '20')
+    await user.type(screen.getByLabelText('Portioner Oxfilé'), '20')
+    await user.click(await screen.findByRole('radio', { name: 'Rengjord utrustning (ingen extra kostnad)' }))
+    await user.type(screen.getByLabelText('Namn'), 'Anna Andersson')
+    await user.type(screen.getByLabelText('E-post'), 'anna@example.se')
+    await user.type(screen.getByLabelText('Mobilnummer'), '070-123 45 67')
+    const cart = screen.getByRole('complementary', { name: 'Kalkyl' })
+    await user.click(within(cart).getByRole('checkbox', { name: /kontaktar mig/ }))
+    await user.click(within(cart).getByRole('button', { name: 'Skicka förfrågan' }))
+    expect(await within(cart).findByRole('alert')).toHaveTextContent('Välj en tid som är minst en timme fram i tiden.')
+    expect(screen.getByLabelText('Tid')).toHaveFocus()
+  })
+
+  it('Fördela mängden: off by default, percents per dish, what is left, Fördela resten, and the payload', async () => {
+    const user = userEvent.setup()
+    api.createRequest.mockResolvedValue({ requestId: 'req-9', locationId: 'loc-1', token: 'tok-9' })
+    renderCalculator()
+    await user.type(await screen.findByLabelText('Antal gäster'), '50')
+    const toggle = screen.getByRole('switch', { name: 'Fördela mängden (valfritt)' })
+    expect(toggle).not.toBeChecked()
+    expect(screen.queryByLabelText('Andel för Oxfilé (%)')).toBeNull()
+    await user.click(toggle)
+    const ox = screen.getByLabelText('Andel för Oxfilé (%)')
+    expect(ox).toHaveAttribute('inputmode', 'numeric')
+    await user.type(ox, '40')
+    await user.type(screen.getByLabelText('Andel för Sallad (%)'), '20')
+    const left = screen.getByText('Kvar att fördela: 40 %')
+    expect(left).toHaveAttribute('aria-live', 'polite')
+    const cart = screen.getByRole('complementary', { name: 'Kalkyl' })
+    expect(within(cart).getByText(/Fördela 100 % mellan rätterna/)).toBeInTheDocument()
+
+    // Fel summa: felet vid procentrutorna, fokus på den första.
+    await user.click(within(cart).getByRole('button', { name: 'Skicka förfrågan' }))
+    expect(await within(cart).findByRole('alert')).toHaveTextContent('Procenten ska bli 100 tillsammans. Nu är det 60 %.')
+    expect(ox).toHaveFocus()
+    expect(ox).toHaveAttribute('aria-invalid', 'true')
+    expect(ox).toHaveAttribute('aria-describedby', 'catering-error')
+
+    await user.type(screen.getByLabelText('Andel för Potatissallad (%)'), '30')
+    await user.click(screen.getByRole('button', { name: 'Fördela resten' }))
+    expect(screen.getByLabelText('Andel för Potatissallad (%)')).toHaveValue('40')
+    expect(screen.getByText('Kvar att fördela: 0 %')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Fördela resten' })).toBeDisabled()
+    expect(screen.getAllByText('≈ 20 portioner')).toHaveLength(2)
+    expect(screen.getByText('≈ 10 portioner')).toBeInTheDocument()
+    await waitFor(() => expect(api.getQuote).toHaveBeenLastCalledWith('loc-1', expect.objectContaining({
+      guests: 50, split: true,
+      dishes: [{ dishId: 'd1', percent: 40 }, { dishId: 'd2', percent: 20 }, { dishId: 'd3', percent: 40 }],
+    })))
+    expect(await within(cart).findAllByText('40 %')).toHaveLength(2)
+
+    await user.click(screen.getByRole('radio', { name: 'Rengjord utrustning (ingen extra kostnad)' }))
+    await user.type(screen.getByLabelText('Namn'), 'Anna Andersson')
+    await user.type(screen.getByLabelText('E-post'), 'anna@example.se')
+    await user.type(screen.getByLabelText('Mobilnummer'), '070-123 45 67')
+    await user.click(within(cart).getByRole('checkbox', { name: /kontaktar mig/ }))
+    await user.click(within(cart).getByRole('button', { name: 'Skicka förfrågan' }))
+    const sent = api.createRequest.mock.calls[0][1]
+    expect(sent).toMatchObject({ split: true, deliveryTime: '12:00' })
+    expect(sent.dishes).toEqual([{ dishId: 'd1', percent: 40 }, { dishId: 'd2', percent: 20 }, { dishId: 'd3', percent: 40 }])
+    expect(JSON.stringify(sent.dishes)).not.toContain('quantity')
+  })
+
+  it('turning the split on starts from the portions, and off goes back to portions', async () => {
+    const user = userEvent.setup()
+    renderCalculator()
+    await user.type(await screen.findByLabelText('Antal gäster'), '50')
+    await user.type(screen.getByLabelText('Portioner Oxfilé'), '30')
+    await user.type(screen.getByLabelText('Portioner Sallad'), '20')
+    await user.click(screen.getByRole('switch', { name: 'Fördela mängden (valfritt)' }))
+    expect(screen.getByLabelText('Andel för Oxfilé (%)')).toHaveValue('60')
+    expect(screen.getByLabelText('Andel för Sallad (%)')).toHaveValue('40')
+    await user.click(screen.getByRole('switch', { name: 'Fördela mängden (valfritt)' }))
+    expect(screen.getByLabelText('Portioner Oxfilé')).toHaveValue(30)
+    expect(screen.getByLabelText('Portioner Sallad')).toHaveValue(20)
+  })
+})
+
+describe('CateringRequestPage v2: three dates, three totals, customer signs first', () => {
+  const cf = (extra: Partial<GuestRequest> = {}) => guest({ signOrder: 'customer_first', ...extra })
+
+  it('shows the three dates as three different things, and the three totals', async () => {
+    api.getRequest.mockResolvedValue(cf({ offer: { ...guest().offer!, validUntil: '2026-11-13' } }))
+    renderGuest()
+    const dates = await screen.findByRole('region', { name: 'Datum' })
+    expect(within(dates).getByRole('heading', { name: 'Leverans' })).toBeInTheDocument()
+    expect(within(dates).getByText('fre 20 nov kl 12:00')).toBeInTheDocument()
+    expect(within(dates).getByRole('heading', { name: 'Sista dag att signera' })).toBeInTheDocument()
+    expect(within(dates).getByText('13 nov 2026')).toBeInTheDocument()
+    expect(within(dates).getByRole('heading', { name: 'Betalning' })).toBeInTheDocument()
+    expect(within(dates).queryByText(/Fakturan/)).toBeNull()
+    expect(screen.getByText('Pris exkl. moms')).toBeInTheDocument()
+    expect(screen.getByText('Moms')).toBeInTheDocument()
+    expect(screen.getByText('Totalt inkl. moms')).toBeInTheDocument()
+    expect(screen.getByText('30 portioner')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent(/Gäller till och med|per portion|à-pris/i)
+  })
+
+  it('a company sees when the invoice must be paid, apart from the signing day', async () => {
+    api.getRequest.mockResolvedValue(cf({ customerType: 'company', companyName: 'Acme AB', invoiceDueDate: '2026-12-20',
+      offer: { ...guest().offer!, invoiceDueDate: '2026-12-20' } }))
+    renderGuest()
+    const dates = await screen.findByRole('region', { name: 'Datum' })
+    expect(within(dates).getByRole('heading', { name: 'Fakturan ska vara betald senast' })).toBeInTheDocument()
+    expect(within(dates).getByText('20 dec 2026')).toBeInTheDocument()
+    expect(within(dates).getByRole('heading', { name: 'Sista dag att signera' })).toBeInTheDocument()
+  })
+
+  it('customer first: the guest signs now, with no wait for the restaurant', async () => {
+    api.getRequest.mockResolvedValue(cf())
+    renderGuest()
+    expect(await screen.findByText(/Genom att signera godkänner du offerten\. Restaurangen signerar sedan\./)).toBeInTheDocument()
+    expect(screen.queryByText(/Restaurangen signerar offerten först/)).toBeNull()
+    expect(screen.queryByText(/Restaurangen har signerat/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Signera med BankID' })).toBeInTheDocument()
+  })
+
+  it('after the guest signed: waits for the restaurant, no sign, change or pay buttons', async () => {
+    api.getRequest.mockResolvedValue(cf({ status: 'customer_signed', canSign: false, customerSigned: true,
+      documents: ['offer'] }))
+    renderGuest()
+    expect(await screen.findByText('Du har signerat. Nu signerar restaurangen.')).toBeInTheDocument()
+    expect(screen.getByText(/Du får ett mejl när avtalet är klart/)).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Datum' })).getByText('Du har signerat.')).toBeInTheDocument()
+    for (const name of ['Signera med BankID', 'Be om ändringar', 'Avböj offerten', /^Betala/]) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
+    expect(screen.getByRole('button', { name: 'Offerten som PDF' })).toBeInTheDocument()
+  })
+
+  it('both signed: a private guest pays here, a company gets the invoice', async () => {
+    api.getRequest.mockResolvedValue(cf({ status: 'signed', canSign: false, canPay: true, customerSigned: true,
+      payBy: '2026-11-19' }))
+    const { unmount } = renderGuest()
+    expect(await screen.findByText('Båda har signerat. Betala här för att bekräfta beställningen.')).toBeInTheDocument()
+    expect(screen.getByText('Betala senast 19 nov 2026.')).toBeInTheDocument()
+    unmount()
+    api.getRequest.mockResolvedValue(cf({ status: 'signed', canSign: false, customerType: 'company', customerSigned: true }))
+    renderGuest()
+    expect(await screen.findByText('Båda har signerat. Fakturan skickas till din e-post.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Betala/ })).toBeNull()
+  })
+
+  it('the request summary shows the split percents and no prices per dish', async () => {
+    api.getRequest.mockResolvedValue(guest({ status: 'requested', canSign: false, offer: undefined,
+      request: { lines: [{ kind: 'dish', name: 'Oxfilé', quantity: 20, percent: 40 },
+        { kind: 'dish', name: 'Sallad', quantity: 30, percent: 60 }], portions: 50, split: true, ...TOTALS } }))
+    renderGuest()
+    expect(await screen.findByRole('heading', { name: 'Din förfrågan' })).toBeInTheDocument()
+    expect(screen.getByText('40 %')).toBeInTheDocument()
+    expect(screen.getByText('20 portioner')).toBeInTheDocument()
+    expect(screen.getByText('Uppskattat pris')).toBeInTheDocument()
+    expect(screen.getByText('fre 20 nov kl 12:00')).toBeInTheDocument()
+  })
+
+  it('an unknown status from a newer API still renders the page', async () => {
+    api.getRequest.mockResolvedValue(guest({ status: 'brand_new' as GuestRequest['status'], canSign: false }))
+    renderGuest()
+    expect(await screen.findByText('Din cateringförfrågan')).toBeInTheDocument()
   })
 })
