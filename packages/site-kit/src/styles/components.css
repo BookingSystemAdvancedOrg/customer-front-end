@@ -1044,8 +1044,7 @@
 }
 
 .booking-step {
-  /* fieldset defaults to min-width: min-content - would let the date row
-     stretch the whole form instead of scrolling. */
+  /* min-width 0: the date row scrolls instead of stretching the form. */
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -1058,11 +1057,13 @@
   box-shadow: var(--shadow);
 }
 
-/* float + full width keeps the legend inside the card as a heading instead
-   of cutting through the top edge (fieldset default). */
-.booking-step legend {
-  float: inline-start;
-  width: 100%;
+/* The step is a div with a heading (BookingStep.tsx); the inner fieldset only
+   carries disabled and lays out nothing of its own. */
+.booking-step-fields {
+  display: contents;
+}
+
+.booking-step .booking-step-title {
   margin: 0 0 4px;
   padding: 0;
   font: 600 21px/1.2 var(--font);
@@ -2088,7 +2089,7 @@
   color: var(--danger);
 }
 
-.booking-step:disabled {
+.booking-step[data-disabled] {
   opacity: 0.55;
 }
 
@@ -2307,8 +2308,9 @@
   flex: none;
   max-width: 100%;
   border-radius: var(--r-md);
+  /* en platt glasruta: ton och tänd kant, skarpa kanter, ingen oskärpa */
   background: color-mix(in srgb, var(--ink) 10%, transparent);
-  filter: blur(4px);
+  box-shadow: var(--lg-rim, inset 0 1px 0 rgb(253 250 246 / 0.5));
   animation: skel-breathe 1.8s ease-in-out infinite;
 }
 .skel-round {

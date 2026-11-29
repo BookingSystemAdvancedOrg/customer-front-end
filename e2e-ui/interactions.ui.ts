@@ -8,11 +8,11 @@ const SIZES = VIEWPORTS.filter((v) => ['390', '1440'].includes(v.name))
 for (const vp of SIZES) {
   for (const theme of ['light', 'dark'] as const) {
     const phone = vp.kind === 'phone'
-    const open = async (page: Page, path: string) => {
+    const open = async (page: Page, path: string, extra: { offer?: boolean } = {}) => {
       await page.setViewportSize({ width: vp.width, height: vp.height })
       await setTheme(page, theme)
       await page.clock.setFixedTime(new Date('2026-11-14T10:00:00+01:00'))
-      await uiApi(page)
+      await uiApi(page, {}, extra)
       await page.goto(path)
       await page.waitForSelector('h1, h2')
       await page.waitForLoadState('networkidle').catch(() => {})
@@ -177,6 +177,26 @@ for (const vp of SIZES) {
       issues.push(...(await axeIssues(page)))
       await page.screenshot({ path: info.outputPath('booking.png'), fullPage: true })
       finish(info, 'booking-step', issues)
+    })
+
+    test(`offer coupon over the scrolling menu ${vp.name} ${theme} @x`, async ({ page }, info) => {
+      // The coupon is fixed over content that scrolls: glass over content
+      // (clear tinted glass in WebKit, never a copy of the wallpaper).
+      await open(page, '/meny', { offer: true })
+      const issues: Issue[] = []
+      const ticket = page.locator('.offer-ticket')
+      if (phone) await page.locator('.offer-peek-open').click({ timeout: 5000 }).catch(() => {})
+      await ticket.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
+      if (!(await ticket.count())) issues.push({ kind: 'offer', severity: 'high', message: 'The welcome coupon did not open' })
+      else {
+        await page.evaluate(() => window.scrollTo(0, 500))
+        await page.waitForTimeout(400)
+        const glass = await ticket.evaluate((el) => ({ kind: el.getAttribute('data-lg-el'), over: el.getAttribute('data-lg-over'), wall: !!el.querySelector('.lg-wall') }))
+        if (glass.wall) issues.push({ kind: 'offer-glass', severity: 'high', message: `The coupon paints a copy of the wallpaper over scrolling content (${JSON.stringify(glass)})`, selector: '.offer-ticket' })
+        issues.push(...(await axeIssues(page)))
+        await ticket.screenshot({ path: info.outputPath('offer-ticket.png') })
+      }
+      finish(info, 'offer-coupon', issues)
     })
   }
 }

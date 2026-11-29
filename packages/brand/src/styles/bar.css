@@ -245,9 +245,8 @@
   border-radius: var(--bq-radius-pill);
 }
 .bq-bar--tab[data-bq-glide='track'] {
+  /* liquid glass control (registered in effects/liquidGlass.ts) */
   background: var(--bq-track);
-  -webkit-backdrop-filter: blur(10px) saturate(1.5);
-  backdrop-filter: blur(10px) saturate(1.5);
   box-shadow: var(--bq-shadow-rim), var(--bq-shadow-sm);
 }
 .bq-bar--tab::-webkit-scrollbar { display: none; }

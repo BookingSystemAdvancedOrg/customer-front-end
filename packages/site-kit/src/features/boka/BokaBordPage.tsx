@@ -47,6 +47,7 @@ import { MarketingConsent, NO_CONSENT, consentFields } from '../../shared/Market
 import type { ConsentChoice } from '../../shared/MarketingConsent'
 import { PhoneLink } from '../../shared/PhoneLink'
 import { formatPhoneNational } from '../../shared/phone'
+import { BookingStep } from './BookingStep'
 
 const DEFAULT_MAX_PARTY = 12
 /** Hur ofta lediga tider hämtas om medan gästen väljer (tider inom 30
@@ -163,9 +164,9 @@ export default function BokaBordPage() {
   const confirmRef = useRef<HTMLDivElement>(null)
   const confirmButtonRef = useRef<HTMLButtonElement>(null)
   /** Steg 3 (bordsvalet): klickeffekten letar bord och knappar här. */
-  const tablesRef = useRef<HTMLFieldSetElement>(null)
+  const tablesRef = useRef<HTMLDivElement>(null)
   /** Steg 4:s rubrik: fokus flyttas hit när bordet hålls. */
-  const detailsHeadRef = useRef<HTMLLegendElement>(null)
+  const detailsHeadRef = useRef<HTMLHeadingElement>(null)
   /** Satt när borden just blivit hållna: rulla till steg 4 och flytta fokus dit. */
   const justHeld = useRef(false)
   const terms = location.guarantee ?? null
@@ -670,16 +671,14 @@ export default function BokaBordPage() {
       <form className="booking" onSubmit={submit} noValidate>
         {/* När bordet hålls visas bara uppgifterna - "Byt bord" tar tillbaka stegen. */}
         {!hold && (<>
-        <fieldset className="booking-step" disabled={holding}>
-          <legend><span className="step-no">1</span>Hur många och när?</legend>
+        <BookingStep no={1} title="Hur många och när?" disabled={holding}>
           <PartyStepper value={partySize} max={maxParty} onChange={choosePartySize} />
           <LargerPartyNote max={maxParty} phone={info.phone || undefined} />
           <DateTiles dates={dates} today={today} value={date} onChange={chooseDate}
             specialDays={location.specialDays} intlLocale={intlLocale} />
-        </fieldset>
+        </BookingStep>
 
-        <fieldset className="booking-step" disabled={holding}>
-          <legend><span className="step-no">2</span>Välj tid</legend>
+        <BookingStep no={2} title="Välj tid" disabled={holding}>
           {loadingSlots && (
             <div className="skeleton-pills" role="status" aria-live="polite">
               <span className="sr-only">Hämtar lediga tider…</span>
@@ -711,11 +710,10 @@ export default function BokaBordPage() {
           )}
           {slotNotice?.step === 'time' && <p className="notice" role="status">{slotNotice.text}</p>}
           <TimePills slots={slots} value={startTime} onChange={(t) => choose(() => setStartTime(t))} />
-        </fieldset>
+        </BookingStep>
 
         {slot && (
-          <fieldset className="booking-step" disabled={holding} ref={tablesRef}>
-            <legend><span className="step-no">3</span>Välj ert bord</legend>
+          <BookingStep no={3} title="Välj ert bord" disabled={holding} stepRef={tablesRef}>
             <p className="cell-muted">
               Borden som lyser går att boka för ert sällskap. Tryck på ett mörkt bord så berättar vi varför det inte går.
             </p>
@@ -771,7 +769,7 @@ export default function BokaBordPage() {
                 </button>
               </div>
             )}
-          </fieldset>
+          </BookingStep>
         )}
         </>)}
 
@@ -780,8 +778,7 @@ export default function BokaBordPage() {
         )}
 
         {hold && (
-          <fieldset className="booking-step step-enter" aria-busy={submitting || undefined}>
-            <legend ref={detailsHeadRef} tabIndex={-1}><span className="step-no">4</span>Dina uppgifter</legend>
+          <BookingStep no={4} title="Dina uppgifter" enter busy={submitting} titleRef={detailsHeadRef}>
             <div className="booking-summary-line" aria-live="polite">
               <span className="summary-kicker">Ditt bord</span>
               <span>
@@ -825,7 +822,7 @@ export default function BokaBordPage() {
                 ? <><span className="spinner" aria-hidden="true" />{cardNeeded ? 'Förbereder kortsteget…' : 'Bokar bordet…'}</>
                 : cardNeeded ? 'Fortsätt till kortgaranti' : 'Boka bordet'}
             </button>
-          </fieldset>
+          </BookingStep>
         )}
         {formError && !hold && !(slot && option) && (
           <p className="notice error" role="alert">{formError}</p>

@@ -2,6 +2,8 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import { SiteProvider, configureSiteKit, installSound } from '@booqy/site-kit'
+import { installLiquidGlass } from '@booqy/brand'
+import { GLASS_REGISTRY } from './shared/glass'
 import { installGlide } from './shared/glide'
 import { startUpdateNotice } from './shared/updateNotice'
 import sansUrl from './assets/fonts/plus-jakarta-sans-latin.woff2?url'
@@ -23,6 +25,8 @@ configureSiteKit({
 
 installSound()
 installGlide()
+// Riktigt glas på sajtens ytor (ingen oskärpa): registret i shared/glass.ts.
+installLiquidGlass({ registry: GLASS_REGISTRY, watch: ['data-glide'] })
 // "Ny version finns" efter en deploy (bara i bygget, inte i npm run dev).
 if (import.meta.env.PROD) startUpdateNotice()
 

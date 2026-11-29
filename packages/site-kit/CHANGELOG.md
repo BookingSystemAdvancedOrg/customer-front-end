@@ -6,6 +6,32 @@ CSS variable or class name a site styles) is a major version.
 
 ## Unreleased
 
+- Real glass (site-kit 0.7.2) instead of frosted glass (owner 2026-11-29: no CSS blur
+  anywhere). New export `installLiquidGlass` (from the brand engine, with
+  `GlassVariant`, `GlassRegistryEntry`, `LiquidGlass`, `LiquidGlassOptions`):
+  a site calls it once and every `[data-glass]` surface, or registry match,
+  bends the sharp backdrop at its rounded bezel with RGB fringes and a
+  specular rim (Chromium: the real backdrop; Safari and iPhone: a copy of the
+  site's `--wallpaper`; glass over scrolling content is clear tinted glass
+  there). Reduced transparency gives solid surfaces.
+- The date calendar (`DateInput`) and the dropdown list (`Select`) carry
+  `data-glass="pop"` over content (the phone sheet also `data-glass-on="scrim"`);
+  without the engine they keep their own surface (the default rule has zero
+  specificity).
+- Skeleton blocks are flat glass pills (tint and rim), no blur. Vendored brand:
+  `installGlassFilter`, `#booqy-glass` and `.glass-refract` are gone,
+  `liquid-glass.css` is part of `styles.css`. A guard test fails on any blur
+  filter, blur class or Gaussian primitive in the package.
+- The booking steps (`BokaBordPage`, `ChangeBooking`) are a `div.booking-step`
+  (`role="group"`, named by an `h2.booking-step-title`) with an inner
+  `fieldset.booking-step-fields` (`display: contents`) that only carries
+  `disabled`; the old `fieldset.booking-step > legend` put the lens under the
+  legend in Safari. A site that styled `.booking-step legend` or
+  `.booking-step:disabled` targets `.booking-step-title` and
+  `.booking-step[data-disabled]` now.
+- The published `.d.ts` re-export the glass types from `./glass` (the vendored
+  engine), not from the unpublished `@booqy/brand`; the build fails if a
+  declaration still names `@booqy/brand`.
 - The pointer is always the regular arrow: one `cursor: default !important` rule
   last in `styles.css`, every other `cursor` declaration removed (site-kit 0.7.1).
 - Dish popup (`DishSheet`, new export) on the menu and on catering: photo or

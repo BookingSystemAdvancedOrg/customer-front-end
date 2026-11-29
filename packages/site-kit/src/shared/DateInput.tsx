@@ -383,6 +383,8 @@ function Calendar({
     <div
       ref={panel}
       className="date-cal"
+      data-glass="pop"
+      data-glass-over="content"
       role="dialog"
       aria-label="Välj datum"
       style={pos ? { top: pos.top, left: pos.left } : { top: 0, left: 0, opacity: 0, pointerEvents: 'none' }}

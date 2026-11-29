@@ -765,7 +765,7 @@ svg {
   box-shadow: var(--shadow);
 }
 
-.booking-step legend {
+.booking-step .booking-step-title {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -786,7 +786,7 @@ svg {
   font-weight: 800;
 }
 
-.booking-step:disabled .step-no {
+.booking-step[data-disabled] .step-no {
   background: var(--fill);
   color: var(--muted);
 }
@@ -1277,16 +1277,16 @@ h1, h2, h3, h4 {
   animation: drop 640ms var(--ease) backwards;
 }
 
-.booking-step:nth-of-type(2),
+.booking-step:nth-child(2 of .booking-step),
 .order-cart {
   animation-delay: 80ms;
 }
 
-.booking-step:nth-of-type(3) {
+.booking-step:nth-child(3 of .booking-step) {
   animation-delay: 160ms;
 }
 
-.booking-step:nth-of-type(4) {
+.booking-step:nth-child(4 of .booking-step) {
   animation-delay: 240ms;
 }
 
@@ -2446,7 +2446,7 @@ h1, h2, h3, h4 {
   padding: clamp(18px, 3vw, 28px) clamp(18px, 3vw, 28px) calc(clamp(20px, 3vw, 28px) + var(--tooth-h));
 }
 
-.booking-step legend {
+.booking-step .booking-step-title {
   font-weight: 800;
   font-stretch: 118%;
   font-size: 1.3rem;
@@ -3296,7 +3296,7 @@ a,
   scroll-margin-top: calc(var(--header-h) + 12px);
 }
 
-.booking-step[aria-busy='true'] legend {
+.booking-step[aria-busy='true'] .booking-step-title {
   color: var(--muted);
 }
 

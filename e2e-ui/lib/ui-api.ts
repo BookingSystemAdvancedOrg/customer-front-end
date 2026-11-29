@@ -48,11 +48,16 @@ const cateringQuote = {
   guests: 20, portions: 20, tierName: null, subtotal: 490000, discountPercent: 0, discount: 0, deliveryFee: 0, cleaningFee: 0,
   total: 490000, vat: 52500, vatRate: 12, serviceIncluded: false, distanceKm: null, deliveryFeeManual: false, earliestDate: '2026-11-18',
 }
+/** The welcome coupon (OfferCard), only with uiApi(page, {}, { offer: true }). */
+const welcomeOffer = {
+  percent: 15, minOrderOre: 30000, validDays: 14, headline: 'Välkommen hit', text: 'Lämna din e-post så får du 15 % på första beställningen.',
+  buttonLabel: 'Skicka koden', imageUrl: null, dishName: null, delaySeconds: 1, scrollPercent: 0, pages: 'all', frequency: 'page', showOnMobile: true,
+}
 const giftOffer = { amountsSek: [300, 500, 1000], customMinSek: 100, customMaxSek: 5000, validityMonths: 24 }
 
 /** All guest-site features on, with data on every page. Falls back to the e2e fakeApi for events and tickets.
  * `change` sets up the manage page's fake backend (card from 5 people by default). */
-export async function uiApi(page: Page, change: GuestChangeFakeOptions = {}) {
+export async function uiApi(page: Page, change: GuestChangeFakeOptions = {}, extra: { offer?: boolean } = {}) {
   await fakeApi(page)
   const manage = guestChangeFake({ locationId: LOCATION_ID, ...change })
   await page.route('https://img.e2e.test/**', (r) => r.fulfill({ status: 200, contentType: 'image/jpeg', body: dish }))
@@ -65,8 +70,9 @@ export async function uiApi(page: Page, change: GuestChangeFakeOptions = {}) {
     if (answer) return route.fulfill(json(answer.body, answer.status))
     if (p === '/site-config') {
       const c = siteConfig(true)
-      return route.fulfill(json({ ...c, tenant: { ...c.tenant, features: { reservations: true, ordering: true, catering: true, giftCards: true, waitlist: true, events: true, terminal: false }, branding: { tagline: 'God mat i stan sedan 1998' } }, locations: [{ ...c.locations[0], ...info, waitlist: { publicJoin: true } }] }))
+      return route.fulfill(json({ ...c, tenant: { ...c.tenant, features: { reservations: true, ordering: true, catering: true, giftCards: true, waitlist: true, events: true, terminal: false, ...(extra.offer ? { marketing: true } : {}) }, branding: { tagline: 'God mat i stan sedan 1998' } }, locations: [{ ...c.locations[0], ...info, waitlist: { publicJoin: true } }] }))
     }
+    if (p === '/m/offer') return route.fulfill(json({ offer: extra.offer ? welcomeOffer : null }))
     if (p === `/locations/${LOCATION_ID}/menu`) return route.fulfill(json(menu))
     if (p === `/locations/${LOCATION_ID}/public-info`) return route.fulfill(json(info))
     if (p === `/locations/${LOCATION_ID}/availability`) return route.fulfill(json({ locationId: LOCATION_ID, date: u.searchParams.get('date'), timezone: 'Europe/Stockholm', slots }))

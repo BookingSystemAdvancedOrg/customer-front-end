@@ -54,6 +54,8 @@ for (const vp of SIZES) {
         if (!leftOk) issues.push({ kind: 'calendar-left', severity: 'medium', message: `Calendar left edge ${box.x} vs field ${field.x}` })
       }
       const alpha = await cal.evaluate((el) => {
+        // liquid glass: the lens veil is the calendar's background
+        if (/^(backdrop|mirror)$/.test(el.getAttribute('data-lg-el') ?? '')) return parseFloat(getComputedStyle(el).getPropertyValue('--lg-veil-center'))
         const m = /rgba?\(([^)]+)\)/.exec(getComputedStyle(el).backgroundColor)
         const parts = m ? m[1].split(/[ ,/]+/).filter(Boolean) : []
         return parts.length > 3 ? Number(parts[3]) : 1

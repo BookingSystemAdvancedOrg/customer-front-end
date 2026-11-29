@@ -32,7 +32,7 @@ const CATALOGUE = [
   'Bar', 'BusyBar', 'Button', 'Card', 'Chip', 'Modal', 'Field', 'Select', 'Skeleton', 'SkelBlock', 'SkelLines', 'SkelCard', 'SkelPage',
   'Toast', 'Toaster', 'Notice', 'StatTile', 'Printing', 'Loading', 'CountUp', 'Num', 'Ring', 'BarChart', 'ColumnChart', 'HBarChart', 'BarLineChart',
 ]
-const EFFECT_FILES = new Set(['press.ts', 'sound.ts', 'glide.ts', 'glassFilter.ts', 'theme.ts', 'busy.ts', 'countUp.ts', 'liquid.ts', 'useLiquidFill.ts'])
+const EFFECT_FILES = new Set(['press.ts', 'sound.ts', 'glide.ts', 'glassFilter.ts', 'liquidGlass.ts', 'theme.ts', 'busy.ts', 'countUp.ts', 'liquid.ts', 'useLiquidFill.ts'])
 const BARLIKE = /(?:^|[\s"'`.{-])((?:[a-z0-9]+-)*(?:bar|progress|meter|tabs?|tablist|toolbar|navbar|topbar|sidebar|banner|toast|busy)(?:-[a-z0-9]+)*)(?=[\s"'`{:,.)\]]|$)/i
 
 export const RULES = ['colour', 'spacing', 'radius', 'duration', 'keyframes', 'bar', 'duplicate']

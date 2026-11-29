@@ -41,6 +41,7 @@ import { onlineMaxParty, sameTables, useFloors, useTableLabels } from '../boka/p
 import { GuaranteeStep } from '../boka/GuaranteeStep'
 import { PICK_EFFECT_MS, playPickEffect } from '../boka/pickEffect'
 import { bookedTables, tableNames, tableTitle } from '../boka/tableNames'
+import { BookingStep } from '../boka/BookingStep'
 
 /** Hur ofta tiderna hämtas om medan gästen väljer. */
 const REFRESH_MS = 60_000
@@ -125,9 +126,9 @@ export function ChangeBooking({
   const [now, setNow] = useState(() => Date.now())
   const secondsLeft = deadline === null ? null : Math.max(0, Math.ceil((deadline - now) / 1000))
   const headRef = useRef<HTMLElement>(null)
-  const reviewRef = useRef<HTMLLegendElement>(null)
+  const reviewRef = useRef<HTMLHeadingElement>(null)
   const confirmRef = useRef<HTMLDivElement>(null)
-  const tablesRef = useRef<HTMLFieldSetElement>(null)
+  const tablesRef = useRef<HTMLDivElement>(null)
   const justHeld = useRef(false)
 
   const latest = useRef({ startTime, option })
@@ -559,17 +560,15 @@ export function ChangeBooking({
 
       <div className="booking">
         {!hold && (<>
-          <fieldset className="booking-step" disabled={holding}>
-            <legend><span className="step-no">1</span>Hur många och när?</legend>
+          <BookingStep no={1} title="Hur många och när?" disabled={holding}>
             <PartyStepper id="change-party-size" value={partySize} max={maxParty}
               onChange={(n) => carry(() => setPartySize(n))} />
             <LargerPartyNote max={maxParty} phone={rawPhone} />
             <DateTiles dates={dates} today={today} value={date} intlLocale={intlLocale} specialDays={loc?.specialDays}
               onChange={(d) => carry(() => setDate(d))} />
-          </fieldset>
+          </BookingStep>
 
-          <fieldset className="booking-step" disabled={holding}>
-            <legend><span className="step-no">2</span>Välj tid</legend>
+          <BookingStep no={2} title="Välj tid" disabled={holding}>
             {loadingSlots && (
               <div className="skeleton-pills" role="status" aria-live="polite">
                 <span className="sr-only">Hämtar lediga tider…</span>
@@ -599,11 +598,10 @@ export function ChangeBooking({
             )}
             {slotNotice?.step === 'time' && <p className="notice" role="status">{slotNotice.text}</p>}
             <TimePills slots={slots} value={startTime} onChange={(t) => choose(() => setStartTime(t))} />
-          </fieldset>
+          </BookingStep>
 
           {slot && (
-            <fieldset className="booking-step" disabled={holding} ref={tablesRef}>
-              <legend><span className="step-no">3</span>Välj ert bord</legend>
+            <BookingStep no={3} title="Välj ert bord" disabled={holding} stepRef={tablesRef}>
               {slotNotice?.step === 'tables' && <p className="notice" role="status">{slotNotice.text}</p>}
               <TablePlan
                 floors={floors}
@@ -643,7 +641,7 @@ export function ChangeBooking({
                   {sameAsBooking && <p className="cell-muted">Det här är din bokning nu.</p>}
                 </div>
               )}
-            </fieldset>
+            </BookingStep>
           )}
           {formError && !(slot && option) && <p className="notice error" role="alert">{formError}</p>}
         </>)}
@@ -651,8 +649,7 @@ export function ChangeBooking({
         {banner}
 
         {hold && (
-          <fieldset className="booking-step step-enter" aria-busy={confirming || undefined}>
-            <legend ref={reviewRef} tabIndex={-1}><span className="step-no">4</span>Bekräfta ändringen</legend>
+          <BookingStep no={4} title="Bekräfta ändringen" enter busy={confirming} titleRef={reviewRef}>
             {compare}
             {hold.fees ? (
               <div className="guarantee-notice" role="note">
@@ -678,7 +675,7 @@ export function ChangeBooking({
                 Behåll bokningen som den är
               </button>
             </div>
-          </fieldset>
+          </BookingStep>
         )}
       </div>
     </>
