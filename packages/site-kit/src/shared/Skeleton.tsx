@@ -2,14 +2,14 @@ import type { CSSProperties, ReactNode } from 'react'
 
 /**
  * Medan en sida hämtar sin data: samma kort och rader som den riktiga sidan,
- * med suddiga glasrutor där text, bilder och priser kommer och ett långsamt
+ * med platta glasrutor där text, bilder och priser kommer och ett långsamt
  * glasskimmer, som skeletten i admin. När datan är här hamnar den där
  * gästen redan ser rutorna. Minska rörelse: rutorna står still.
  */
 
 type Size = number | string
 
-/** En suddig glasruta. */
+/** En platt glasruta. */
 export function SkelBlock({ w = '100%', h = 14, round, style }: { w?: Size; h?: Size; round?: boolean; style?: CSSProperties }) {
   return <span className={`skel-block${round ? ' skel-round' : ''}`} style={{ width: w, height: h, ...style }} />
 }

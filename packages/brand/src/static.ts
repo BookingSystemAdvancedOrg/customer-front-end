@@ -3,7 +3,7 @@
 import './styles/static.css'
 export { reducedMotion, easeOutExpo } from './effects/motion'
 export { countUp, parseStatValue, formatStatValue } from './effects/countUp'
-export { installGlassFilter } from './effects/glass'
+export { installLiquidGlass } from './effects/liquidGlass'
 export { installGlide, refreshGlide } from './effects/glide'
 export { installPress, ripple } from './effects/press'
 export { setSound, soundOn, setSoundVolume, soundVolume, playClick } from './effects/sound'

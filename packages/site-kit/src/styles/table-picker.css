@@ -276,7 +276,7 @@
 }
 
 /* Steg 4:s rubrik tar emot fokus när bordet hålls; den är ingen kontroll. */
-.booking-step > legend[tabindex='-1']:focus {
+.booking-step-title[tabindex='-1']:focus {
   outline: none;
 }
 

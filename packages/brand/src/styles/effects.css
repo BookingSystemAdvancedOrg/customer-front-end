@@ -41,26 +41,11 @@
   to { scale: 1; opacity: 0; }
 }
 
-/* ---- Glass (effects/glass.ts adds .glass-refract on Chromium) ----------- */
+/* ---- Glass (effects/liquidGlass.ts tags .bq-glass as data-glass="panel") */
+/* Flat glass until the engine runs; the lens rules are in liquid-glass.css. */
 .bq-glass {
-  background: var(--bq-glass);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4);
-  box-shadow: var(--bq-shadow-rim), var(--bq-shadow-lg);
-}
-.glass-refract .bq-glass {
-  backdrop-filter: url(#booqy-glass) blur(24px) saturate(1.4);
-}
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .bq-glass { background: var(--bq-surface); }
-}
-@media (prefers-reduced-transparency: reduce) {
-  .bq-glass,
-  .glass-refract .bq-glass {
-    background: var(--bq-surface);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
+  background: var(--lg-flat);
+  box-shadow: var(--lg-rim), var(--lg-chroma-rim), var(--lg-shadow);
 }
 
 /* ---- Glide pill (effects/glide.ts) -------------------------------------- */
@@ -107,8 +92,9 @@
   height: var(--bq-skel-h, 14px);
   max-width: 100%;
   border-radius: var(--bq-radius-inner);
+  /* a flat glass pill: tint and rim, sharp edges, no lens and no blur */
   background: var(--bq-skeleton);
-  filter: blur(4px);
+  box-shadow: var(--lg-rim);
   animation: bq-skel-breathe 1.8s ease-in-out infinite;
 }
 .bq-skel-block--round {

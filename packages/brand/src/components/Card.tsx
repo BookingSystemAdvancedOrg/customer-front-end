@@ -33,7 +33,7 @@ export function Card({ title, level = 2, actions, children, surface = 'paper', t
     </>
   )
   return (
-    <section className={['bq-card', `bq-card--${surface}`, tone && `bq-card--${tone}`, className].filter(Boolean).join(' ')}>
+    <section className={['bq-card', `bq-card--${surface}`, tone && `bq-card--${tone}`, className].filter(Boolean).join(' ')} data-glass={surface === 'glass' ? 'panel' : undefined}>
       {surface === 'ticket' ? (
         <>
           <div className="bq-card__main">{content}</div>

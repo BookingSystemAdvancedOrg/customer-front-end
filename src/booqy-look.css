@@ -147,21 +147,20 @@
   --glass-text-bg: rgb(var(--bq-snow-rgb) / 0.62);
   --glass-fill: rgb(var(--bq-snow-rgb) / 0.32);
   --glass-pop: rgb(var(--bq-snow-rgb) / 0.52);
-  --glass-blur: 24px;
-  --glass-sat: 1.65;
   --liquid-edge: inset 0 1px 0 rgb(var(--bq-snow-rgb) / 0.95), inset 0 0 0 1px rgb(var(--bq-snow-rgb) / 0.42), inset 0 -1px 0 rgb(58 36 24 / 0.1), inset 0 12px 28px -18px rgb(var(--bq-snow-rgb) / 0.7);
   --liquid-sheen: linear-gradient(180deg, rgb(var(--bq-snow-rgb) / 0.46), rgb(var(--bq-snow-rgb) / 0.08) 38%, rgb(var(--bq-snow-rgb) / 0) 62%);
   --liquid-depth: 0 28px 64px -30px rgb(26 18 14 / 0.5), 0 2px 8px -3px rgb(26 18 14 / 0.14);
   /* små kontroller på glas (chips, dagar, tider, sekundärknappar) */
   --control-bg: rgb(var(--bq-snow-rgb) / 0.5);
   --control-line: rgb(58 36 24 / 0.26);
-  --backdrop-blobs:
-    radial-gradient(40% 48% at 6% 10%, rgb(53 0 1 / 0.66), transparent 72%),
-    radial-gradient(36% 42% at 94% 90%, rgb(107 74 46 / 0.66), transparent 72%),
-    radial-gradient(32% 36% at 84% 6%, rgb(168 132 98 / 0.72), transparent 70%),
-    radial-gradient(30% 34% at 28% 96%, rgb(58 36 24 / 0.55), transparent 70%),
-    radial-gradient(26% 30% at 66% 42%, rgb(158 29 38 / 0.36), transparent 70%),
-    radial-gradient(28% 32% at 40% 60%, rgb(168 132 98 / 0.42), transparent 70%);
+  /* Rummet: skarpa diagonala band i Booqys bruna toner och vinrött. Glaset
+     böjer det vid kanten, så rummet måste vara skarpt (inget suddigt foto).
+     En källa för body::before och glasets spegelkopia i Safari. */
+  --wallpaper: linear-gradient(var(--backdrop-veil), var(--backdrop-veil)), url('./assets/backdrop-light.svg') center / cover no-repeat, var(--bg);
+  /* Flytande glas (@booqy/brand liquid-glass.css): sajtens egna toner */
+  --lg-solid: var(--surface);
+  --lg-scrim: var(--scrim);
+  --lg-ink: var(--ink);
   font-family: var(--font);
   font-stretch: 100%;
   color-scheme: light;
@@ -205,7 +204,7 @@
   --rim-gloss: inset 0 1px 0 rgba(213, 196, 174, 0.24), inset 0 0 0 1px rgba(213, 196, 174, 0.1);
   --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 14px 34px -22px rgba(0, 0, 0, 0.8);
   --card-shadow-hi: 0 1px 2px rgba(0, 0, 0, 0.35), 0 22px 44px -24px rgba(0, 0, 0, 0.85);
-  --backdrop-veil: rgba(26, 18, 14, 0.72);
+  --backdrop-veil: rgba(26, 18, 14, 0.18);
   --wall-tint: rgba(213, 196, 174, 0.12);
   --wall-tint-2: rgba(213, 196, 174, 0.2);
   --pill-bg: linear-gradient(180deg, var(--bq-snow), #efe7dc);
@@ -227,12 +226,7 @@
   --field-ring: rgba(213, 196, 174, 0.3);
   --field-inset: inset 0 2px 4px rgb(0 0 0 / 0.42), inset 0 -1px 0 rgb(246 241 234 / 0.07);
   --placeholder: #b3a79f;
-  --backdrop-blobs:
-    radial-gradient(40% 48% at 6% 10%, rgb(158 29 38 / 0.5), transparent 72%),
-    radial-gradient(36% 42% at 94% 90%, rgb(168 132 98 / 0.4), transparent 72%),
-    radial-gradient(32% 36% at 84% 6%, rgb(107 74 46 / 0.6), transparent 70%),
-    radial-gradient(30% 34% at 28% 96%, rgb(53 0 1 / 0.6), transparent 70%),
-    radial-gradient(24% 28% at 56% 46%, rgb(213 196 174 / 0.16), transparent 70%);
+  --wallpaper: linear-gradient(var(--backdrop-veil), var(--backdrop-veil)), url('./assets/backdrop-dark.svg') center / cover no-repeat, var(--bg);
   color-scheme: dark;
   accent-color: #f6f1ea;
 }
@@ -247,11 +241,15 @@ body {
 body::before {
   content: '';
   position: fixed;
-  inset: 0;
+  left: 0;
+  top: 0;
+  width: 100%;
+  /* 100lvh, inte inset: 0: höjden står still när verktygsfälten i iOS rör
+     sig, så glasets spegelkopia av rummet ligger kvar exakt i linje */
+  height: 100lvh;
   z-index: -1;
   pointer-events: none;
-  /* fläckarna överst, sedan slöjan (mörkt läge), fotot och grundfärgen */
-  background: var(--backdrop-blobs), linear-gradient(var(--backdrop-veil), var(--backdrop-veil)), url('./assets/backdrop.webp') center / cover no-repeat, var(--bg);
+  background: var(--wallpaper);
 }
 
 :focus-visible {
@@ -445,7 +443,7 @@ body::before {
   background-color: var(--field-bg-focus);
 }
 
-/* --- Kort: flytande glas (oskärpan på ::before, se längre ned) ------------- */
+/* --- Kort: flytande glas (linsen på kortet självt, se längre ned) --------- */
 
 .menu,
 .order-menu,
@@ -736,18 +734,20 @@ body::before {
   scrollbar-width: none;
   border: 0 !important;
   border-radius: var(--r-pill) !important;
-  /* flytande glas med en synlig kant */
+  /* flytande glas (data-glass="control", main.tsx): linsen böjer det som
+     ligger bakom vid kanten; platt glas med färgkant där linsen inte går */
   background: var(--control-bg) var(--liquid-sheen) !important;
-  -webkit-backdrop-filter: blur(14px) saturate(var(--glass-sat));
-  backdrop-filter: blur(14px) saturate(var(--glass-sat));
-  box-shadow: var(--liquid-edge), inset 0 0 0 1px var(--control-line), 0 6px 16px -12px rgba(58, 36, 24, 0.35) !important;
+  box-shadow: var(--lg-rim), inset 0 0 0 1px var(--control-line), var(--lg-shadow) !important;
 }
-
-/* Bara Chromium (brand/effects/glass.ts sätter .glass-refract där): ljuset
-   bryts genom SVG-filtret. Safari får aldrig klassen och behåller oskärpan
-   från regeln ovan (både -webkit- och standardraden). */
-.glass-refract [data-glide='track'] {
-  backdrop-filter: url(#booqy-glass) blur(14px) saturate(var(--glass-sat));
+html[data-lg] [data-glide='track']:is([data-lg-el='backdrop'], [data-lg-el='mirror']) {
+  background: var(--lg-base) !important;
+}
+html[data-lg] [data-glide='track'][data-lg-el='flat'] {
+  background: var(--lg-flat) !important;
+  box-shadow: var(--lg-rim), var(--lg-chroma-rim), inset 0 0 0 1px var(--control-line), var(--lg-shadow) !important;
+}
+html[data-lg='off'] [data-glide='track'] {
+  background: var(--surface) !important;
 }
 
 [data-glide='track']::-webkit-scrollbar {
@@ -828,10 +828,6 @@ body::before {
     opacity 160ms var(--ease);
 }
 
-:root[data-theme='dark'] [data-glide='track'] {
-  box-shadow: var(--liquid-edge), inset 0 0 0 1px var(--control-line), 0 6px 16px -12px rgba(0, 0, 0, 0.6) !important;
-}
-
 :root[data-theme='dark'] [data-glide='track'] > :is(button, a) {
   color: #d5c4ae !important;
 }
@@ -858,10 +854,7 @@ body::before {
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  [data-glide='track'],
-  .glass-refract [data-glide='track'] {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+  [data-glide='track'] {
     background: var(--surface) !important;
   }
 }
@@ -942,23 +935,24 @@ body::before {
 }
 
 /* ============================================================================
-   Flytande glas (2026-11-13, efter en titt i Safari): rummet är fotot med
-   kraftiga vinröda och bruna fläckar ovanpå, och varje yta är glas med en
-   tänd kant (--liquid-edge), en glans uppifrån (--liquid-sheen) och djup
-   (--liquid-depth). Samma värden som Booqy Console. Varje backdrop-filter har
-   en -webkit-rad bredvid sig med bara blur() och saturate(), så att Safari
-   alltid får oskärpan; SVG-filtret (url(#booqy-glass)) bara i egna regler för
-   Chromium. Inget massivt papper kvar: biljetten och utskriften är glaslappar,
-   bara QR-koden har en liten ljus tyst zon så att den går att skanna.
+   Flytande glas, riktigt glas (2026-11-29, ägaren: ingen CSS-oskärpa
+   någonstans). Rummet bakom är skarpt och varje glasyta är en lins
+   (@booqy/brand installLiquidGlass, registret i main.tsx): en tjock rundad
+   kant böjer och förstorar det som ligger bakom, mitten är nästan orörd,
+   kanten delar ljuset i röda och blå fransar, en tunn tänd kant och en mjuk
+   skugga. Chromium böjer det som verkligen ligger bakom; Safari och iPhone
+   böjer en kopia av rummet (--wallpaper), och glas över innehåll som rullar
+   (sidhuvudet, listor, kalendern) är klart tonat glas med färgkant där.
+   Reglerna här är utseendet innan motorn startat (och utan den): samma
+   toner som förut, utan oskärpa. Motorns regler (html[data-lg]) går före.
    ========================================================================== */
 
-/* --- Paneler som bär oskärpan själva ---------------------------------------- */
+/* --- Glasytor: tonen före motorn; linsen tar över när den startat -------- */
 .site .site-header-inner,
 .home-hero,
 .mobile-drawer,
 .page > .order-hint,
 .site .site-footer,
-.opening-hours-modal-panel,
 .date-cal,
 .combo-pop,
 .cart-panel,
@@ -970,8 +964,6 @@ body::before {
   border: 0;
   background: var(--glass-surface) var(--liquid-sheen);
   box-shadow: var(--liquid-edge), var(--liquid-depth);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
 }
 /* tunnast där texten är stor: sidhuvudet och heron */
 .site .site-header-inner,
@@ -979,44 +971,93 @@ body::before {
   background-color: var(--glass-bg);
 }
 /* tätast där brödtexten är liten eller sidan syns tvärs igenom: tipset,
-   kupongen, mobilmenyn och dialogen */
+   kupongen och mobilmenyn */
 .page > .order-hint,
 .offer-ticket,
-.mobile-drawer,
-.opening-hours-modal-panel {
+.mobile-drawer {
   background-color: var(--glass-text-bg);
 }
-/* rullistans lista: nästan tät, raderna ska gå att läsa över vad som helst */
+/* rullistans lista och kalendern: nästan täta, raderna och siffrorna ska gå
+   att läsa över vad som helst (linsens mitt är lika tät: glas över innehåll,
+   liquid-glass.css) */
 .combo-pop {
   background-color: color-mix(in srgb, var(--surface) 90%, transparent);
 }
-/* kalendern: tät, siffrorna ligger över fältens text */
 .date-cal {
   background-color: color-mix(in srgb, var(--surface) 97%, transparent);
 }
 .combo-pop--sheet {
   border-radius: var(--r-panel) var(--r-panel) 0 0;
-  background-color: var(--surface);
 }
 /* biljetten ligger på ett glaskort: tunnare, så att färgen syns igenom */
 .bq-card__main,
 .bq-card__stub {
   background-color: var(--glass-bg);
 }
-.opening-hours-modal-panel {
-  border-radius: var(--r-lg);
-  -webkit-mask: none;
-  mask: none;
-}
 .hold-banner {
   border-top: 4px solid var(--ok);
 }
 
-/* --- Kort: oskärpan ligger på ett eget lager (::before) och inte på kortet,
-   så att fasta element inuti (datumkalendern, mobilens beställningsrad och
-   kassans knapp) fortfarande räknas från fönstret. Korten är redan
-   position: relative (brickan sticky) i site-kit; cateringens sektioner får
-   det här. Kanten ligger på lagret, djupet på kortet. --------------------- */
+/* --- Öppettider och rätter (dialogen): ett tätt kvitto av papper, inget
+   glas. Panelen ligger över slöjan i mitten av fönstret. ------------------ */
+.opening-hours-modal-panel {
+  border: 0;
+  border-radius: var(--r-lg);
+  background: var(--paper);
+  color: var(--print);
+  box-shadow: var(--shadow-lg);
+}
+/* Kvittot är vitt papper i båda temana: i mörkt läge får panelen (och allt i
+   den, rättens knappar och stängknappen) de ljusa tonerna. */
+:root[data-theme='dark'] .opening-hours-modal-panel {
+  --paper: var(--bq-snow);
+  --paper-2: #f6f1ea;
+  --paper-line: #e3d6c4;
+  --print: #1a120e;
+  --print-2: #3b3530;
+  --ink-red: #9e1d26;
+  --surface: var(--bq-snow);
+  --fill: #f6f1ea;
+  --border: #e3d6c4;
+  --line: #e3d6c4;
+  --ink: #1a120e;
+  --muted: #3b3530;
+  --accent: #1a120e;
+  --accent-ink: #6b4a2e;
+  --accent-hover: #3a2418;
+  --accent-active: #3a2418;
+  --accent-soft: #f6f1ea;
+  --on-accent: var(--bq-snow);
+  --focus: rgba(168, 132, 98, 0.45);
+  --tint-accent: rgba(168, 132, 98, 0.16);
+  --danger: #9e1d26;
+  --danger-ink: #9e1d26;
+  --success: #2c6a3f;
+  --warning: #8a5a00;
+  --field-bg: rgba(226, 214, 199, 0.58);
+  --field-bg-focus: rgba(253, 250, 246, 0.86);
+  --segmented-bg: var(--field-bg);
+  --field-line: rgb(58 36 24 / 0.55);
+  --field-line-hover: rgb(58 36 24 / 0.78);
+  --field-ring: rgb(107 74 46 / 0.34);
+  --field-inset: inset 0 2px 4px rgb(26 18 14 / 0.14), inset 0 -1px 0 rgb(var(--bq-snow-rgb) / 0.55);
+  --placeholder: #5f5751;
+  --control-bg: rgb(var(--bq-snow-rgb) / 0.5);
+  --control-line: rgb(58 36 24 / 0.26);
+  --glass-fill: rgb(var(--bq-snow-rgb) / 0.32);
+  --pill-bg: linear-gradient(180deg, #3a2418, #1a120e);
+  background: #fdfaf6;
+  color: #1a120e;
+  color-scheme: light;
+  accent-color: #1a120e;
+}
+
+/* --- Kort: glaset ligger på kortet självt, alltid som 9-delad lins
+   (data-glass-shape="sliced", main.tsx) så att kortet inte får något eget
+   backdrop-filter och fasta element inuti (datumkalendern, mobilens
+   beställningsrad och kassans knapp) fortfarande räknas från fönstret.
+   Korten är redan position: relative (brickan sticky) i site-kit;
+   cateringens sektioner får det här. ------------------------------------ */
 .catering-request > section {
   position: relative;
 }
@@ -1031,34 +1072,12 @@ body::before {
 .checkout,
 .catering-request > section {
   isolation: isolate;
-  background: transparent;
-  box-shadow: var(--liquid-depth);
-}
-.menu::before,
-.order-menu::before,
-.order-cart::before,
-.booking-step::before,
-.booking-confirmation::before,
-.catering-details::before,
-.page-prose::before,
-.contact-form::before,
-.checkout::before,
-.catering-request > section::before {
-  content: '';
-  display: block;
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
   background: var(--glass-text-bg) var(--liquid-sheen);
-  box-shadow: var(--liquid-edge);
-  pointer-events: none;
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  box-shadow: var(--liquid-edge), var(--liquid-depth);
 }
 
 /* --- Biljetten: två glaslappar med hack och perforering. Ett filter på
-   biljetten skulle stänga glaset (oskärpan ser då bara biljetten), så djupet
+   biljetten skulle stänga glaset (linsen ser då bara biljetten), så djupet
    är en vanlig skugga runt den. QR-koden behåller sin ljusa tysta zon. ---- */
 .bq-card--ticket {
   filter: none;
@@ -1077,9 +1096,7 @@ body::before {
 /* --- Flikskenan från @booqy/brand (presentkort): samma glas som skenorna */
 .bq-bar--tab[data-bq-glide='track'] {
   background: var(--control-bg) var(--liquid-sheen);
-  box-shadow: var(--liquid-edge), inset 0 0 0 1px var(--control-line), 0 6px 16px -12px rgba(58, 36, 24, 0.35);
-  -webkit-backdrop-filter: blur(14px) saturate(var(--glass-sat));
-  backdrop-filter: blur(14px) saturate(var(--glass-sat));
+  box-shadow: var(--lg-rim), inset 0 0 0 1px var(--control-line), var(--lg-shadow);
 }
 
 /* --- Välkomstkupongen: samma glas; skuggan på kortet runt den ------------- */
@@ -1103,7 +1120,7 @@ body::before {
   background: var(--control-line);
 }
 
-/* --- Inre rutor och listor i ett glaskort: en tunn ton, ingen egen oskärpa */
+/* --- Inre rutor och listor i ett glaskort: en tunn ton, ingen egen lins */
 .site .catering-offer,
 .site .catering-documents,
 .site .booking-summary,
@@ -1210,9 +1227,10 @@ body::before {
   opacity: 0.6;
 }
 
-/* --- Dialoger och mobilmenyn: slöjan täcker hela fönstret jämnt (dialogen
-   portas till <body>, mobilmenyn ligger utanför sidhuvudets glas, så inget
-   backdrop-filter fångar position: fixed) och panelen står i mitten. ----- */
+/* --- Dialoger och mobilmenyn: slöjan är en jämn ton (ingen oskärpa) över
+   hela fönstret (dialogen portas till <body>, mobilmenyn ligger utanför
+   sidhuvudets glas, så inget backdrop-filter fångar position: fixed) och
+   panelen står i mitten. ------------------------------------------------- */
 .opening-hours-modal-root {
   position: fixed;
   inset: 0;
@@ -1227,60 +1245,23 @@ body::before {
 .opening-hours-modal-backdrop,
 .mobile-drawer-backdrop {
   background: var(--scrim);
-  -webkit-backdrop-filter: blur(6px) saturate(1.2);
-  backdrop-filter: blur(6px) saturate(1.2);
 }
 .opening-hours-modal-panel {
   margin: auto;
 }
 
-/* --- Utan backdrop-filter: tätt, i stället för genomskinligt utan oskärpa */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .site .site-header-inner,
-  .mobile-drawer,
-  .home-hero,
-  .page > .order-hint,
-  .site .site-footer,
-  .opening-hours-modal-panel,
-  .date-cal,
-  .combo-pop,
-  .cart-panel,
-  .hold-banner,
-  .printing,
-  .offer-ticket,
-  .bq-card__main,
-  .bq-card__stub,
-  .menu::before,
-  .order-menu::before,
-  .order-cart::before,
-  .booking-step::before,
-  .booking-confirmation::before,
-  .catering-details::before,
-  .page-prose::before,
-  .contact-form::before,
-  .checkout::before,
-  .catering-request > section::before {
-    background: var(--surface);
-  }
-  [data-glide='track'] {
-    background: var(--surface) !important;
-  }
-  .bq-bar--tab[data-bq-glide='track'] {
-    background: var(--surface);
-  }
-}
-
 /* --- Mindre genomskinlighet: inga fläckar, inget glas, täta ytor ---------- */
 @media (prefers-reduced-transparency: reduce) {
-  body::before {
-    background: var(--bg);
+  :root,
+  :root[data-theme='dark'] {
+    --wallpaper: var(--bg);
   }
+  /* glasytorna blir täta av motorns egen regel (--lg-solid = --surface) */
   .site .site-header-inner,
   .mobile-drawer,
   .home-hero,
   .page > .order-hint,
   .site .site-footer,
-  .opening-hours-modal-panel,
   .date-cal,
   .combo-pop,
   .cart-panel,
@@ -1289,29 +1270,18 @@ body::before {
   .offer-ticket,
   .bq-card__main,
   .bq-card__stub,
-  .menu::before,
-  .order-menu::before,
-  .order-cart::before,
-  .booking-step::before,
-  .booking-confirmation::before,
-  .catering-details::before,
-  .page-prose::before,
-  .contact-form::before,
-  .checkout::before,
-  .catering-request > section::before {
-    background: var(--surface);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
+  .menu,
+  .order-menu,
+  .order-cart,
+  .booking-step,
+  .booking-confirmation,
+  .catering-details,
+  .page-prose,
+  .contact-form,
+  .checkout,
+  .catering-request > section,
   .bq-bar--tab[data-bq-glide='track'] {
     background: var(--surface);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-  .opening-hours-modal-backdrop,
-  .mobile-drawer-backdrop {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
   .site .catering-offer,
   .site .catering-documents,

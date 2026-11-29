@@ -334,6 +334,9 @@ export function Select({
           <div
             ref={pop}
             className={`combo-pop ${sheet ? 'combo-pop--sheet' : place?.above ? 'combo-pop--above' : 'combo-pop--below'}`}
+            data-glass="pop"
+            data-glass-over="content"
+            data-glass-on={sheet ? 'scrim' : undefined}
             style={sheet ? undefined : place ? { top: place.top, left: place.left, width: place.width } : { top: 0, left: 0, visibility: 'hidden' }}
             onMouseDown={(e) => e.preventDefault()}
             translate={noTranslate ? 'no' : undefined}

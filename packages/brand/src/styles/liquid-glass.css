@@ -1,0 +1,185 @@
+/* Liquid glass (effects/liquidGlass.ts): tokens and element rules. Real
+   glass, never frosted: the backdrop stays sharp and is bent by a thick
+   rounded bezel, with RGB fringes and a specular rim. No blur anywhere.
+   An app sets --wallpaper to its room (body::before and the mirror lens in
+   WebKit read the same value) and --lg-ink/--lg-veil if its ink differs. */
+
+:root {
+  /* Lens (read by the engine per element; variants override). */
+  --lg-bezel: 34px;          /* width of the curved rim that bends the backdrop */
+  --lg-refract: 14px;        /* max shift at the rim, px (capped at 0.42 x bezel) */
+  --lg-chroma: 0.14;         /* R/B scale offset: RGB fringes at the rim */
+  --lg-sat: 1.25;            /* saturation of what is seen through (whole lenses) */
+  --lg-veil: #fdfaf6;        /* centre tint colour (behind text) */
+  --lg-veil-center: 0.5;     /* centre tint alpha */
+  --lg-veil-rim: 0.04;       /* rim tint alpha (rim stays clear) */
+
+  /* Element paint. */
+  --lg-base: rgb(253 250 246 / 0.03);
+  --lg-flat: rgb(253 250 246 / 0.7);    /* no lens: before JS, scroll containers */
+  /* no lens over scrolling text (WebKit): opaque, sharp text behind even at 4 %
+     collides with the labels on the glass; rim, RGB edge and shadow stay. */
+  --lg-flat-dense: rgb(253 250 246);
+  --lg-solid: #fbf8f3;                  /* reduced transparency */
+  --lg-rim:
+    inset 0 0 0 1px rgb(253 250 246 / 0.42),
+    inset 0 1.5px 0 0 rgb(253 250 246 / 0.9),
+    inset 0 -1px 0 0 rgb(253 250 246 / 0.28),
+    inset 0 0 0 2px rgb(26 18 14 / 0.04);
+  /* Fake RGB fringe for flat glass (the lens makes the real one). */
+  --lg-chroma-rim:
+    inset 2px 0 0 -1px rgb(255 70 70 / 0.26),
+    inset -2px 0 0 -1px rgb(70 150 255 / 0.28),
+    inset 0 2px 0 -1px rgb(255 200 80 / 0.16);
+  --lg-shadow: 0 18px 40px -18px rgb(26 18 14 / 0.45), 0 3px 10px -4px rgb(26 18 14 / 0.22);
+  --lg-ink: #1a120e;
+  --lg-scrim: rgb(26 18 14 / 0.42);
+}
+
+:root[data-theme='dark'] {
+  --lg-veil: #1a120e;
+  --lg-veil-center: 0.52;
+  --lg-veil-rim: 0.06;
+  --lg-base: rgb(255 240 225 / 0.02);
+  --lg-flat: rgb(26 18 14 / 0.7);
+  --lg-flat-dense: rgb(26 18 14);
+  --lg-solid: #241915;
+  --lg-rim:
+    inset 0 0 0 1px rgb(255 240 225 / 0.18),
+    inset 0 1.5px 0 0 rgb(255 240 225 / 0.46),
+    inset 0 -1px 0 0 rgb(255 240 225 / 0.1),
+    inset 0 0 0 2px rgb(0 0 0 / 0.12);
+  --lg-shadow: 0 18px 44px -16px rgb(0 0 0 / 0.7), 0 3px 10px -4px rgb(0 0 0 / 0.45);
+  --lg-ink: #f6efe6;
+  --lg-scrim: rgb(0 0 0 / 0.55);
+}
+
+/* Variants: how much the glass bends and how much tint sits behind text. */
+[data-glass='panel']   { --lg-bezel: 44px; --lg-refract: 18px; --lg-chroma: 0.16; --lg-veil-center: 0.6; --lg-veil-rim: 0.16; }
+[data-glass='bar']     { --lg-bezel: 26px; --lg-refract: 11px; --lg-chroma: 0.14; --lg-veil-center: 0.72; --lg-veil-rim: 0.18; }
+[data-glass='pop']     { --lg-bezel: 22px; --lg-refract: 9px; --lg-chroma: 0.12; --lg-veil-center: 0.8; --lg-veil-rim: 0.3; }
+/* control carries labels: centre veil .58 keeps 4.5:1 over a busy wallpaper. */
+[data-glass='control'] { --lg-bezel: 16px; --lg-refract: 6.5px; --lg-chroma: 0.12; --lg-veil-center: 0.58; --lg-veil-rim: 0.1; }
+/* clear: decorative surfaces only, never text or numbers. */
+[data-glass='clear']   { --lg-bezel: 48px; --lg-refract: 20px; --lg-chroma: 0.18; --lg-veil-center: 0.06; --lg-veil-rim: 0; }
+:root[data-theme='dark'] [data-glass='pop'] { --lg-veil-center: 0.82; --lg-veil-rim: 0.36; }
+:root[data-theme='dark'] [data-glass='panel'] { --lg-veil-center: 0.68; }
+:root[data-theme='dark'] [data-glass='bar'] { --lg-veil-center: 0.76; }
+/* Glass over scrolling content (bars, menus, tracks, glass in glass; the
+   engine sets data-lg-over): sharp text behind would collide with the text
+   on the glass, so the centre is nearly dense and only the bezel shows the
+   bent content and its RGB fringe, toned down. Bars are short, so most of
+   their height is bezel: the rim is dense too. */
+[data-lg-over='content'] { --lg-veil-center: 0.96; --lg-veil-rim: 0.86; --lg-flat: var(--lg-flat-dense); }
+:root[data-theme='dark'] [data-lg-over='content'] { --lg-veil-center: 0.96; --lg-veil-rim: 0.86; --lg-flat: var(--lg-flat-dense); }
+/* Small surfaces get a shadow to scale (a big halo around a pill reads as smudge). */
+[data-glass='control'] { --lg-shadow: 0 4px 10px -6px rgb(26 18 14 / 0.4), 0 1px 2px rgb(26 18 14 / 0.12); }
+:root[data-theme='dark'] [data-glass='control'] { --lg-shadow: 0 4px 10px -6px rgb(0 0 0 / 0.6), 0 1px 2px rgb(0 0 0 / 0.3); }
+[data-glass='pop'] { --lg-shadow: 0 12px 28px -14px rgb(26 18 14 / 0.45), 0 2px 6px -3px rgb(26 18 14 / 0.2); }
+:root[data-theme='dark'] [data-glass='pop'] { --lg-shadow: 0 12px 28px -12px rgb(0 0 0 / 0.65), 0 2px 6px -3px rgb(0 0 0 / 0.4); }
+
+/* Every glass element before (and without) the engine: flat glass. :where()
+   keeps it at zero specificity, so a site's own surface rule still wins. */
+:where([data-glass]) {
+  isolation: isolate;
+  background: var(--lg-flat);
+  box-shadow: var(--lg-rim), var(--lg-chroma-rim), var(--lg-shadow);
+}
+html[data-lg] [data-glass] {
+  isolation: isolate;
+}
+
+/* Chromium + Electron: the lens bends the real backdrop (any content). */
+html[data-lg='backdrop'] [data-glass][data-lg-el='backdrop'] {
+  background: var(--lg-base);
+  box-shadow: var(--lg-rim), var(--lg-shadow);
+  -webkit-backdrop-filter: var(--lg-filter, saturate(1.2));
+  backdrop-filter: var(--lg-filter, saturate(1.2));
+}
+
+/* Sliced lens (big and tall surfaces): the pieces carry the filters. The
+   element itself has no backdrop-filter, or it becomes the backdrop root of
+   its pieces and they see nothing behind it. */
+html[data-lg] [data-glass][data-lg-shape='sliced'] {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* WebKit/Firefox over the wallpaper: a viewport-aligned copy of the
+   wallpaper inside the element, bent by filter: url(). */
+html[data-lg='mirror'] [data-glass][data-lg-el='mirror'] {
+  background: var(--lg-base);
+  box-shadow: var(--lg-rim), var(--lg-shadow);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.lg-lens,
+.lg-clip {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.lg-lens { z-index: -1; }
+.lg-clip { overflow: hidden; contain: paint; }
+.lg-lens--sliced { overflow: visible; }
+.lg-p { position: absolute; pointer-events: none; }
+.lg-p--tl, .lg-p--tr, .lg-p--bl, .lg-p--br { width: var(--lg-k); height: var(--lg-k); }
+.lg-p--tl { left: 0; top: 0; border-radius: inherit; border-top-right-radius: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.lg-p--tr { right: 0; top: 0; border-radius: inherit; border-top-left-radius: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.lg-p--bl { left: 0; bottom: 0; border-radius: inherit; border-top-left-radius: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.lg-p--br { right: 0; bottom: 0; border-radius: inherit; border-top-left-radius: 0; border-top-right-radius: 0; border-bottom-left-radius: 0; }
+.lg-p--t, .lg-p--b { left: var(--lg-k); right: var(--lg-k); height: var(--lg-k); }
+.lg-p--t { top: 0; }
+.lg-p--b { bottom: 0; }
+/* Middle row: clamped to the visible band by the engine (--lg-y0 / --lg-y1). */
+.lg-p--l, .lg-p--r { top: var(--lg-y0, var(--lg-k)); bottom: var(--lg-y1, var(--lg-k)); }
+.lg-p--l { left: 0; width: var(--lg-k); }
+.lg-p--r { right: 0; width: var(--lg-k); }
+/* Centre: plain veil, never clamped (it has no filter). */
+.lg-p--c { left: var(--lg-k); right: var(--lg-k); top: var(--lg-k); bottom: var(--lg-k); }
+.lg-p .lg-clip { border-radius: inherit; }
+.lg-wall {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--lg-vw, 100vw);
+  height: var(--lg-vh, 100lvh);
+  background: var(--wallpaper, transparent);
+  /* Glass on a scrim (dialogs) sets --lg-wall-tint to the scrim colour so
+     the mirrored wallpaper is dimmed like the real one. */
+  box-shadow: inset 0 0 0 100vmax var(--lg-wall-tint, transparent);
+  /* No will-change / 3D transform: a composited child escapes the parent's
+     SVG filter in WebKit and the lens paints nothing. */
+}
+
+/* Flat glass: WebKit/Firefox over scrolling content, glass in glass, void
+   elements, scroll containers, and lenses the frame governor turned off.
+   Clear tinted glass with rim and RGB edge, no lens and no blur. */
+html[data-lg] [data-glass][data-lg-el='flat'] {
+  background: var(--lg-flat);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--lg-rim), var(--lg-chroma-rim), var(--lg-shadow);
+}
+
+/* Reduced transparency: solid material, same rim and shadow. */
+html[data-lg='off'] [data-glass] {
+  background: var(--lg-solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--lg-rim), var(--lg-shadow);
+}
+@media (prefers-reduced-transparency: reduce) {
+  [data-glass],
+  html[data-lg] [data-glass] {
+    background: var(--lg-solid) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .lg-lens { display: none; }
+}
+
+/* Scrims behind dialogs: plain tint, never glass, never blur. */
+.lg-scrim { background: var(--lg-scrim); }
+[data-glass-on='scrim'] { --lg-wall-tint: var(--lg-scrim); }

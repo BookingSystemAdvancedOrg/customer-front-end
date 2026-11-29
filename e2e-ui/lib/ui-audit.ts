@@ -253,7 +253,25 @@ export async function fullAudit(page: Page, opts: AuditOpts): Promise<Issue[]> {
 export async function axeIssues(page: Page, exclude: string[] = []): Promise<Issue[]> {
   let builder = new AxeBuilder({ page: page as unknown as ConstructorParameters<typeof AxeBuilder>[0]['page'] }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
   for (const e of exclude) builder = builder.exclude(e)
+  // Liquid glass paints its tint (the veil) inside an SVG filter that axe
+  // cannot see: while axe runs, each lens shows its veil as a plain
+  // background, which is what the text really sits on.
+  await page.evaluate(() => {
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-lg-el='backdrop'], [data-lg-el='mirror']"))) {
+      const cs = getComputedStyle(el)
+      const veil = cs.getPropertyValue('--lg-veil').trim() || '#fdfaf6'
+      const a = parseFloat(cs.getPropertyValue('--lg-veil-center')) || 0.5
+      el.dataset.axeBg = el.style.backgroundColor
+      el.style.backgroundColor = `color-mix(in srgb, ${veil} ${Math.round(a * 100)}%, transparent)`
+    }
+  })
   const res = await builder.analyze()
+  await page.evaluate(() => {
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-axe-bg]'))) {
+      el.style.backgroundColor = el.dataset.axeBg ?? ''
+      delete el.dataset.axeBg
+    }
+  })
   return res.violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
     .map((v) => ({

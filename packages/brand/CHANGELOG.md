@@ -7,6 +7,21 @@ major version. A new token, variant or component is a minor version.
 
 ## Unreleased (minor: next version 0.2.0)
 
+- Real glass instead of frosted glass (owner, 2026-11-29: no CSS blur
+  anywhere). New `installLiquidGlass(opts)` (`effects/liquidGlass.ts`) and
+  `styles/liquid-glass.css` (in `styles.css` and the static build): a lens
+  per `[data-glass]` element bends the sharp backdrop at a thick rounded
+  bezel with RGB fringes, a specular rim and a soft shadow; Chromium uses
+  `backdrop-filter: url()`, WebKit and Firefox a viewport-aligned copy of
+  `--wallpaper`, reduced transparency gets solid surfaces; big panels are
+  sliced into 9 pieces and a frame governor flattens lenses on slow GPUs.
+  Tokens `--lg-*`, variants panel, bar, pop, control, clear.
+- Removed `installGlassFilter` (`effects/glass.ts`, the `#booqy-glass`
+  noise filter and `.glass-refract`): call `installLiquidGlass()` instead.
+  `.bq-glass`, `Card surface="glass"` (now `data-glass="panel"`) and the tab
+  track become liquid glass; `.bq-skel-block` is a flat glass pill (no blur).
+  A guard test fails on any blur filter or Gaussian primitive in the package.
+
 - `Select` is deprecated (owner, 2026-11-14: no dropdown opens the system
   menu). It stays a native select so admin and console copies keep building;
   the guest site uses `Select` from `@booqy/site-kit`.

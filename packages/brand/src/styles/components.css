@@ -86,13 +86,9 @@
 .bq-card--glass {
   padding: var(--bq-space-6);
   border-radius: var(--bq-radius-panel);
-  background: var(--bq-glass);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
-  backdrop-filter: blur(24px) saturate(1.4);
-  box-shadow: var(--bq-shadow-rim), var(--bq-shadow-lg);
-}
-.glass-refract .bq-card--glass {
-  backdrop-filter: url(#booqy-glass) blur(24px) saturate(1.4);
+  /* liquid glass (Card sets data-glass="panel"): flat until the engine runs */
+  background: var(--lg-flat);
+  box-shadow: var(--lg-rim), var(--lg-chroma-rim), var(--lg-shadow);
 }
 /* receipt: off-white thermal paper hanging from a short rail, torn bottom edge, mono print */
 .bq-card--receipt {

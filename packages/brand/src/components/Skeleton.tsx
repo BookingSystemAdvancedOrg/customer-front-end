@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 
 /**
- * Skeletons while a page loads: soft blurred glass blocks that breathe, with
+ * Skeletons while a page loads: flat glass blocks that breathe, with
  * a slow sheen across cards. `Skeleton` is the region screen readers hear
  * ("Hämtar"); the blocks inside are hidden from them.
  */

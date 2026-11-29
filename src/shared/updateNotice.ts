@@ -34,7 +34,6 @@ transform:translateX(-50%);display:flex;align-items:center;gap:12px;
 width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;padding:10px 10px 10px 18px;
 border-radius:16px;border:1px solid var(--glass-edge,rgba(253,250,246,.55));
 background:var(--glass-pop,rgba(251,250,246,.74));color:var(--ink,#1c1918);
--webkit-backdrop-filter:blur(20px) saturate(1.5);backdrop-filter:blur(20px) saturate(1.5);
 box-shadow:0 14px 34px -12px rgba(28,25,24,.45),inset 0 1px 0 rgba(253,250,246,.6);
 font:600 0.95rem/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;animation:booqy-update-in .42s cubic-bezier(.16,1,.3,1)}
 .booqy-update__text{flex:1 1 auto}
@@ -134,6 +133,9 @@ function showNotice(labels: UpdateNoticeLabels, onDismiss: () => void): void {
   }
   const box = document.createElement('div')
   box.className = 'booqy-update'
+  // Riktigt glas (installLiquidGlass i main.tsx): en lins över sidan, ingen oskärpa.
+  box.setAttribute('data-glass', 'pop')
+  box.setAttribute('data-glass-over', 'content')
   box.setAttribute('role', 'status')
   box.setAttribute('aria-live', 'polite')
 
