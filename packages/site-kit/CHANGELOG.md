@@ -6,6 +6,8 @@ CSS variable or class name a site styles) is a major version.
 
 ## Unreleased
 
+- The pointer is always the regular arrow: one `cursor: default !important` rule
+  last in `styles.css`, every other `cursor` declaration removed (site-kit 0.7.1).
 - Dish popup (`DishSheet`, new export) on the menu and on catering: photo or
   letter plate, name, description, allergens, diet and price; catering
   dishes show their photo (`imageKey`, `imageFocus`) and keep their own

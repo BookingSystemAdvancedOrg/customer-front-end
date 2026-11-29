@@ -30,7 +30,6 @@
 }
 
 .cart-line-notes summary {
-  cursor: pointer;
   width: fit-content;
   color: var(--muted, inherit);
   text-decoration: underline;

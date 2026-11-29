@@ -23,7 +23,6 @@
   padding: 0;
   border: none;
   background: var(--scrim);
-  cursor: pointer;
 }
 
 .opening-hours-modal-panel {
@@ -74,7 +73,6 @@
   background: var(--fill);
   border: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
   border-radius: var(--r-md);
-  cursor: pointer;
 }
 
 .opening-hours-modal-close:hover {
@@ -130,7 +128,6 @@
   font-weight: 500;
   font-size: 0.82rem;
   letter-spacing: 0.04em;
-  cursor: pointer;
   transition: background 0.2s ease, border-color 0.2s ease;
 }
 
@@ -181,7 +178,6 @@
   border: none;
   background: none;
   color: var(--muted);
-  cursor: pointer;
   font-size: 14px;
 }
 
@@ -223,7 +219,6 @@
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--ink);
-  cursor: pointer;
   line-height: 1;
 }
 
@@ -302,7 +297,6 @@
   color: var(--accent-ink);
   text-decoration: underline;
   text-underline-offset: 2px;
-  cursor: pointer;
 }
 
 .link-button:focus-visible {
@@ -326,7 +320,6 @@
   background: none;
   color: var(--danger);
   font-size: 13px;
-  cursor: pointer;
   padding: 0;
   margin-top: 10px;
 }
@@ -374,7 +367,6 @@
   background: var(--fill);
   color: var(--ink);
   font: 500 15px/1 var(--font);
-  cursor: pointer;
   transition: background 200ms var(--ease), color 200ms var(--ease), transform 200ms var(--ease);
 }
 
@@ -405,7 +397,6 @@
   border: 0;
   font: 500 17px/1 var(--font);
   text-decoration: none;
-  cursor: pointer;
   transition: background 200ms var(--ease), transform 200ms var(--ease), filter 200ms var(--ease);
 }
 
@@ -425,7 +416,6 @@
 .btn.primary:disabled {
   background: var(--surface-soft);
   color: var(--muted);
-  cursor: not-allowed;
   box-shadow: none;
   transform: none;
 }
@@ -548,7 +538,6 @@
   background: transparent;
   font: 500 13px/1.3 var(--font);
   color: var(--ink);
-  cursor: pointer;
   transition: background 0.2s var(--ease), box-shadow 0.2s var(--ease);
 }
 .floor-view-toggle button.active {
@@ -570,12 +559,7 @@
   overflow: hidden;
   background: var(--fill);
   perspective: 1600px;
-  cursor: grab;
   touch-action: none;
-}
-
-.f3d-scene--dragging {
-  cursor: grabbing;
 }
 
 .f3d-hint {
@@ -1197,7 +1181,6 @@
   padding: 0 20px;
   border-radius: var(--r-md);
   font: 500 17px/1 var(--font);
-  cursor: pointer;
   transition: background 200ms var(--ease), transform 200ms var(--ease), filter 200ms var(--ease);
 }
 
@@ -1218,7 +1201,6 @@
 
 .btn-primary:disabled {
   opacity: 0.6;
-  cursor: progress;
 }
 
 .btn-secondary {
@@ -1369,13 +1351,11 @@
 
 /* Bordsval på planritningen */
 .floor-svg-pick {
-  cursor: pointer;
   outline: none;
 }
 
 /* Bord som inte går att välja - tryck förklarar varför. */
 .floor-svg-explain {
-  cursor: help;
   outline: none;
 }
 
@@ -1415,7 +1395,6 @@
 }
 
 .table-reasons summary {
-  cursor: pointer;
   color: var(--gold-bright);
 }
 
@@ -1436,12 +1415,10 @@
 /* Bordsval i 3D: samma färger som 2D-planen ovan (grått ledigt, rött bokat,
    grönt ditt val), på skivan och sidorna. */
 .f3d-pick {
-  cursor: pointer;
   outline: none;
 }
 
 .f3d-explain {
-  cursor: help;
   outline: none;
 }
 
@@ -1599,7 +1576,6 @@
 
 .cart-qty button:disabled {
   opacity: 0.4;
-  cursor: not-allowed;
 }
 
 .order-steps {
@@ -1760,7 +1736,6 @@
 }
 
 .catering-terms summary {
-  cursor: pointer;
   color: var(--ink);
 }
 
@@ -1842,7 +1817,6 @@
   font: inherit;
   letter-spacing: inherit;
   text-align: start;
-  cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -2149,7 +2123,6 @@
   border-radius: var(--r-md);
   font: 500 15px/1 var(--font);
   color: var(--ink);
-  cursor: pointer;
 }
 
 .segmented label.on {
@@ -2472,7 +2445,6 @@
   min-height: 2.5rem;
   padding: 0.2rem 0;
   border-bottom: 1px solid color-mix(in srgb, var(--ink, currentColor) 10%, transparent);
-  cursor: pointer;
 }
 
 .option-choice input {
@@ -2484,7 +2456,6 @@
 
 .option-choice:has(input:disabled) {
   opacity: 0.55;
-  cursor: default;
 }
 
 .option-choice-price {
@@ -2534,7 +2505,6 @@
 
 .btn-secondary.back-btn:disabled {
   opacity: 0.45;
-  cursor: not-allowed;
   transform: none;
 }
 

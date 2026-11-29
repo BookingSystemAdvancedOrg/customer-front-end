@@ -1198,7 +1198,6 @@ body::before {
 }
 :root .combo {
   padding-inline-end: 36px;
-  cursor: pointer;
 }
 :root :is(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='hidden']):not([type='file']):not([type='submit']):not([type='button']):not([type='color']), .combo, textarea):is(:disabled, [readonly]) {
   border-style: dashed;
@@ -1209,7 +1208,6 @@ body::before {
 :root :is(input, textarea):disabled,
 :root .combo:disabled {
   opacity: 0.6;
-  cursor: not-allowed;
 }
 
 /* --- Dialoger och mobilmenyn: slöjan täcker hela fönstret jämnt (dialogen
@@ -1391,4 +1389,10 @@ html *,
 html *::before,
 html *::after {
   cursor: default !important;
+}
+
+/* No resize grip either: its pointer (a resize arrow) comes from the browser
+   before any cursor rule is read. */
+textarea {
+  resize: none;
 }

@@ -39,11 +39,11 @@ box-shadow:0 14px 34px -12px rgba(28,25,24,.45),inset 0 1px 0 rgba(253,250,246,.
 font:600 0.95rem/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;animation:booqy-update-in .42s cubic-bezier(.16,1,.3,1)}
 .booqy-update__text{flex:1 1 auto}
 .booqy-update__note{display:block;font-weight:500;font-size:.82rem;opacity:.75}
-.booqy-update__reload{appearance:none;border:0;border-radius:999px;padding:9px 16px;cursor:pointer;
+.booqy-update__reload{appearance:none;border:0;border-radius:999px;padding:9px 16px;
 background:#1c1918;color:#fbfaf6;font:inherit;font-weight:700;white-space:nowrap}
 .booqy-update__reload:hover{background:#350001}
 .booqy-update__reload:focus-visible,.booqy-update__close:focus-visible{outline:2px solid #9e1d26;outline-offset:2px}
-.booqy-update__close{appearance:none;border:0;background:transparent;color:inherit;opacity:.7;cursor:pointer;
+.booqy-update__close{appearance:none;border:0;background:transparent;color:inherit;opacity:.7;
 width:32px;height:32px;border-radius:999px;font:inherit;font-size:1.15rem;line-height:1}
 .booqy-update__close:hover{opacity:1}
 [data-theme="dark"] .booqy-update{background:var(--glass-pop,rgba(31,22,18,.78));color:#f6ece9;

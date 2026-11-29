@@ -129,7 +129,6 @@
   background: var(--bq-surface);
   color: var(--bq-ink);
   box-shadow: inset 0 0 0 1px var(--bq-line);
-  cursor: pointer;
 }
 .evenemang-date:has(input:checked) {
   box-shadow: inset 0 0 0 2px var(--bq-accent-ink);
@@ -138,7 +137,6 @@
   box-shadow: inset 0 0 0 2px var(--bq-accent-ink), 0 0 0 4px var(--bq-focus);
 }
 .evenemang-date.is-closed {
-  cursor: not-allowed;
   color: var(--bq-muted);
 }
 .evenemang-date input {
@@ -219,7 +217,6 @@
   align-items: center;
   gap: var(--bq-space-3);
   min-height: 44px;
-  cursor: pointer;
 }
 .evenemang-resale__pick input {
   width: 24px;

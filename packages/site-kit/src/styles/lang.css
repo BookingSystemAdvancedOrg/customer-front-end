@@ -166,7 +166,6 @@
   font: 600 0.9rem/1 var(--font);
   text-decoration: underline;
   text-underline-offset: 3px;
-  cursor: pointer;
 }
 
 .lang-note-button:focus-visible {

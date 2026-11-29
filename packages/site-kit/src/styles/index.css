@@ -14,3 +14,17 @@
 @import './order-table.css';
 @import './lang.css';
 @import './theme.css';
+
+/* No resize grip either: its pointer (a resize arrow) comes from the browser
+   before any cursor rule is read. */
+textarea {
+  resize: none;
+}
+
+/* Owner rule: the pointer never changes, whatever it hovers. Last rule of the
+   last stylesheet, so no component rule can win over it. */
+*,
+*::before,
+*::after {
+  cursor: default !important;
+}

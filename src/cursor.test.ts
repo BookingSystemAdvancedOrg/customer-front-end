@@ -11,4 +11,11 @@ describe('pointer', () => {
     const imports = main.split('\n').filter((l) => /^import '.*\.css'/.test(l))
     expect(imports.at(-1)).toBe("import './booqy-look.css'")
   })
+
+  it('has no resize grip on textareas (its pointer is the browser\'s, not the css cursor)', () => {
+    const css = readFileSync(new URL('./booqy-look.css', import.meta.url), 'utf8')
+    expect(css).toMatch(/textarea \{\s*resize: none;/)
+    const site = readFileSync(new URL('./site.css', import.meta.url), 'utf8')
+    expect(site).not.toMatch(/resize:\s*(vertical|both|horizontal)/)
+  })
 })
