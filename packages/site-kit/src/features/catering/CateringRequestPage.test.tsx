@@ -1,15 +1,15 @@
 import { leaked, translatableStrings } from '../../test/translatable'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import CateringRequestPage, { PAYMENT_WAIT_MS, RETURN_CHECK_MS, RETURN_CHECKS } from './CateringRequestPage'
+import CateringRequestPage, { PAYMENT_WAIT_MS, RETURN_CHECK_MS, RETURN_CHECKS, SIGNED_REFRESH_MS } from './CateringRequestPage'
 import type { GuestRequest } from './cateringApi'
 import { ApiError } from '../../shared/api'
 import { SiteContext } from '../../shared/SiteContext'
 import { siteConfig } from '../../test/siteData'
 
-const api = vi.hoisted(() => ({ getRequest: vi.fn(), signingStatus: vi.fn(), startSigning: vi.fn() }))
+const api = vi.hoisted(() => ({ acceptOffer: vi.fn(), getRequest: vi.fn(), signingStatus: vi.fn(), startSigning: vi.fn() }))
 vi.mock('./cateringApi', async (orig) => {
   const real = await orig<typeof import('./cateringApi')>()
   return Object.fromEntries(Object.entries(real).map(([k, v]) =>
@@ -156,5 +156,161 @@ describe('CateringRequestPage after payment', () => {
     renderGuest()
     expect(await screen.findByText('Direkt här på sidan när båda har signerat.')).toBeInTheDocument()
     expect(screen.queryByText(/Betald med/)).toBeNull()
+  })
+})
+
+const waiting = (extra: Partial<GuestRequest> = {}) => guest({
+  status: 'customer_signed', signOrder: 'customer_first', canSign: false, customerSigned: true,
+  customerSignedAt: '2026-11-02T10:00:00Z', signedAt: '2026-11-03T10:00:00Z', signedBy: 'Anna Andersson', ...extra,
+})
+
+describe('CateringRequestPage after the guest has signed', () => {
+  it('says plainly that the restaurant signs next, with the guest signing date, also on reload', async () => {
+    api.getRequest.mockResolvedValue(waiting())
+    renderGuest()
+    expect(await screen.findByText(/Nu väntar vi på att restaurangen signerar/)).toBeInTheDocument()
+    expect(screen.getByText(/Signerad med BankID av Anna Andersson 2026-11-02/)).toBeInTheDocument()
+    expect(screen.queryByText(/Signerad av restaurangen/)).toBeNull()
+  })
+
+  it('once bound it shows when the restaurant signed; old shapes without the fields still render', async () => {
+    api.getRequest.mockResolvedValue(waiting({ status: 'signed', restaurantSignedAt: '2026-11-04T08:00:00Z' }))
+    renderGuest()
+    expect(await screen.findByText('Signerad av restaurangen 2026-11-04.')).toBeInTheDocument()
+    cleanup()
+    api.getRequest.mockResolvedValue(guest({ status: 'signed', canSign: false, signedBy: 'Anna Andersson', signedAt: '2026-11-05T08:00:00Z' }))
+    renderGuest()
+    expect(await screen.findByText(/Signerad med BankID av Anna Andersson 2026-11-05/)).toBeInTheDocument()
+    expect(screen.queryByText(/Signerad av restaurangen/)).toBeNull()
+  })
+
+  it('refreshes every 20 s while the tab is visible, on focus, and stops when hidden or no longer waiting', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const vis = vi.spyOn(document, 'visibilityState', 'get')
+    try {
+      vis.mockReturnValue('visible')
+      api.getRequest.mockImplementation(async () => waiting())
+      renderGuest()
+      await screen.findByText(/Nu väntar vi på att restaurangen signerar/)
+      expect(api.getRequest).toHaveBeenCalledTimes(1)
+      await act(async () => { vi.advanceTimersByTime(SIGNED_REFRESH_MS) })
+      expect(api.getRequest).toHaveBeenCalledTimes(2)
+      await act(async () => { window.dispatchEvent(new Event('focus')) })
+      expect(api.getRequest).toHaveBeenCalledTimes(3)
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+      expect(api.getRequest).toHaveBeenCalledTimes(4)
+      vis.mockReturnValue('hidden')
+      await act(async () => { vi.advanceTimersByTime(SIGNED_REFRESH_MS * 3) })
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+      expect(api.getRequest).toHaveBeenCalledTimes(4)
+      // The restaurant signs: the page flips to bound and polling stops.
+      vis.mockReturnValue('visible')
+      api.getRequest.mockImplementation(async () => waiting({ status: 'signed', restaurantSignedAt: '2026-11-04T08:00:00Z' }))
+      await act(async () => { vi.advanceTimersByTime(SIGNED_REFRESH_MS) })
+      expect(await screen.findByText('Signerad av restaurangen 2026-11-04.')).toBeInTheDocument()
+      const calls = api.getRequest.mock.calls.length
+      await act(async () => { vi.advanceTimersByTime(SIGNED_REFRESH_MS * 3) })
+      expect(api.getRequest).toHaveBeenCalledTimes(calls)
+    } finally {
+      vis.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows the guest signing date from customerSignedAt when signedBy is not set yet', async () => {
+    api.getRequest.mockResolvedValue(waiting({ signedBy: undefined, signedAt: undefined }))
+    renderGuest()
+    expect(await screen.findByText(/Nu väntar vi på att restaurangen signerar/)).toBeInTheDocument()
+    expect(screen.getByText('Signerad av dig 2026-11-02.')).toBeInTheDocument()
+  })
+
+  it('sends one request when focus and visibilitychange fire together', async () => {
+    const vis = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    try {
+      let resolve!: (r: GuestRequest) => void
+      api.getRequest.mockResolvedValueOnce(waiting())
+      renderGuest()
+      await screen.findByText(/Nu väntar vi på att restaurangen signerar/)
+      api.getRequest.mockImplementationOnce(() => new Promise<GuestRequest>((r) => { resolve = r }))
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'))
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      expect(api.getRequest).toHaveBeenCalledTimes(2)
+      await act(async () => { resolve(waiting()) })
+    } finally {
+      vis.mockRestore()
+    }
+  })
+
+  it('does not poll in other states', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      api.getRequest.mockImplementation(async () => guest())
+      renderGuest()
+      await screen.findByText('Din offert')
+      await act(async () => { vi.advanceTimersByTime(SIGNED_REFRESH_MS * 3) })
+      expect(api.getRequest).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('CateringRequestPage offer versions', () => {
+  it('shows a line near the headline when the offer is version 2 or later, not for version 1', async () => {
+    api.getRequest.mockResolvedValue(guest())
+    renderGuest()
+    await screen.findByText('Din offert')
+    expect(screen.queryByText(/Restaurangen har ändrat offerten/)).toBeNull()
+    cleanup()
+    const g = guest()
+    api.getRequest.mockResolvedValue({ ...g, offer: { ...g.offer!, version: 3 } })
+    renderGuest()
+    expect(await screen.findByText('Restaurangen har ändrat offerten (version 3).')).toBeInTheDocument()
+  })
+
+  it('hides that line once the guest has signed that version', async () => {
+    const w = waiting()
+    api.getRequest.mockResolvedValue({ ...w, offer: { ...w.offer!, version: 2 } })
+    renderGuest()
+    await screen.findByText(/Nu väntar vi på att restaurangen signerar/)
+    expect(screen.queryByText(/Restaurangen har ändrat offerten/)).toBeNull()
+    cleanup()
+    const s = waiting({ status: 'signed' })
+    api.getRequest.mockResolvedValue({ ...s, offer: { ...s.offer!, version: 2 } })
+    renderGuest()
+    await screen.findByText(/Signerad/)
+    expect(screen.queryByText(/Restaurangen har ändrat offerten/)).toBeNull()
+  })
+
+  it('sends the shown offerVersion when signing and accepting', async () => {
+    const user = userEvent.setup()
+    const g = guest({ canAccept: true })
+    api.getRequest.mockResolvedValue({ ...g, offer: { ...g.offer!, version: 2 } })
+    api.startSigning.mockResolvedValue({ status: 'pending', kind: 'redirect', url: undefined })
+    api.acceptOffer.mockResolvedValue(guest({ status: 'signed', canSign: false }))
+    renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    expect(api.startSigning).toHaveBeenCalledWith('loc-1', 'req-1', 'tok-1', 2)
+    cleanup()
+    renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Godkänn utan BankID' }))
+    await user.type(screen.getByLabelText('Ditt namn'), 'Anna Andersson')
+    await user.click(screen.getByRole('checkbox'))
+    await user.click(screen.getByRole('button', { name: 'Godkänn offerten' }))
+    expect(api.acceptOffer).toHaveBeenCalledWith('loc-1', 'req-1', 'tok-1', expect.objectContaining({ offerVersion: 2, acceptTerms: true }))
+  })
+
+  it('on 409 offer_changed it reloads the request and asks the guest to read the new version', async () => {
+    const user = userEvent.setup()
+    const g = guest()
+    api.getRequest.mockResolvedValueOnce(g).mockResolvedValue({ ...g, offer: { ...g.offer!, version: 2 } })
+    api.startSigning.mockRejectedValueOnce(new ApiError(409, 'offer_changed', { error: 'offer_changed' }))
+    renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Restaurangen har ändrat offerten. Läs den nya versionen innan du signerar.')
+    expect(await screen.findByText('Restaurangen har ändrat offerten (version 2).')).toBeInTheDocument()
+    expect(api.getRequest).toHaveBeenCalledTimes(2)
   })
 })
