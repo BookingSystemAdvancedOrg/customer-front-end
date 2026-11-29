@@ -6,6 +6,10 @@ CSS variable or class name a site styles) is a major version.
 
 ## Unreleased
 
+- Catering v2 (site-kit 0.8.0): no per-dish prices anywhere in catering,
+  three totals, Leverans (date and time) and the offer's three dates, the
+  optional percent split, cleaning fee per bleck, the customer signs first
+  (`customer_signed`). See site-kit 0.8.0 for the details.
 - The pointer is always the regular arrow: one `cursor: default !important` rule
   last in `styles.css`, every other `cursor` declaration removed (site-kit 0.7.1).
 - Dish popup (`DishSheet`, new export) on the menu and on catering: photo or

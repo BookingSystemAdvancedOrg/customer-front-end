@@ -79,3 +79,14 @@ describe('DishSheet', () => {
     expect(img.style.objectPosition).toBe('20% 80%')
   })
 })
+
+describe('DishSheet without a price (catering)', () => {
+  it('renders no price line when priceText is left out, and the price as before when given', () => {
+    const { unmount } = render(<DishSheet name="Oxfilé" onClose={() => {}} />)
+    expect(document.querySelector('.dish-sheet-price')).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Oxfilé' })).not.toHaveTextContent(/kr/)
+    unmount()
+    render(<DishSheet name="Oxfilé" priceText="185 kr" onClose={() => {}} />)
+    expect(document.querySelector('.dish-sheet-price')).toHaveTextContent('185 kr')
+  })
+})

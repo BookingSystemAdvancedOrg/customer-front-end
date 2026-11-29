@@ -1,0 +1,286 @@
+/* Catering v2 (0.8.0): Fördela mängden, Leverans, avgiftsrader, de tre
+   summorna och offertens Datum. Samma tokens i ljust och mörkt läge. */
+
+/* --- Fördela mängden ------------------------------------------------------ */
+.catering-split {
+  margin: 18px 0 4px;
+  padding: 12px 14px;
+  border: 1.5px dashed var(--paper-line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.catering-split .order-hint {
+  margin: 4px 0 0;
+}
+
+.catering-switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+/* En riktig kryssruta, ritad som en brytare. */
+.catering-switch input {
+  appearance: none;
+  flex-shrink: 0;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border: 1.5px solid var(--paper-line);
+  border-radius: var(--r-pill);
+  background: var(--fill);
+  transition: background 160ms ease-out, border-color 160ms ease-out;
+}
+
+.catering-switch input::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--ink);
+  transition: transform 160ms ease-out;
+}
+
+.catering-switch input:checked {
+  border-color: var(--ink);
+  background: var(--accent-soft);
+}
+
+.catering-switch input:checked::after {
+  transform: translateX(18px);
+}
+
+.catering-switch input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.catering-switch input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .catering-switch input,
+  .catering-switch input::after {
+    transition: none;
+  }
+}
+
+.catering-percent {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.catering-percent input {
+  width: 100%;
+  min-width: 0;
+  text-align: end;
+}
+
+.catering-percent > span {
+  color: var(--muted);
+  font-weight: 650;
+}
+
+/* Telefon: world.css ger .dish bara två spalter under 480 px, så antalet
+   hamnade i en extra spalt utan bredd och täckte rättens text. Raden får
+   en fast spalt för antal eller andel (fältet och "%" ryms bredvid texten). */
+@media (max-width: 560px) {
+  .catering-dishes .dish.dish--sheet {
+    grid-template-columns: auto minmax(0, 1fr) 88px;
+  }
+
+  .catering-dishes .dish.dish--sheet > .catering-qty {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+}
+
+.catering-share {
+  color: var(--muted);
+  font-size: 0.88rem;
+  white-space: nowrap;
+}
+
+.catering-split-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin: 14px 0 0;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.catering-split-left p {
+  margin: 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rengöring per bleck: förklaringen är en mening, inte ett belopp. */
+.equipment-return .equipment-return-hint {
+  font-family: inherit;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+/* --- Leverans (datum och tid) -------------------------------------------- */
+.catering-when {
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.catering-when legend {
+  padding: 0;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.catering-when > .order-hint {
+  margin: 2px 0 8px;
+}
+
+/* --- Rätter, avgifter och de tre summorna -------------------------------- */
+.catering-lines .cart-item-price {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.catering-totals {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.catering-totals .cart-total {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.catering-totals .catering-fee > span:first-child {
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.catering-totals .cart-note {
+  margin: 0;
+}
+
+.catering-totals-title {
+  margin: 6px 0 0;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.catering-sums {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-top: 6px;
+  border-top: 1.5px dashed var(--paper-line);
+}
+
+.catering-sums > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.catering-sums dt {
+  color: var(--muted);
+}
+
+.catering-sums dt small {
+  font-size: 0.82em;
+}
+
+.catering-sums dd {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.catering-sums .catering-sum-total {
+  padding-top: 4px;
+  font-weight: 800;
+  font-size: 1.1rem;
+}
+
+.catering-sums .catering-sum-total dt {
+  color: var(--ink);
+}
+
+/* --- Offertens tre datum --------------------------------------------------- */
+.catering-dates {
+  margin: 18px 0 0;
+}
+
+.catering-dates > h2 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.catering-dates-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.catering-date {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.catering-date h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.catering-date-icon {
+  flex-shrink: 0;
+  color: var(--ink);
+}
+
+.catering-date-value {
+  margin: 6px 0 0;
+  font-weight: 750;
+  font-size: 1.05rem;
+  color: var(--ink);
+}
+
+.catering-date-note {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+@media (max-width: 640px) {
+  .catering-dates-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

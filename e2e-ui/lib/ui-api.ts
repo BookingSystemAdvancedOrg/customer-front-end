@@ -34,19 +34,19 @@ const slots = ['17:00', '17:30', '18:00', '18:30', '19:00', '19:30', '20:00', '2
 
 const cateringSettings = {
   enabled: true, minPortions: 10, maxPortions: 300, advanceDays: 4, pickup: true, delivery: true, deliveryArea: 'Stockholm', maxDistanceKm: 25,
-  priceWithinLimit: 395, priceBeyondLimit: 795, allowOutsideArea: false, cleaningFee: 300, terms: 'Villkor', offerValidDays: 7, paymentTermsDays: 30, minGuests: 10,
+  priceWithinLimit: 395, priceBeyondLimit: 795, allowOutsideArea: false, cleaningFeePerTray: 99, terms: 'Villkor', offerValidDays: 7, paymentTermsDays: 30, minGuests: 10,
 }
 const cateringMenu = {
-  packages: [{ packageId: 'p1', name: 'Buffé Roma', description: 'Lasagne, sallad och bröd.', pricePerGuest: 245, dishIds: ['d1', 'd2'], minGuests: 10 }],
+  packages: [{ packageId: 'p1', name: 'Buffé Roma', description: 'Lasagne, sallad och bröd.', dishIds: ['d1', 'd2'], minGuests: 10 }],
   dishes: [
-    { dishId: 'd1', name: 'Lasagne', description: 'Med bechamel och parmesan.', pricePerPortion: 125, allergens: ['gluten', 'milk'] },
-    { dishId: 'd2', name: 'Grönsallad', description: 'Säsongens grönt.', pricePerPortion: 45, dietary: ['vegan'] },
+    { dishId: 'd1', name: 'Lasagne', description: 'Med bechamel och parmesan.', allergens: ['gluten', 'milk'] },
+    { dishId: 'd2', name: 'Grönsallad', description: 'Säsongens grönt.', dietary: ['vegan'] },
   ],
 }
 const cateringQuote = {
-  lines: [{ kind: 'package', packageId: 'p1', name: 'Buffé Roma', unitPrice: 24500, quantity: 20, vatRate: 12 }],
-  guests: 20, portions: 20, tierName: null, subtotal: 490000, discountPercent: 0, discount: 0, deliveryFee: 0, cleaningFee: 0,
-  total: 490000, vat: 52500, vatRate: 12, serviceIncluded: false, distanceKm: null, deliveryFeeManual: false, earliestDate: '2026-11-18',
+  lines: [{ kind: 'package', packageId: 'p1', name: 'Buffé Roma', quantity: 20 }],
+  guests: 20, portions: 20, split: false, tierName: null, discountPercent: 0, deliveryFee: 0, cleaningFee: 0,
+  totalExVat: 437500, total: 490000, vat: 52500, vatRate: 12, serviceIncluded: false, distanceKm: null, deliveryFeeManual: false, earliestDate: '2026-11-18',
 }
 const giftOffer = { amountsSek: [300, 500, 1000], customMinSek: 100, customMaxSek: 5000, validityMonths: 24 }
 

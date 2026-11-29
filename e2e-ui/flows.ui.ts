@@ -33,7 +33,7 @@ for (const vp of SIZES) {
       const issues: Issue[] = []
       await page.getByLabel('Antal gäster').fill('20')
       await page.getByLabel('Gäster Buffé Roma').fill('20')
-      const details = page.getByRole('region', { name: 'När och var' })
+      const details = page.getByRole('region', { name: 'Leverans' })
       await expect(details).toBeVisible()
       const button = details.getByRole('button', { name: 'Öppna kalender' })
       await button.scrollIntoViewIfNeeded()

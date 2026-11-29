@@ -9,14 +9,18 @@ import type { PaidWith } from '../../shared/payment/paidWith'
  * Catering för gäster (backend: catering-settings, catering-discount-tiers,
  * catering-requests, catering-customer - infrastructure docs/CATERING-FLOW.md).
  *
- *   1. Kalkylen: gästen anger antal gäster, väljer paket och rätter, datum,
- *      avhämtning eller leverans. Priset kommer alltid från servern
- *      (POST .../catering/quote); sidan visar bara svaret, som ett uppskattat
- *      pris tills offerten är signerad.
+ *   1. Kalkylen: gästen anger antal gäster, väljer paket och rätter (och kan
+ *      fördela mängden i procent), Leverans (datum och tid), avhämtning eller
+ *      leverans. Priset kommer alltid från servern (POST .../catering/quote)
+ *      och bara som tre summor: pris exkl. moms, moms och totalt. Gästen ser
+ *      aldrig ett pris per rätt (servern skickar inga).
  *   2. Restaurangen skickar en offert (eller tackar nej). Gästen får länken
  *      /catering/<plats>/<id>#t=<token> i mejl och sms.
- *   3. Gästen signerar offerten med BankID, ber om ändringar eller avböjer.
- *   4. Privatperson betalar direkt (Stripe), företag får en faktura.
+ *   3. Gästen signerar först (BankID eller ett enkelt godkännande), sedan signerar
+ *      restaurangen; då är avtalet bindande (status customer_signed däremellan).
+ *      Äldre offerter (utan signOrder) signerades av restaurangen först.
+ *   4. Privatperson betalar direkt (Stripe), företag får en faktura med
+ *      "Fakturan ska vara betald senast" (invoiceDueDate).
  *
  * Länkens token skickas som header (X-Order-Token), aldrig i URL:en.
  */
@@ -33,7 +37,9 @@ export interface CateringSettings {
   priceWithinLimit: number
   priceBeyondLimit: number
   allowOutsideArea: boolean
-  /** Kronor inkl. moms när utrustningen lämnas tillbaka ej rengjord (saknas hos äldre API). */
+  /** Kronor inkl. moms per bleck när utrustningen lämnas tillbaka ej rengjord (saknas hos äldre API). */
+  cleaningFeePerTray?: number
+  /** Äldre API: en fast avgift i kronor (ersatt av cleaningFeePerTray). */
   cleaningFee?: number
   terms: string
   offerValidDays: number
@@ -47,7 +53,6 @@ export interface CateringDish {
   dishId: string
   name: string
   description?: string
-  pricePerPortion: number
   allergens?: string[]
   dietary?: string[]
   /** Rättens foto (menybildernas nyckel, menu-images/...); saknas utan foto och hos äldre API. */
@@ -60,7 +65,6 @@ export interface CateringPackage {
   packageId: string
   name: string
   description?: string
-  pricePerGuest: number
   dishIds: string[]
   minGuests?: number
 }
@@ -70,12 +74,17 @@ export interface CateringMenu {
   packages: CateringPackage[]
 }
 
+/** En rätt: antal portioner, eller (med split) en andel i procent. */
+export type Share = { quantity: number; percent?: never } | { percent: number; quantity?: never }
+
 export interface QuoteInput {
   guests: number
+  /** "Fördela mängden": rätterna får procent (heltal, 100 tillsammans) i stället för antal. */
+  split?: boolean
   packages?: { packageId: string; quantity: number }[]
-  dishes?: { dishId: string; quantity: number }[]
+  dishes?: ({ dishId: string } & Share)[]
   /** Rätter från den vanliga menyn, tills restaurangen har en egen cateringmeny. */
-  items?: { menuItemId: string; quantity: number }[]
+  items?: ({ menuItemId: string } & Share)[]
   fulfilment: 'pickup' | 'delivery'
   deliveryAddress?: { street: string; postalCode: string; city: string }
   equipmentReturn?: EquipmentReturn
@@ -86,8 +95,10 @@ export interface Quote extends Totals {
   lines: Line[]
   guests: number
   portions: number
+  split?: boolean
   tierName: string | null
   vatRate: number
+  equipmentReturn?: EquipmentReturn
   serviceIncluded: boolean
   distanceKm: number | null
   /** Adressen gick inte att hitta: restaurangen sätter leveranspriset i offerten. */
@@ -104,28 +115,52 @@ export interface Tier {
   active: boolean
 }
 
+/** En rad som gästen ser: namn och antal, aldrig ett pris (D4). */
 export interface Line {
   menuItemId?: string
   dishId?: string
   packageId?: string
-  kind?: 'package' | 'dish' | 'menu'
-  vatRate?: number
+  kind?: 'package' | 'dish' | 'menu' | 'custom'
   name: string
-  unitPrice: number
+  /** Portioner (rätter) eller gäster (paket). */
   quantity: number
+  /** Gästens andel i procent, när mängden är fördelad. */
+  percent?: number
 }
 
+/** Summorna gästen ser: avgifterna var för sig och tre summor. */
 export interface Totals {
-  subtotal: number
   discountPercent: number
-  discount: number
   deliveryFee: number
-  /** Saknas på offerter från innan valet fanns. */
+  /** Öre; saknas på offerter från innan valet fanns. */
   cleaningFee?: number
+  /** Antal bleck och pris per bleck (öre); saknas på äldre offerter med en fast avgift. */
+  cleaningTrays?: number
+  cleaningFeePerTray?: number
+  /** Pris exkl. moms (öre); äldre API: räkna total - vat. */
+  totalExVat?: number
   total: number
   vat: number
   /** Saknas på offerter från innan momsen per rad. */
   vatRate?: number
+}
+
+/** En offertversion som gästen ser den. */
+export interface GuestOffer extends Totals {
+  version: number
+  lines: Line[]
+  equipmentReturn?: EquipmentReturn
+  /** Sista dag att signera (YYYY-MM-DD). */
+  validUntil: string
+  /** Företag: Fakturan ska vara betald senast. */
+  invoiceDueDate?: string
+  /** Leverans som offerten gäller (restaurangen kan ha ändrat den). */
+  deliveryDate?: string
+  deliveryTime?: string
+  message?: string
+  terms?: string
+  documentHash?: string
+  sentAt?: string
 }
 
 /** Hur fat och utrustning kommer tillbaka till restaurangen. */
@@ -134,6 +169,8 @@ export type EquipmentReturn = 'cleaned' | 'not_cleaned'
 export type Status =
   | 'requested'
   | 'offer_sent'
+  /** Gästen har signerat, restaurangen inte än. */
+  | 'customer_signed'
   | 'change_requested'
   | 'signed'
   | 'confirmed'
@@ -155,9 +192,8 @@ export interface GuestRequest {
   deliveryTime: string
   fulfilment: 'pickup' | 'delivery'
   deliveryAddress?: { street: string; postalCode: string; city: string }
-  request: { lines: Line[]; portions: number; tierName?: string | null } & Totals
-  offer?: { version: number; lines: Line[]; totals: Totals; validUntil: string; message?: string;
-    terms?: string; documentHash?: string; equipmentReturn?: EquipmentReturn }
+  request: { lines: Line[]; portions: number; guests?: number; split?: boolean; tierName?: string | null } & Totals
+  offer?: GuestOffer
   equipmentReturn?: EquipmentReturn
   validUntil?: string
   signedAt?: string
@@ -172,8 +208,17 @@ export interface GuestRequest {
   changeMessage?: string
   paymentTermsDays?: number
   location?: { name?: string; address?: string; phoneNumber?: string; email?: string }
-  /** Restaurangen har signerat; först då kan gästen signera. */
+  /** Äldre ordning: restaurangen har signerat; först då kan gästen signera. */
   restaurantSignedAt?: string
+  /** 'customer_first': gästen signerar först. Saknas = äldre ordning (restaurangen först). */
+  signOrder?: 'customer_first'
+  /** Gästen har signerat (avtalet blir bindande när restaurangen också har gjort det). */
+  customerSigned?: boolean
+  customerSignedAt?: string
+  /** Företag: Fakturan ska vara betald senast. */
+  invoiceDueDate?: string
+  /** Privatperson: sista dag att betala, när båda har signerat. */
+  payBy?: string
   canSign: boolean
   /** Godkänna utan BankID (om restaurangen tillåter det). */
   canAccept?: boolean
@@ -344,6 +389,64 @@ export const DIETARY_LABEL: Record<string, string> = {
   vegetarian: 'Vegetarisk', vegan: 'Vegansk', gluten_free: 'Glutenfri', lactose_free: 'Laktosfri',
 }
 
+/** Antal portioner per rätt från procent av gästerna (största rest, som servern). */
+export function splitPortions(guests: number, percents: number[]): number[] {
+  const g = Math.max(0, Math.floor(guests))
+  const exact = percents.map((p) => g * p)
+  const out = exact.map((e) => Math.floor(e / 100))
+  let left = g - out.reduce((a, b) => a + b, 0)
+  const order = percents.map((_, i) => i).sort((a, b) => (exact[b] % 100) - (exact[a] % 100) || a - b)
+  for (const i of order) {
+    if (left <= 0) break
+    out[i] += 1
+    left -= 1
+  }
+  // Varje rätt minst en portion: ta från den största.
+  for (let i = 0; i < out.length; i++) {
+    if (out[i] > 0) continue
+    const big = out.indexOf(Math.max(...out))
+    if (out[big] > 1) out[big] -= 1
+    out[i] = 1
+  }
+  return out
+}
+
+/** Pris exkl. moms (öre), även från äldre API utan fältet. */
+export function exVat(t: Pick<Totals, 'total' | 'vat' | 'totalExVat'>): number {
+  return t.totalExVat ?? Number(t.total ?? 0) - Number(t.vat ?? 0)
+}
+
+/** "fre 20 dec" (utan årtal) eller "20 dec 2026" (med). */
+export function dayText(iso: string | undefined, withYear = false): string {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return ''
+  const d = new Date(`${iso.slice(0, 10)}T12:00:00Z`)
+  const opts: Intl.DateTimeFormatOptions = withYear
+    ? { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Stockholm' }
+    : { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Europe/Stockholm' }
+  return d.toLocaleDateString('sv-SE', opts).replace(/\./g, '')
+}
+
+/** Leverans: "fre 20 dec kl 12:00". */
+export function deliveryText(date: string | undefined, time: string | undefined): string {
+  const day = dayText(date)
+  return time ? `${day} kl ${time}` : day
+}
+
+/** "20 portioner", "40 gäster" (paket räknas per gäst). */
+export function amountText(line: Pick<Line, 'kind' | 'packageId' | 'quantity'>): string {
+  const pkg = line.kind === 'package' || (!line.kind && line.packageId)
+  const n = Number(line.quantity) || 0
+  if (pkg) return `${n} ${n === 1 ? 'gäst' : 'gäster'}`
+  return `${n} ${n === 1 ? 'portion' : 'portioner'}`
+}
+
+/** Rengöringsavgiftens rad: antal bleck x pris per bleck, eller (äldre offert) bara avgiften. */
+export function cleaningLabel(t: Totals, estimate = false): string {
+  if (t.cleaningTrays == null) return 'Rengöringsavgift'
+  return `Rengöringsavgift om utrustningen lämnas tillbaka orengjord: ${estimate ? 'cirka ' : ''}`
+    + `${t.cleaningTrays} bleck x ${kronor(t.cleaningFeePerTray)}`
+}
+
 export function kronor(ore: number | undefined | null): string {
   const value = Number(ore ?? 0) / 100
   const digits = value % 1 ? 2 : 0
@@ -393,9 +496,38 @@ export function bankIdMessage(hintCode: string | undefined, sameDevice: boolean)
   }
 }
 
+/** Gästens text för en status; en okänd status (nyare API) kraschar inte sidan. */
+export const HEADLINE: Record<Status, string> = {
+  requested: 'Tack! Din förfrågan är skickad.',
+  offer_sent: 'Din offert',
+  customer_signed: 'Du har signerat. Nu signerar restaurangen.',
+  change_requested: 'Restaurangen tittar på dina ändringar',
+  signed: 'Offerten är signerad',
+  confirmed: 'Din catering är bekräftad',
+  delivered: 'Levererad - tack!',
+  closed: 'Levererad - tack!',
+  declined: 'Restaurangen kunde tyvärr inte ta emot beställningen',
+  rejected: 'Du har avböjt offerten',
+  expired: 'Förfrågan har gått ut',
+  cancelled: 'Beställningen är avbokad av restaurangen',
+}
+
+export function headline(status: string): string {
+  return (HEADLINE as Record<string, string>)[status] ?? 'Din cateringförfrågan'
+}
+
+/** Fältet servern pekar ut ({"field": "deliveryTime"}), om något. */
+export function errorField(err: unknown): string | null {
+  if (!(err instanceof ApiError)) return null
+  const field = err.body?.field
+  if (typeof field === 'string' && field) return field
+  if (/^(percents?|split)\b/.test(err.message) || /^quantity is set from percent/.test(err.message)) return 'split'
+  return null
+}
+
 const ERRORS: Record<string, string> = {
   catering_disabled: 'Restaurangen tar inte emot cateringförfrågningar just nu.',
-  catering_too_soon: 'Datumet är för nära - välj ett senare datum.',
+  catering_too_soon: 'Datumet är för nära. Välj ett senare datum.',
   catering_closed_day: 'Restaurangen har stängt den dagen. Välj ett annat datum.',
   catering_day_full: 'Restaurangen är fullbokad för catering den dagen. Välj ett annat datum eller färre portioner.',
   catering_outside_area: 'Adressen ligger utanför restaurangens leveransområde. Välj avhämtning.',
@@ -406,8 +538,8 @@ const ERRORS: Record<string, string> = {
   not_signable: 'Offerten kan inte signeras just nu.',
   awaiting_restaurant: 'Restaurangen signerar offerten först. Du får ett mejl när du kan signera.',
   acceptance_not_allowed: 'Restaurangen tar bara emot signering med BankID.',
-  already_signed: 'Offerten är redan signerad.',
-  offer_expired: 'Offerten har gått ut. Kontakta restaurangen.',
+  already_signed: 'Du har redan signerat. Restaurangen signerar nu.',
+  offer_expired: 'Sista dag att signera har passerat. Kontakta restaurangen om du vill ha en ny offert.',
   offer_changed: 'Restaurangen har skickat en ny version av offerten. Läs den och signera igen.',
   signing_unavailable: 'BankID går inte att nå just nu. Försök igen om en stund.',
   signing_alreadyInProgress: 'Du har redan en BankID-signering igång. Avbryt den i appen och försök igen.',
@@ -433,7 +565,15 @@ export function errorMessage(err: unknown, phone?: string): string {
   if (!(err instanceof ApiError)) return 'Något gick fel. Försök igen.'
   const botCheck = botCheckMessage(err)
   if (botCheck) return botCheck
+  if (err.message === 'catering_too_soon' && err.body?.field === 'deliveryTime') {
+    return 'Välj en tid som är minst en timme fram i tiden.'
+  }
   if (ERRORS[err.message]) return ERRORS[err.message]
+  if (/^percents must add up to 100/.test(err.message)) return 'Procenten ska bli 100 tillsammans.'
+  if (/^split needs at least one/.test(err.message)) return 'Välj minst en rätt att fördela.'
+  if (/^percent/.test(err.message) || /^quantity is set from percent/.test(err.message)) {
+    return 'Skriv ett heltal mellan 1 och 100.'
+  }
   if (/^at least (\d+) guests/.test(err.message)) return `Minst ${err.message.match(/\d+/)![0]} gäster.`
   if (/needs at least (\d+) guests$/.test(err.message)) {
     return `${err.message.replace(/ needs at least.*/, '')} kräver minst ${err.message.match(/(\d+) guests$/)![1]} gäster.`
