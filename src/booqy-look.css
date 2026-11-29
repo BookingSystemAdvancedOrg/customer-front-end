@@ -1156,6 +1156,11 @@ html[data-lg='off'] [data-glide='track'] {
 .site .evenemang-type {
   box-shadow: var(--liquid-edge);
 }
+/* PDF-länkarna inne i offertkortet: bara länkar, ingen egen ruta som kläms runt texten. */
+.site .catering-offer .catering-documents {
+  background: none;
+  box-shadow: none;
+}
 .segmented label.on,
 .opening-hours-modal-close {
   background: var(--field-bg-focus);
