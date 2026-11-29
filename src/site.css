@@ -74,7 +74,7 @@
 
 /* fältens färger, kant och fokus: booqy-look.css (en regel för alla fält) */
 .contact-form-field textarea {
-  resize: vertical;
+  resize: none;
   min-height: 7rem;
 }
 
@@ -203,7 +203,6 @@
   color: var(--on-accent);
   font: 600 0.88rem/1 var(--font);
   white-space: nowrap;
-  cursor: pointer;
   transition: background-color 160ms var(--ease);
 }
 
@@ -255,7 +254,6 @@
   border: 0;
   border-radius: var(--r-pill);
   background: transparent;
-  cursor: pointer;
 }
 
 .site-header-burger-line {
@@ -408,7 +406,6 @@ html[dir='rtl'] .mobile-drawer:not(.mobile-drawer--open) {
   font: 700 1.15rem/1 var(--font);
   text-align: start;
   text-decoration: none;
-  cursor: pointer;
 }
 
 .mobile-drawer-list a:hover,
@@ -733,7 +730,6 @@ html[dir='rtl'] .mobile-drawer:not(.mobile-drawer--open) {
   background: transparent;
   color: rgb(var(--bq-snow-rgb) / 0.85);
   font: inherit;
-  cursor: default;
   transition: background-color 160ms var(--ease), border-color 160ms var(--ease);
 }
 

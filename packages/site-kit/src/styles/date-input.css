@@ -26,7 +26,6 @@
   border-radius: var(--r-md);
   background: transparent;
   color: var(--muted);
-  cursor: pointer;
 }
 
 .date-input-btn:hover:not(:disabled),
@@ -41,7 +40,6 @@
 }
 
 .date-input-btn:disabled {
-  cursor: default;
   opacity: 0.4;
 }
 
@@ -126,7 +124,6 @@
   border: 0;
   background: transparent;
   color: inherit;
-  cursor: pointer;
   font: 500 14px/1 var(--font);
 }
 
@@ -177,7 +174,6 @@
 .date-cal-today:disabled {
   color: var(--muted);
   opacity: 0.6;
-  cursor: default;
 }
 
 .date-cal-nav:focus-visible,

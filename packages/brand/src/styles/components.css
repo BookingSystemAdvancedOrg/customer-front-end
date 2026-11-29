@@ -12,7 +12,6 @@
   letter-spacing: 0;
   text-decoration: none;
   white-space: nowrap;
-  cursor: default;
   transition: translate var(--bq-duration-base) var(--bq-ease-out), box-shadow var(--bq-duration-base) var(--bq-ease-out), background-color var(--bq-duration-base) var(--bq-ease-out);
 }
 .bq-btn--sm {
@@ -67,7 +66,6 @@
 }
 .bq-btn--busy:disabled {
   opacity: 0.85;
-  cursor: progress;
 }
 
 /* ---- Card: glass panel, paper card, receipt ticket ---------------------- */

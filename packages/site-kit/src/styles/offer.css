@@ -105,7 +105,6 @@
   border-radius: var(--r-pill);
   background: transparent;
   color: var(--muted);
-  cursor: pointer;
   transition: background 160ms var(--ease), color 160ms var(--ease);
 }
 
@@ -204,7 +203,6 @@
   background: var(--accent);
   color: var(--on-accent);
   font: 700 15px/1 var(--font);
-  cursor: pointer;
   transition: background 160ms var(--ease), transform 160ms var(--ease);
 }
 
@@ -234,7 +232,6 @@
 
 .offer-submit:disabled {
   opacity: 0.7;
-  cursor: progress;
 }
 
 .offer-submit:focus-visible,
@@ -318,7 +315,6 @@
   font: 600 14px/1.3 var(--font);
   color: var(--accent-ink);
   text-decoration: underline;
-  cursor: pointer;
 }
 
 /* Hopfälld (mobil): en smal list som öppnas med ett tryck. */
@@ -342,7 +338,6 @@
   text-align: start;
   font: 600 14px/1.25 var(--font);
   color: var(--ink);
-  cursor: pointer;
 }
 
 .offer-peek-percent {
@@ -378,7 +373,6 @@
   color: var(--on-accent);
   font: 800 14px/1 var(--font);
   box-shadow: var(--shadow);
-  cursor: pointer;
   animation: offer-tab-in 400ms var(--ease) both;
 }
 
