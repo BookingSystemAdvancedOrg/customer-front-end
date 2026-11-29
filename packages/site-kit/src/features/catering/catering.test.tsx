@@ -546,7 +546,7 @@ describe('CateringRequestPage', () => {
     await user.click(within(box).getByRole('checkbox', { name: /Jag godkänner offerten/ }))
     await user.click(within(box).getByRole('button', { name: 'Godkänn offerten' }))
     expect(api.acceptOffer).toHaveBeenCalledWith('loc-1', 'req-1', 'tok-1',
-      { name: 'Karl Ek', role: 'VD', confirmAuthority: true, acceptTerms: true })
+      { offerVersion: 1, name: 'Karl Ek', role: 'VD', confirmAuthority: true, acceptTerms: true })
     expect(await screen.findByText(/Godkänd av Karl Ek/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Signerad offert (PDF)' }))
     expect(api.documentLink).toHaveBeenCalledWith('loc-1', 'req-1', 'tok-1', 'signed')

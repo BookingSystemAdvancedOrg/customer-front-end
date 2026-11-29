@@ -11,6 +11,7 @@ import {
   errorMessage,
   getRequest,
   headline,
+  isOfferChanged,
   kronor,
   rejectOffer,
   requestChange,
@@ -21,6 +22,7 @@ import {
 } from './cateringApi'
 import type { CateringPayment, GuestOffer, GuestRequest } from './cateringApi'
 import { CateringLines, CateringTotals } from './CateringTotals'
+import { ApiError } from '../../shared/api'
 import { useSite } from '../../shared/SiteContext'
 import { PaidStamp, PaymentTicket } from '../../shared/payment/PaymentTicket'
 import type { PayOutcome } from '../../shared/payment/checkout'
@@ -33,6 +35,8 @@ export const SIGN_POLL_MS = 1_000
 /** Tillbaka från signeringstjänsten: så många statusfrågor, med så långt mellanrum. */
 export const RETURN_CHECKS = 5
 export const RETURN_CHECK_MS = 2_000
+/** Efter gästens signering: så ofta sidan frågar om restaurangen har signerat (flik i förgrunden). */
+export const SIGNED_REFRESH_MS = 20_000
 /** Så länge sidan väntar på att Stripe bekräftar betalningen innan Betala visas igen. */
 export const PAYMENT_WAIT_MS = 3 * 60_000
 
@@ -177,6 +181,35 @@ export default function CateringRequestPage() {
     }
   }, [locationId, requestId, token])
 
+  // Gästen har signerat och väntar på restaurangen: fråga var 20:e sekund medan
+  // fliken syns, och direkt när den blir synlig eller får fokus igen.
+  const waitingForRestaurant = request?.status === 'customer_signed'
+  useEffect(() => {
+    if (!waitingForRestaurant || !token) return
+    let active = true
+    let inFlight = false
+    // Fokus och synlighet kommer ofta samtidigt: ett anrop i taget, så ett äldre svar inte skriver över ett nyare.
+    const refresh = () => {
+      if (inFlight) return
+      inFlight = true
+      getRequest(locationId, requestId, token).then(
+        (r) => active && setRequest(r),
+        () => undefined,
+      ).finally(() => { inFlight = false })
+    }
+    const visible = () => document.visibilityState !== 'hidden'
+    const id = window.setInterval(() => { if (visible()) refresh() }, SIGNED_REFRESH_MS)
+    const onVisible = () => { if (visible()) refresh() }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+    return () => {
+      active = false
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+    }
+  }, [waitingForRestaurant, locationId, requestId, token])
+
   // Tillbaka från signeringstjänstens sida: fråga hur det gick, några
   // gånger om tjänsten inte hunnit registrera signaturen.
   const returnedFromSigning = params.get('signering') === 'klar'
@@ -257,12 +290,20 @@ export default function CateringRequestPage() {
     }
   }
 
+  // Restaurangen har hunnit ändra offerten: hämta den nya versionen och säg det.
+  async function offerChanged() {
+    setMode(null)
+    setSigning(null)
+    await load()
+    setError(errorMessage(new ApiError(409, 'offer_changed')))
+  }
+
   async function sign() {
     setError(null)
     setSignPending(false)
     setBusy(true)
     try {
-      const start = await startSigning(locationId, requestId, token)
+      const start = await startSigning(locationId, requestId, token, request?.offer?.version)
       if (start.kind === 'redirect' && start.url) {
         window.location.assign(start.url)
         return
@@ -273,7 +314,8 @@ export default function CateringRequestPage() {
       }
       timer.current = window.setTimeout(() => void poll(), SIGN_POLL_MS)
     } catch (err) {
-      setError(errorMessage(err))
+      if (isOfferChanged(err)) await offerChanged()
+      else setError(errorMessage(err))
     } finally {
       setBusy(false)
     }
@@ -318,6 +360,7 @@ export default function CateringRequestPage() {
       setRequest(mode === 'accept'
         ? await acceptOffer(locationId, requestId, token, {
           name: acceptForm.name.trim(), acceptTerms: true,
+          ...(request?.offer ? { offerVersion: request.offer.version } : {}),
           ...(company ? { role: acceptForm.role.trim(), confirmAuthority: true as const } : {}),
         })
         : mode === 'change'
@@ -326,7 +369,8 @@ export default function CateringRequestPage() {
       setMode(null)
       setMessage('')
     } catch (err) {
-      setError(errorMessage(err))
+      if (isOfferChanged(err)) await offerChanged()
+      else setError(errorMessage(err))
     } finally {
       setBusy(false)
     }
@@ -351,6 +395,9 @@ export default function CateringRequestPage() {
       {request && (
         <>
           <p className="booking-status" aria-live="polite">{headline(request.status)}</p>
+          {request.status === 'offer_sent' && request.offer && request.offer.version > 1 && (
+            <p className="order-hint">{`Restaurangen har ändrat offerten (version ${request.offer.version}).`}</p>
+          )}
           {request.status === 'requested' && (
             <p className="order-hint">
               Restaurangen går igenom förfrågan och skickar en offert till <span translate="no">{request.customerName.split(' ')[0]}</span> via
@@ -359,7 +406,7 @@ export default function CateringRequestPage() {
           )}
           {request.status === 'customer_signed' && (
             <p className="order-hint" role="status">
-              Du får ett mejl när avtalet är klart. Vill du ändra något nu? Ring restaurangen.
+              Du har signerat. Nu väntar vi på att restaurangen signerar. Du får ett mejl när avtalet är klart. Vill du ändra något nu? Ring restaurangen.
             </p>
           )}
           {showOffer && request.offer && <OfferDates request={request} offer={request.offer} />}
@@ -528,11 +575,16 @@ export default function CateringRequestPage() {
           {request.status === 'change_requested' && request.changeMessage && (
             <p className="order-hint">Du skrev: ”{request.changeMessage}”. Du får en ny offert via mejl och sms.</p>
           )}
-          {request.signedBy && (
+          {(request.signedBy || request.customerSignedAt) && (
             <p className="order-hint">
-              {request.signedMethod === 'simple_acceptance' ? 'Godkänd' : 'Signerad med BankID'} av {request.signedBy}
-              {request.signedAt ? ` ${request.signedAt.slice(0, 10)}` : ''}.
+              {request.signedBy
+                ? `${request.signedMethod === 'simple_acceptance' ? 'Godkänd' : 'Signerad med BankID'} av ${request.signedBy}`
+                : 'Signerad av dig'}
+              {(request.customerSignedAt ?? request.signedAt) ? ` ${(request.customerSignedAt ?? request.signedAt)!.slice(0, 10)}` : ''}.
             </p>
+          )}
+          {BOUND.includes(request.status) && request.restaurantSignedAt && (
+            <p className="order-hint">{`Signerad av restaurangen ${request.restaurantSignedAt.slice(0, 10)}.`}</p>
           )}
           {awaitingConfirm && (justPaid === 'paid'
             ? <PaidStamp text="Betalt" next="Tack! Vi bekräftar betalningen hos restaurangen - sidan uppdateras av sig själv." />

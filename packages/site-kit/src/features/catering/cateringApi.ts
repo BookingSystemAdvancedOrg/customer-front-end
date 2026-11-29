@@ -264,6 +264,8 @@ export interface SignState {
 }
 
 export interface AcceptInput {
+  /** Versionen gästen ser (409 offer_changed om en nyare finns). */
+  offerVersion?: number
   name: string
   role?: string
   confirmAuthority?: true
@@ -310,8 +312,33 @@ export function getRequest(locationId: string, requestId: string, token: string)
   return apiGet(cust(locationId, requestId), auth(token))
 }
 
-export function startSigning(locationId: string, requestId: string, token: string): Promise<SignState> {
-  return apiPost(`${cust(locationId, requestId)}/sign`, undefined, auth(token))
+/**
+ * Ett äldre API avvisar fältet offerVersion med 400 "unsupported fields": då
+ * skickas samma anrop en gång till utan det (servern som känner fältet svarar
+ * 409 offer_changed, en äldre kan inte).
+ */
+function rejectsOfferVersion(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 400 && /unsupported fields/i.test(err.message) && /offerVersion/.test(err.message)
+}
+
+async function withoutOfferVersionOnOldApi<T>(call: (withVersion: boolean) => Promise<T>): Promise<T> {
+  try {
+    return await call(true)
+  } catch (err) {
+    if (!rejectsOfferVersion(err)) throw err
+    return call(false)
+  }
+}
+
+/** `offerVersion` = versionen gästen ser; servern svarar 409 offer_changed om en nyare finns. */
+export function startSigning(locationId: string, requestId: string, token: string, offerVersion?: number): Promise<SignState> {
+  return withoutOfferVersionOnOldApi((withVersion) =>
+    apiPost(`${cust(locationId, requestId)}/sign`, withVersion && offerVersion !== undefined ? { offerVersion } : undefined, auth(token)))
+}
+
+/** 409 offer_changed: restaurangen har skickat en ny version sedan gästen öppnade sidan. */
+export function isOfferChanged(err: unknown): boolean {
+  return err instanceof ApiError && (err.message === 'offer_changed' || err.body?.code === 'offer_changed' || err.body?.error === 'offer_changed')
 }
 
 export function signingStatus(locationId: string, requestId: string, token: string): Promise<SignState> {
@@ -319,7 +346,11 @@ export function signingStatus(locationId: string, requestId: string, token: stri
 }
 
 export function acceptOffer(locationId: string, requestId: string, token: string, input: AcceptInput): Promise<GuestRequest> {
-  return apiPost(`${cust(locationId, requestId)}/accept`, input, auth(token))
+  return withoutOfferVersionOnOldApi((withVersion) => {
+    if (withVersion) return apiPost(`${cust(locationId, requestId)}/accept`, input, auth(token))
+    const { offerVersion: _dropped, ...rest } = input
+    return apiPost(`${cust(locationId, requestId)}/accept`, rest, auth(token))
+  })
 }
 
 /** En nedladdningslänk (5 minuter) till offerten eller den signerade kopian. */
@@ -540,7 +571,7 @@ const ERRORS: Record<string, string> = {
   acceptance_not_allowed: 'Restaurangen tar bara emot signering med BankID.',
   already_signed: 'Du har redan signerat. Restaurangen signerar nu.',
   offer_expired: 'Sista dag att signera har passerat. Kontakta restaurangen om du vill ha en ny offert.',
-  offer_changed: 'Restaurangen har skickat en ny version av offerten. Läs den och signera igen.',
+  offer_changed: 'Restaurangen har ändrat offerten. Läs den nya versionen innan du signerar.',
   signing_unavailable: 'BankID går inte att nå just nu. Försök igen om en stund.',
   signing_alreadyInProgress: 'Du har redan en BankID-signering igång. Avbryt den i appen och försök igen.',
   signing_document_timedout: 'Tiden för att signera har gått ut. Kontakta restaurangen om du vill ha en ny offert.',
@@ -568,6 +599,7 @@ export function errorMessage(err: unknown, phone?: string): string {
   if (err.message === 'catering_too_soon' && err.body?.field === 'deliveryTime') {
     return 'Välj en tid som är minst en timme fram i tiden.'
   }
+  if (isOfferChanged(err)) return ERRORS.offer_changed
   if (ERRORS[err.message]) return ERRORS[err.message]
   if (/^percents must add up to 100/.test(err.message)) return 'Procenten ska bli 100 tillsammans.'
   if (/^split needs at least one/.test(err.message)) return 'Välj minst en rätt att fördela.'
