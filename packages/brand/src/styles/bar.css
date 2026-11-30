@@ -247,7 +247,7 @@
 .bq-bar--tab[data-bq-glide='track'] {
   /* liquid glass control (registered in effects/liquidGlass.ts) */
   background: var(--bq-track);
-  box-shadow: var(--bq-shadow-rim), var(--bq-shadow-sm);
+  box-shadow: var(--bq-shadow-rim);
 }
 .bq-bar--tab::-webkit-scrollbar { display: none; }
 .bq-bar__item {
@@ -312,7 +312,7 @@
   padding: var(--bq-space-3) var(--bq-space-4);
   border-radius: var(--bq-radius-card);
   background: var(--bq-glass-hi);
-  box-shadow: var(--bq-shadow-rim), var(--bq-shadow-sm);
+  box-shadow: var(--bq-shadow-rim);
 }
 .bq-bar--stuck {
   position: sticky;

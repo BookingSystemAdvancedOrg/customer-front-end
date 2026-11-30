@@ -6,6 +6,8 @@ CSS variable or class name a site styles) is a major version.
 
 ## Unreleased
 
+- Flat buttons (site-kit 0.8.2, owner 2026-11-30): no glow, soft shadow or hover lift under any button; focus rings unchanged. Guard test `noButtonGlow.test.ts`.
+
 - Catering v2 (site-kit 0.8.0): no per-dish prices anywhere in catering,
   three totals, Leverans (date and time) and the offer's three dates, the
   optional percent split, cleaning fee per bleck, the customer signs first

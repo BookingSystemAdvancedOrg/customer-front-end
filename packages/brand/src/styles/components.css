@@ -25,7 +25,6 @@
 .bq-btn--primary {
   background: var(--bq-accent);
   color: var(--bq-on-accent);
-  box-shadow: var(--bq-shadow-pill);
 }
 .bq-btn--secondary {
   background: var(--bq-surface);
@@ -41,14 +40,11 @@
   color: var(--bq-surface);
 }
 @media (hover: hover) {
-  .bq-btn:hover:not(:disabled) {
-    translate: 0 -2px;
-  }
   .bq-btn--primary:hover:not(:disabled) {
     background: var(--bq-accent-hover);
   }
   .bq-btn--secondary:hover:not(:disabled) {
-    box-shadow: inset 0 0 0 1px var(--bq-accent-ink), var(--bq-shadow-sm);
+    box-shadow: inset 0 0 0 1px var(--bq-accent-ink);
   }
   .bq-btn--ghost:hover:not(:disabled) {
     background: var(--bq-hover);
@@ -490,7 +486,6 @@
   .bq-btn,
   .bq-input,
   .bq-select { transition: none; }
-  .bq-btn:hover:not(:disabled) { translate: none; }
   .bq-modal[open],
   .bq-toaster li { animation: none; }
 }

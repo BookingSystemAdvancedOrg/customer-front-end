@@ -544,7 +544,7 @@
   background: var(--surface);
   color: var(--ink);
   font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 1px 1px rgba(0, 0, 0, 0.04);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .f3d-scene {
@@ -1633,7 +1633,6 @@
     color: var(--on-accent);
     font-size: 16px;
     text-decoration: none;
-    box-shadow: var(--shadow-lg);
   }
 
   .order-layout {
@@ -2129,7 +2128,7 @@
 .segmented label.on {
   background: var(--surface);
   font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .segmented input {
