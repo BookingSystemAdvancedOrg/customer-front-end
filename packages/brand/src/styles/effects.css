@@ -64,7 +64,6 @@
   translate: var(--bq-glide-x, 0) var(--bq-glide-y, 0);
   border-radius: var(--bq-radius-pill);
   background: var(--bq-accent);
-  box-shadow: var(--bq-shadow-pill);
   opacity: 0;
   pointer-events: none;
 }

@@ -72,9 +72,9 @@
    their height is bezel: the rim is dense too. */
 [data-lg-over='content'] { --lg-veil-center: 0.96; --lg-veil-rim: 0.86; --lg-flat: var(--lg-flat-dense); }
 :root[data-theme='dark'] [data-lg-over='content'] { --lg-veil-center: 0.96; --lg-veil-rim: 0.86; --lg-flat: var(--lg-flat-dense); }
-/* Small surfaces get a shadow to scale (a big halo around a pill reads as smudge). */
-[data-glass='control'] { --lg-shadow: 0 4px 10px -6px rgb(26 18 14 / 0.4), 0 1px 2px rgb(26 18 14 / 0.12); }
-:root[data-theme='dark'] [data-glass='control'] { --lg-shadow: 0 4px 10px -6px rgb(0 0 0 / 0.6), 0 1px 2px rgb(0 0 0 / 0.3); }
+/* Controls (buttons, pills) get no shadow at all: flat glass with a crisp rim, no light underneath (owner 2026-11-30). */
+[data-glass='control'] { --lg-shadow: 0 0 0 0 transparent; }
+:root[data-theme='dark'] [data-glass='control'] { --lg-shadow: 0 0 0 0 transparent; }
 [data-glass='pop'] { --lg-shadow: 0 12px 28px -14px rgb(26 18 14 / 0.45), 0 2px 6px -3px rgb(26 18 14 / 0.2); }
 :root[data-theme='dark'] [data-glass='pop'] { --lg-shadow: 0 12px 28px -12px rgb(0 0 0 / 0.65), 0 2px 6px -3px rgb(0 0 0 / 0.4); }
 

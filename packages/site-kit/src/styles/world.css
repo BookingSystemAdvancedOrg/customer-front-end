@@ -355,7 +355,6 @@ svg {
   border-radius: 50%;
   background: var(--accent);
   color: var(--on-accent);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.12), 0 8px 16px -8px color-mix(in srgb, var(--accent) 80%, #000);
   transition: transform 140ms var(--ease), background-color 140ms var(--ease);
 }
 
@@ -594,7 +593,6 @@ svg {
     background: var(--accent);
     color: var(--on-accent);
     text-decoration: none;
-    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.16), 0 18px 34px -14px rgba(0, 0, 0, 0.55);
   }
 
   .order-mobile-bar strong {
@@ -640,12 +638,10 @@ svg {
   border: 0;
   background: var(--accent);
   color: var(--on-accent);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1), 0 10px 20px -10px color-mix(in srgb, var(--accent) 80%, #000);
 }
 
 .btn-primary:hover:not(:disabled) {
   background: var(--accent-hover);
-  transform: translateY(-1px);
 }
 
 .btn-primary:disabled {
@@ -821,7 +817,7 @@ svg {
   border-radius: 50%;
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1), 0 4px 10px -6px rgba(0, 0, 0, 0.3);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .party-btn:hover:not(:disabled) {
@@ -1003,7 +999,6 @@ svg {
   fill: var(--surface);
   stroke: color-mix(in srgb, var(--ink) 22%, transparent);
   stroke-width: 0.04;
-  filter: drop-shadow(0 0.05px 0.08px rgba(0, 0, 0, 0.3));
   transition: fill 160ms var(--ease), stroke 160ms var(--ease);
 }
 
@@ -1083,7 +1078,7 @@ svg {
 .floor-view-toggle button.active {
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .table-reasons summary {
@@ -1548,15 +1543,12 @@ h1, h2, h3, h4 {
 .offer-submit {
   background: var(--accent);
   color: var(--on-accent);
-  box-shadow: 0 2px 6px -2px rgba(0, 0, 0, 0.35);
 }
 
 .btn-primary:hover:not(:disabled),
 .btn.primary:hover:not(:disabled),
 .offer-submit:hover:not(:disabled) {
   background: var(--accent-hover);
-  transform: translateY(-1px);
-  box-shadow: 0 6px 14px -6px rgba(0, 0, 0, 0.5);
 }
 
 .btn-primary:active:not(:disabled),
@@ -1589,7 +1581,6 @@ h1, h2, h3, h4 {
 .btn.small:hover:not(:disabled) {
   box-shadow: inset 0 0 0 1.5px var(--ink);
   filter: none;
-  transform: translateY(-1px);
 }
 
 .btn.small {
@@ -1813,12 +1804,6 @@ h1, h2, h3, h4 {
   width: 44px;
   height: 44px;
   border-radius: var(--r-md);
-  box-shadow: 0 2px 6px -2px rgba(0, 0, 0, 0.35);
-}
-
-.add-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 14px -6px rgba(0, 0, 0, 0.5);
 }
 
 .add-btn:active:not(:disabled) {
@@ -2396,10 +2381,6 @@ h1, h2, h3, h4 {
     margin-bottom: calc(56px + 2 * max(12px, env(safe-area-inset-bottom)));
   }
 
-  .checkout-cta .checkout-next {
-    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.16), 0 18px 34px -14px rgba(0, 0, 0, 0.55);
-  }
-
 }
 
 @media (max-width: 480px) {
@@ -2424,7 +2405,6 @@ h1, h2, h3, h4 {
 @media (max-width: 1000px) {
   .order-mobile-bar {
     border-radius: var(--r-md);
-    box-shadow: var(--shadow);
     font-family: var(--font);
   }
 
@@ -2473,7 +2453,7 @@ h1, h2, h3, h4 {
   height: 44px;
   border-radius: var(--r-md);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .party-stepper .combo {
@@ -2856,6 +2836,10 @@ h1, h2, h3, h4 {
 
 .offer-card {
   filter: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.3)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.2));
+}
+
+.offer-card:not(.offer-card--open) {
+  filter: none;
 }
 
 .offer-ticket,

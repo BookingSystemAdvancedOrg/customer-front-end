@@ -138,6 +138,7 @@
   --wall-tint: rgba(58, 36, 24, 0.08);
   --wall-tint-2: rgba(58, 36, 24, 0.14);
   --pill-bg: linear-gradient(180deg, #3a2418, #1a120e);
+  --pill-bg-hover: linear-gradient(180deg, #4a3020, #2a1d16);
   /* Flytande glas (samma värden som Booqy Console, ds.css). Tonerna:
      paneler (sidhuvud, hero, skenor) 0.44, ytor (sidfot, dialoger, laddning)
      0.52, kort med brödtext 0.62, inre rutor 0.32. Svagare text i --muted
@@ -208,6 +209,7 @@
   --wall-tint: rgba(213, 196, 174, 0.12);
   --wall-tint-2: rgba(213, 196, 174, 0.2);
   --pill-bg: linear-gradient(180deg, var(--bq-snow), #efe7dc);
+  --pill-bg-hover: linear-gradient(180deg, #ffffff, var(--bq-snow));
   --glass-bg: rgba(26, 18, 14, 0.48);
   --glass-surface: rgba(42, 29, 22, 0.5);
   --glass-text-bg: rgba(26, 18, 14, 0.66);
@@ -339,7 +341,6 @@ body::before {
 .site .site-header-nav a[aria-current='page'] {
   background: var(--pill-bg);
   color: var(--on-accent);
-  box-shadow: 0 6px 14px -8px rgba(26, 18, 14, 0.6);
 }
 .site .open-chip {
   min-height: 38px;
@@ -427,11 +428,9 @@ body::before {
 .action--primary {
   background: var(--pill-bg);
   color: var(--on-accent);
-  box-shadow: 0 10px 24px -14px rgba(26, 18, 14, 0.7);
 }
 .action--primary:hover {
-  translate: 0 -2px;
-  box-shadow: 0 16px 30px -14px rgba(26, 18, 14, 0.75);
+  background: var(--pill-bg-hover);
 }
 .action--secondary {
   background: var(--control-bg) var(--liquid-sheen);
@@ -439,7 +438,6 @@ body::before {
   box-shadow: var(--liquid-edge), inset 0 0 0 1px var(--control-line);
 }
 .action--secondary:hover {
-  translate: 0 -2px;
   background-color: var(--field-bg-focus);
 }
 
@@ -514,15 +512,12 @@ body::before {
 .offer-submit {
   background: var(--pill-bg);
   color: var(--on-accent);
-  box-shadow: 0 10px 24px -14px rgba(26, 18, 14, 0.7);
 }
 .btn-primary:hover:not(:disabled),
 .btn.primary:hover:not(:disabled),
 .offer-submit:hover:not(:disabled) {
-  background: var(--pill-bg);
+  background: var(--pill-bg-hover);
   transform: none;
-  translate: 0 -2px;
-  box-shadow: 0 16px 30px -14px rgba(26, 18, 14, 0.75);
 }
 .btn-primary:disabled,
 .btn.primary:disabled,
@@ -541,15 +536,13 @@ body::before {
 .btn-secondary:hover:not(:disabled),
 .btn.ghost:hover:not(:disabled),
 .btn.small:hover:not(:disabled) {
-  translate: 0 -2px;
-  box-shadow: inset 0 0 0 1px var(--accent-ink), 0 10px 22px -16px rgba(58, 36, 24, 0.6);
+  box-shadow: inset 0 0 0 1px var(--accent-ink);
 }
 
 /* lägg till / plus-knapparna i menyn */
 .add-btn {
   background: var(--pill-bg);
   color: var(--on-accent);
-  box-shadow: 0 8px 18px -12px rgba(26, 18, 14, 0.7);
 }
 
 /* --- Väljare: slank glasskena med espressopill (som glide i admin) -------- */
@@ -574,7 +567,6 @@ body::before {
 .chip.is-active {
   background: var(--pill-bg);
   color: var(--on-accent);
-  box-shadow: 0 6px 14px -8px rgba(26, 18, 14, 0.6);
 }
 .chip.is-active .chip-count {
   color: color-mix(in srgb, var(--on-accent) 70%, transparent);
@@ -607,7 +599,6 @@ body::before {
 .booking-times button.is-active {
   background: var(--pill-bg);
   color: var(--on-accent);
-  box-shadow: 0 8px 18px -10px rgba(26, 18, 14, 0.65);
 }
 
 /* --- Rätter och tallrikar --------------------------------------------------- */
@@ -810,7 +801,7 @@ html[data-lg='off'] [data-glide='track'] {
   translate: var(--glide-x, 0) var(--glide-y, 0);
   border-radius: var(--r-pill);
   background: linear-gradient(180deg, #3a2418, #1a120e);
-  box-shadow: inset 0 1px 0 rgb(var(--bq-snow-rgb) / 0.2), 0 4px 10px -6px rgba(26, 18, 14, 0.6);
+  box-shadow: inset 0 1px 0 rgb(var(--bq-snow-rgb) / 0.2);
   opacity: 0;
   pointer-events: none;
   will-change: translate, width;
@@ -838,7 +829,7 @@ html[data-lg='off'] [data-glide='track'] {
 
 :root[data-theme='dark'] [data-glide]::before {
   background: linear-gradient(180deg, var(--bq-snow), #efe7dc);
-  box-shadow: inset 0 1px 0 var(--bq-snow), 0 4px 10px -6px rgba(0, 0, 0, 0.6);
+  box-shadow: inset 0 1px 0 var(--bq-snow);
 }
 
 @media (hover: hover) {
@@ -926,7 +917,6 @@ html[data-lg='off'] [data-glide='track'] {
   border-radius: var(--r-pill);
   background: var(--pill-bg);
   color: var(--on-accent);
-  box-shadow: 0 18px 36px -16px rgba(26, 18, 14, 0.7);
 }
 .site .order-mobile-bar-count {
   border-radius: var(--r-pill);
@@ -1046,6 +1036,7 @@ html[data-lg='off'] [data-glide='track'] {
   --control-line: rgb(58 36 24 / 0.26);
   --glass-fill: rgb(var(--bq-snow-rgb) / 0.32);
   --pill-bg: linear-gradient(180deg, #3a2418, #1a120e);
+  --pill-bg-hover: linear-gradient(180deg, #4a3020, #2a1d16);
   background: #fdfaf6;
   color: #1a120e;
   color-scheme: light;
@@ -1173,7 +1164,7 @@ html[data-lg='off'] [data-glide='track'] {
   background: var(--segmented-bg);
 }
 .segmented label.on {
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+  box-shadow: inset 0 0 0 1px var(--control-line);
 }
 .site .notice.error,
 .notice.error {
