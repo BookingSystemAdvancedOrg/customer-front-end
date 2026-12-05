@@ -133,6 +133,9 @@ export default function BestallPage() {
   return isTableQrLink(search) ? <KassanPage /> : <PickupOrder />
 }
 
+/** Rätter utanför sina serveringstider kan aldrig läggas i en beställning nu. */
+const orderableNow = (items: PublicMenuItem[]) => items.filter((d) => d.availableNow !== false)
+
 /**
  * Beställ mat för avhämtning: gästen väljer rätter (1-20 av varje), fyller i
  * namn, mobil och e-post och betalar här på sidan (steg 3: kvittot med
@@ -198,7 +201,7 @@ function PickupOrder() {
     getPublicMenuWithCategories(locationId)
       .then((res) => {
         if (cancelled) return
-        setMenu(res.items)
+        setMenu(orderableNow(res.items))
         setCategories(res.categories)
       })
       .catch(() => !cancelled && setLoadError(true))
@@ -477,7 +480,8 @@ function PickupOrder() {
         // Bara när en rätt verkligen plockats bort sägs det; annars gäller
         // den neutrala texten.
         await getPublicMenuWithCategories(locationId)
-          .then(({ items, categories: fresh }) => {
+          .then(({ items: fetched, categories: fresh }) => {
+            const items = orderableNow(fetched)
             setMenu(items)
             setCategories(fresh)
             const dishes = new Map(items.map((d) => [d.menuItemId, d]))

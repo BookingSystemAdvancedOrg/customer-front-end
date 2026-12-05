@@ -12,13 +12,17 @@ import type { MenuCategory, MenuCategoryEntry, PublicMenuItem } from './menuApi'
  * Exakt en kategori är alltid vald (default platsens första) -
  * matchar sidopanel-/dropdown-navigeringen i CategoryNav, där man alltid
  * står på en kategori i taget, aldrig ett "visa alla"-läge.
+ *
+ * `includeUnavailable`: även rätter utanför sina serveringstider just nu
+ * (`availableNow: false`). Sajten får visa dem men aldrig låta dem beställas.
  */
-export function useMenuList() {
+export function useMenuList({ includeUnavailable = false }: { includeUnavailable?: boolean } = {}) {
   const { location } = useSite()
   const locationId = location.locationId
   const configured = isApiConfigured()
   const [result, setResult] = useState<{
     locationId: string
+    includeUnavailable: boolean
     items: PublicMenuItem[]
     categories: MenuCategoryEntry[]
     error: string | null
@@ -26,7 +30,8 @@ export function useMenuList() {
   } | null>(null)
   const [chosen, setFilter] = useState<MenuCategory | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const current = result?.locationId === locationId && result.attempt === attempt ? result : null
+  const current = result?.locationId === locationId && result.includeUnavailable === includeUnavailable
+    && result.attempt === attempt ? result : null
   const items = current?.items ?? []
   const categories = current?.categories ?? DEFAULT_CATEGORIES
   const filter = chosen ?? categories[0]?.categoryId ?? 'starters'
@@ -36,14 +41,15 @@ export function useMenuList() {
   useEffect(() => {
     if (!configured) return
     let cancelled = false
-    getPublicMenuWithCategories(locationId)
+    getPublicMenuWithCategories(locationId, { includeUnavailable })
       .then((fetched) => {
-        if (!cancelled) setResult({ locationId, attempt, ...fetched, error: null })
+        if (!cancelled) setResult({ locationId, includeUnavailable, attempt, ...fetched, error: null })
       })
       .catch((err: unknown) => {
         if (!cancelled) {
           setResult({
             locationId,
+            includeUnavailable,
             attempt,
             items: [],
             categories: DEFAULT_CATEGORIES,
@@ -54,7 +60,7 @@ export function useMenuList() {
     return () => {
       cancelled = true
     }
-  }, [configured, locationId, attempt])
+  }, [configured, locationId, includeUnavailable, attempt])
 
   /** Försök igen efter ett fel: visar laddningen och hämtar på nytt. */
   const retry = () => setAttempt((a) => a + 1)

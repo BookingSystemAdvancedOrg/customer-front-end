@@ -582,6 +582,25 @@ describe('BestallPage options, allergens and categories', () => {
   })
 })
 
+describe('BestallPage dishes outside their serving times', () => {
+  it('never offers a dish with availableNow false for ordering', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes('/ordering')) return json(ordering)
+      if (url.endsWith('/menu')) {
+        return json({ items: [...MENU.items, { menuItemId: 'lunch', name: 'Dagens lunch', description: '', price: 120,
+          category: 'mains', imageKey: null, availableNow: false }] })
+      }
+      return json({ error: 'not found' }, 404)
+    })
+    // Rätten ligger kvar i varukorgen sedan den serverades.
+    sessionStorage.setItem('order-cart:loc-1', JSON.stringify({ lunch: 2 }))
+    render(<WithSite config={config()} path="/bestall"><BestallPage /></WithSite>)
+    expect(await screen.findByRole('button', { name: 'Lägg till Margherita' })).toBeInTheDocument()
+    expect(screen.queryByText('Dagens lunch')).toBeNull()
+    expect(screen.queryByRole('link', { name: /Visa beställning/ })).toBeNull()
+  })
+})
+
 describe('BestallPage gift card, field errors and loading', () => {
   function giftConfig() {
     const c = config()

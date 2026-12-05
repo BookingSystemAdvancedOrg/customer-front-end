@@ -19,7 +19,7 @@ const COMPONENTS = [
 const FUNCTIONS = [
   'configureSiteKit', 'siteKitConfig', 'useSite', 'useLocationInfo', 'useMenuList', 'useStickyCart', 'useTheme',
   'apiGet', 'apiPost', 'apiDelete', 'apiBaseUrl', 'isApiConfigured', 'getSiteConfig', 'siteQuery', 'isDevHost',
-  'openStatus', 'businessHoursToRows', 'formatPrice', 'menuImageUrl', 'groupByCategory',
+  'openStatus', 'businessHoursToRows', 'availabilityLabels', 'formatPrice', 'menuImageUrl', 'groupByCategory',
   'bookingTerms', 'toE164', 'formatPhone', 'formatPhoneNational', 'phoneHref', 'buildIcs', 'googleCalendarUrl',
   'setTheme', 'currentTheme', 'trackPage', 'captureAttribution', 'paymentAppearance', 'stripeFor',
   'useLanguage', 'useKeepTerms', 'isLang', 'currentLang', 'formatDate', 'formatTime', 'formatWeekday', 'formatNumber',

@@ -55,6 +55,28 @@ describe('getPublicLocationInfo', () => {
   })
 })
 
+describe('availabilityLabels', () => {
+  const lunch = [{ opensAt: '11:00', closesAt: '14:30' }]
+
+  it('prints serving days and times, days without service left out', async () => {
+    const { availabilityLabels } = await loadLocationApi()
+    expect(availabilityLabels({
+      monday: lunch, tuesday: lunch, wednesday: lunch, thursday: lunch, friday: lunch,
+      saturday: [], sunday: [],
+    })).toEqual(['Mån-Fre 11:00-14:30'])
+    expect(availabilityLabels({
+      monday: [], tuesday: [], wednesday: [], thursday: [],
+      friday: [...lunch, { opensAt: '17:00', closesAt: '02:00' }], saturday: [], sunday: lunch,
+    })).toEqual(['Fre 11:00-14:30, 17:00-02:00', 'Sön 11:00-14:30'])
+  })
+
+  it('is empty when always available', async () => {
+    const { availabilityLabels } = await loadLocationApi()
+    expect(availabilityLabels(null)).toEqual([])
+    expect(availabilityLabels(undefined)).toEqual([])
+  })
+})
+
 describe('businessHoursToRows', () => {
   it('slår ihop intilliggande dagar med identiska tider', async () => {
     const { businessHoursToRows } = await loadLocationApi()

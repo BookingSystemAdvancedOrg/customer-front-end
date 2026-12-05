@@ -218,7 +218,8 @@ export default function CateringPage() {
       .then(async ([s, t, m]) => {
         const full = m.dishes.length || m.packages.length
           ? { items: [], categories: DEFAULT_CATEGORIES }
-          : await getPublicMenuWithCategories(locationId)
+          // Catering gäller ett senare datum: dagens serveringstider begränsar inte valet.
+          : await getPublicMenuWithCategories(locationId, { includeUnavailable: true })
         const legacy = full.items.filter((d) => !d.alcohol)
         if (cancelled) return
         setSettings(s)

@@ -84,6 +84,24 @@ describe('getPublicMenu', () => {
   })
 })
 
+describe('getPublicMenuWithCategories includeUnavailable', () => {
+  it('asks for all active dishes only when opted in, and keeps availableNow', async () => {
+    const fetchMock = vi.fn(async () => new Response(
+      JSON.stringify({ items: [dish({ menuItemId: 'a', availableNow: false })] }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { getPublicMenuWithCategories } = await loadMenuApi({ VITE_API_BASE_URL: 'https://api.example.com' })
+
+    await getPublicMenuWithCategories('loc-1')
+    const { items } = await getPublicMenuWithCategories('loc-1', { includeUnavailable: true })
+
+    expect(items[0].availableNow).toBe(false)
+    expect(fetchMock.mock.calls.map((c) => (c as unknown[])[0])).toEqual([
+      'https://api.example.com/locations/loc-1/menu',
+      'https://api.example.com/locations/loc-1/menu?includeUnavailable=true',
+    ])
+  })
+})
+
 describe('getPublicMenu network errors', () => {
   it('never shows the browser text (Failed to fetch), only Swedish with what to do', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))

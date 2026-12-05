@@ -1,6 +1,8 @@
 import { siteKitConfig } from '../../config'
 import { apiGet, ApiError } from '../../shared/api'
 import { prefetchTexts } from '../../shared/lang/loads'
+import { availabilityLabels } from '../../shared/locationApi'
+import type { BusinessHours } from '../../shared/locationApi'
 
 /**
  * Klient mot backendens PUBLIKA meny-endpoint (openapi.yaml, Menu-taggen):
@@ -18,6 +20,10 @@ export type MenuCategory = string
 export interface MenuCategoryEntry {
   categoryId: string
   name: string
+  /** Text under kategorins rubrik, till exempel "Dryck ingår". */
+  description?: string | null
+  /** När kategorin serveras (visa med availabilityLabels); null eller saknas = alltid. */
+  availability?: BusinessHours | null
 }
 
 /** Standardkategorierna: visningsordning och svenska rubriker när API:t inte skickar platsens egna. */
@@ -89,6 +95,14 @@ export interface PublicMenuItem {
   alcohol?: boolean
   /** Bildens fokuspunkt i hela procent (admin väljer den); saknas = mitten. */
   imageFocus?: { x: number; y: number } | null
+  /**
+   * När rätten serveras, restaurangens lokala tid, i samma form som
+   * öppettiderna (rättens egna tider, annars kategorins). Visa med
+   * availabilityLabels; null eller saknas = alltid.
+   */
+  availability?: BusinessHours | null
+  /** false = serveras inte just nu: får visas, aldrig beställas. Saknas = serveras. */
+  availableNow?: boolean
 }
 
 /* --- Bildvisning ---------------------------------------------------------- */
@@ -157,22 +171,29 @@ export async function getPublicMenu(
   return (await getPublicMenuWithCategories(locationId)).items
 }
 
-/** Rätterna och platsens kategorier (standard när ett äldre API inte skickar dem). */
+/**
+ * Rätterna och platsens kategorier (standard när ett äldre API inte skickar dem).
+ * Utan val kommer bara rätter som kan beställas nu. Med `includeUnavailable`
+ * kommer alla aktiva rätter, även utanför sina tider (`availableNow: false`):
+ * för att visa menyn eller för ett senare datum, aldrig för beställning nu.
+ */
 export async function getPublicMenuWithCategories(
   locationId: string,
+  { includeUnavailable = false }: { includeUnavailable?: boolean } = {},
 ): Promise<{ items: PublicMenuItem[]; categories: MenuCategoryEntry[] }> {
   try {
     const res = await apiGet<{ items?: PublicMenuItem[]; categories?: MenuCategoryEntry[] }>(
-      `/locations/${encodeURIComponent(locationId)}/menu`,
+      `/locations/${encodeURIComponent(locationId)}/menu${includeUnavailable ? '?includeUnavailable=true' : ''}`,
     )
     const items = (res.items ?? []).filter((item) => item.active !== false)
     const categories = res.categories?.length ? res.categories : DEFAULT_CATEGORIES
     // På ett annat språk än svenska: översätt innan menyn ritas (inget textbyte efteråt).
     // Beskrivningar med flera rader också rad för rad (sajter som visar raderna var för sig).
     await prefetchTexts([
-      ...categories.map((c) => c.name),
+      ...categories.flatMap((c) => [c.name, c.description, ...availabilityLabels(c.availability)]),
       ...items.flatMap((it) => [
         it.description,
+        ...availabilityLabels(it.availability),
         ...(it.description?.includes('\n') ? it.description.split(/\n+/) : []),
         ...(it.options ?? []).flatMap((g) => [g.name, ...g.choices.map((c) => c.name)]),
       ]),

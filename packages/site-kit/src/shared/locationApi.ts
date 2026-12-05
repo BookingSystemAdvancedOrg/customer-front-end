@@ -94,8 +94,10 @@ const WEEKDAY_SHORT: Record<Weekday, string> = {
   sunday: 'Sön',
 }
 
+const CLOSED = 'Stängt'
+
 function formatRanges(ranges: DayHoursRange[] | undefined): string {
-  if (!ranges || ranges.length === 0) return 'Stängt'
+  if (!ranges || ranges.length === 0) return CLOSED
   return ranges.map((r) => `${r.opensAt}-${r.closesAt}`).join(', ')
 }
 
@@ -127,6 +129,18 @@ export function businessHoursToRows(hours: BusinessHours): OpeningHoursRow[] {
     i = j + 1
   }
   return rows
+}
+
+/**
+ * När en rätt eller kategori serveras (menyns `availability`, samma form som
+ * öppettiderna) som textrader, till exempel "Mån-Fre 11:00-14:30". Dagar utan
+ * servering utelämnas; null eller saknas (alltid) ger [].
+ */
+export function availabilityLabels(availability: BusinessHours | null | undefined): string[] {
+  if (!availability) return []
+  return businessHoursToRows(availability)
+    .filter((row) => row.hours !== CLOSED)
+    .map((row) => `${row.days} ${row.hours}`)
 }
 
 /** En avvikande dag som rad i öppettiderna: "tors 24 dec" + "Stängt (Julafton)". */

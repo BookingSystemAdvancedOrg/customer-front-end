@@ -6,6 +6,25 @@ CSS variable or class name a site styles) is a major version.
 
 ## Unreleased
 
+- Menu availability (site-kit 0.9.0): public dishes carry `availability` (the same shape as
+  `businessHours`, the dish's own hours or else its category's; null =
+  always) and `availableNow` (restaurant local time). New
+  `availabilityLabels` prints it ("Mån-Fre 11:00-14:30").
+- `getPublicMenuWithCategories(locationId, { includeUnavailable })` and
+  `useMenuList({ includeUnavailable })` also return active dishes outside
+  their hours right now (`availableNow: false`): show them, never let them be
+  ordered. Without the option `items` is unchanged: only what can be ordered
+  now. The order flow never adds such a dish.
+- Categories carry `description` and `availability`; `<Menu />` shows both
+  under the category heading (new classes `menu-section-note` and
+  `menu-section-hours`). The description and hours are translated with the
+  menu.
+- `<Menu />` (read only) now lists all active dishes, also outside their hours,
+  so a category and its text never vanish between servings. A dish whose hours
+  differ from its category's shows them under the dish.
+- Catering requests built on the regular menu list all active dishes, also
+  those outside today's hours.
+
 - Flat buttons (site-kit 0.8.2, owner 2026-11-30): no glow, soft shadow or hover lift under any button; focus rings unchanged. Guard test `noButtonGlow.test.ts`.
 
 - Catering v2 (site-kit 0.8.0): no per-dish prices anywhere in catering,
