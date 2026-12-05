@@ -149,6 +149,8 @@ export function tableReasonText(
 export interface DayStatus {
   kind: 'closed' | 'hours' | 'no_online'
   intervals?: { opensAt: string; closesAt: string }[]
+  /** Stängt vissa tider: de stängda passen (intervals är då det som är öppet). */
+  closedIntervals?: { opensAt: string; closesAt: string }[]
   note?: string
 }
 
@@ -394,7 +396,9 @@ export function dayMessage(day: DayStatus | null | undefined, phone: string): st
   const call = phone ? ` Ring oss på ${phone}.` : ''
   if (day.kind === 'closed') return `Vi har stängt den dagen${note}.`
   if (day.kind === 'no_online') return `Den dagen går det inte att boka online${note}.${call}`
-  const hours = (day.intervals ?? []).map((i) => `${i.opensAt}-${i.closesAt}`).join(', ')
+  const list = (ranges: DayStatus['intervals']) => (ranges ?? []).map((i) => `${i.opensAt}-${i.closesAt}`).join(', ')
+  if (day.closedIntervals?.length) return `Vi har stängt ${list(day.closedIntervals)} den dagen${note}.`
+  const hours = list(day.intervals)
   return `Avvikande öppettider den dagen: ${hours}${note}.`
 }
 

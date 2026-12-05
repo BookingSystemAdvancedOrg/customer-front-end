@@ -6,6 +6,15 @@ CSS variable or class name a site styles) is a major version.
 
 ## Unreleased
 
+- Special day "Stängt vissa tider": public special days and the availability
+  `day` may carry `closedIntervals` (the closed periods; with kind `hours`
+  `intervals` is what stays open). `dayMessage` then says "Vi har stängt
+  17:00-22:00 den dagen.", `specialDayRows` lists "Stängt 17:00-22:00" (kind
+  `closed` stays "Stängt"), and `openStatus` also cuts hours running past
+  midnight by the closed periods. Sites on 0.8.2 get the
+  right open intervals and booking times, but their "Öppet till" still shows
+  the weekly closing time when the next day's closed periods end an evening
+  early: adopt 0.9.0 to fix that.
 - Menu availability (site-kit 0.9.0): public dishes carry `availability` (the same shape as
   `businessHours`, the dish's own hours or else its category's; null =
   always) and `availableNow` (restaurant local time). New
