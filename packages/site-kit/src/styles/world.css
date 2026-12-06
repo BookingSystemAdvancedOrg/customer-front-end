@@ -2514,6 +2514,12 @@ h1, h2, h3, h4 {
   font: 500 0.66rem/1.2 var(--mono);
 }
 
+/* "Fullbokat" ska rymmas i brickan även med ett brett monotypsnitt. */
+.date-tile .pill-note {
+  font-stretch: 75%;
+  letter-spacing: -0.02em;
+}
+
 .date-tile.active {
   background: var(--accent);
   color: var(--on-accent);

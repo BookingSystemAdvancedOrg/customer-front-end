@@ -149,7 +149,7 @@ export function tableReasonText(
 export interface DayStatus {
   kind: 'closed' | 'hours' | 'no_online'
   intervals?: { opensAt: string; closesAt: string }[]
-  /** Stängt vissa tider: de stängda passen (intervals är då det som är öppet). */
+  /** Fullbokat för onlinegäster vissa tider: de passen (intervals är då det som går att boka). */
   closedIntervals?: { opensAt: string; closesAt: string }[]
   note?: string
 }
@@ -161,6 +161,8 @@ export interface Availability {
   slots: AvailabilitySlot[]
   /** Bara på en avvikande dag. */
   day?: DayStatus
+  /** Tider som är fullbokade: visas, men går inte att välja. */
+  closedTimes?: string[]
 }
 
 export interface BookingRequest {
@@ -394,10 +396,15 @@ export function dayMessage(day: DayStatus | null | undefined, phone: string): st
   if (!day) return null
   const note = day.note ? ` (${day.note})` : ''
   const call = phone ? ` Ring oss på ${phone}.` : ''
+  const list = (ranges: DayStatus['intervals']) => (ranges ?? []).map((i) => `${i.opensAt}-${i.closesAt}`).join(', ')
+  if (day.closedIntervals?.length) {
+    // Kind closed: de fullbokade passen täcker hela dagen.
+    return day.kind === 'closed'
+      ? `Fullbokat den dagen${note}.`
+      : `Fullbokat ${list(day.closedIntervals)} den dagen${note}.`
+  }
   if (day.kind === 'closed') return `Vi har stängt den dagen${note}.`
   if (day.kind === 'no_online') return `Den dagen går det inte att boka online${note}.${call}`
-  const list = (ranges: DayStatus['intervals']) => (ranges ?? []).map((i) => `${i.opensAt}-${i.closesAt}`).join(', ')
-  if (day.closedIntervals?.length) return `Vi har stängt ${list(day.closedIntervals)} den dagen${note}.`
   const hours = list(day.intervals)
   return `Avvikande öppettider den dagen: ${hours}${note}.`
 }

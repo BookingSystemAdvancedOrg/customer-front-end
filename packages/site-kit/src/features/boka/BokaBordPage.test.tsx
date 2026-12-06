@@ -404,6 +404,26 @@ describe('BokaBordPage', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('shows the fully booked times, in order and unclickable', async () => {
+    const user = userEvent.setup()
+    availabilityBody = {
+      ...availability(), closedTimes: ['18:30', '19:00'],
+      day: { kind: 'hours', closedIntervals: [{ opensAt: '19:00', closesAt: '20:00' }] },
+    } as typeof availabilityBody
+    render(<WithSite><BokaBordPage /></WithSite>)
+    const closed = await screen.findByRole('button', { name: '18:30, fullbokat' })
+    expect(closed).toBeDisabled()
+    expect(closed).toHaveClass('filter-pill--closed')
+    expect(closed).toHaveAttribute('title', 'Fullbokat')
+    expect(screen.getByText('Fullbokat 19:00-20:00 den dagen.')).toBeInTheDocument()
+    const times = within(screen.getByRole('group', { name: 'Välj tid' })).getAllByRole('button')
+    expect(times.map((b) => b.textContent)).toEqual(['18:00', '18:30', '19:00', '20:00'])
+    await user.click(closed)
+    expect(closed).not.toHaveAttribute('aria-pressed')
+    await user.click(screen.getByRole('button', { name: '20:00' }))
+    expect(screen.getByRole('button', { name: '20:00' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
   it('explains a closed day and a day without online booking', async () => {
     const user = userEvent.setup()
     availabilityBody = { ...availability(), slots: [], day: { kind: 'closed', note: 'Privat fest' } }
@@ -423,11 +443,17 @@ describe('BokaBordPage', () => {
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(new Date())
     const [y, m, d] = today.split('-').map(Number)
     const later = new Date(Date.UTC(y, m - 1, d + 2)).toISOString().slice(0, 10)
-    config.locations[0].specialDays = [{ date: later, kind: 'closed', note: 'Julafton' }]
+    const booked = new Date(Date.UTC(y, m - 1, d + 3)).toISOString().slice(0, 10)
+    config.locations[0].specialDays = [
+      { date: later, kind: 'closed', note: 'Julafton' },
+      { date: booked, kind: 'closed', closedIntervals: [{ opensAt: '11:00', closesAt: '22:00' }] },
+    ]
     render(<WithSite config={config}><BokaBordPage /></WithSite>)
     const days = within(screen.getByRole('group', { name: 'Välj datum' })).getAllByRole('button')
     expect(days[2]).toHaveTextContent('Stängt')
     expect(days[1]).not.toHaveTextContent('Stängt')
+    expect(days[3]).toHaveTextContent('Fullbokat')
+    expect(days[3]).not.toHaveTextContent('Stängt')
   })
 
   it('lists today through today + 21 days and books on the last one', async () => {

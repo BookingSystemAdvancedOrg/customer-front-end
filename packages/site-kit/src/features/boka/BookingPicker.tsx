@@ -154,7 +154,9 @@ export function DateTiles({ dates, today, value, onChange, specialDays, intlLoca
       {dates.map((d) => {
         const special = specialByDate.get(d)
         const mark =
-          special?.kind === 'closed' ? 'Stängt' : special?.kind === 'no_online' ? 'Ring oss' : null
+          special?.kind === 'closed'
+            ? special.closedIntervals?.length ? 'Fullbokat' : 'Stängt'
+            : special?.kind === 'no_online' ? 'Ring oss' : null
         return (
           <button
             key={d}
@@ -180,24 +182,37 @@ export function DateTiles({ dates, today, value, onChange, specialDays, intlLoca
 }
 
 /** Tiderna som knappar. */
-export function TimePills({ slots, value, onChange }: {
+export function TimePills({ slots, closed = [], value, onChange }: {
   slots: AvailabilitySlot[]
+  /** Fullbokade tider (API:ts closedTimes): röda och randiga, går inte att välja. */
+  closed?: string[]
   value: string | null
   onChange: (startTime: string) => void
 }) {
+  const times = [
+    ...slots.map((s) => ({ time: s.startTime, open: true })),
+    ...closed.filter((t) => !slots.some((s) => s.startTime === t)).map((time) => ({ time, open: false })),
+  ].sort((a, b) => a.time.localeCompare(b.time))
   return (
     <div className="booking-times" role="group" aria-label="Välj tid">
-      {slots.map((s) => (
-        <button
-          key={s.startTime}
-          type="button"
-          className={`filter-pill${s.startTime === value ? ' active' : ''}`}
-          aria-pressed={s.startTime === value}
-          onClick={() => onChange(s.startTime)}
-        >
-          {s.startTime}
-        </button>
-      ))}
+      {times.map(({ time, open }) =>
+        open ? (
+          <button
+            key={time}
+            type="button"
+            className={`filter-pill${time === value ? ' active' : ''}`}
+            aria-pressed={time === value}
+            onClick={() => onChange(time)}
+          >
+            {time}
+          </button>
+        ) : (
+          <button key={time} type="button" className="filter-pill filter-pill--closed" disabled
+            aria-label={`${time}, fullbokat`} title="Fullbokat">
+            {time}
+          </button>
+        ),
+      )}
     </div>
   )
 }
