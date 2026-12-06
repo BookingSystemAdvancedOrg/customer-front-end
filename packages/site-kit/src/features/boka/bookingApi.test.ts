@@ -259,9 +259,9 @@ describe('table rules, special days and the bot check', () => {
     const closedIntervals = [{ opensAt: '17:00', closesAt: '22:00' }]
     const open = [{ opensAt: '11:00', closesAt: '17:00' }]
     expect(dayMessage({ kind: 'hours', intervals: open, closedIntervals, note: 'Privatfest' }, '08-1')).toBe(
-      'Vi har stängt 17:00-22:00 den dagen (Privatfest).',
+      'Fullbokat 17:00-22:00 den dagen (Privatfest).',
     )
-    expect(dayMessage({ kind: 'closed', closedIntervals }, '08-1')).toBe('Vi har stängt den dagen.')
+    expect(dayMessage({ kind: 'closed', closedIntervals }, '08-1')).toBe('Fullbokat den dagen.')
   })
 })
 

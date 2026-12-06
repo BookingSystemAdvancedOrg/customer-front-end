@@ -60,8 +60,13 @@ export function OfferCard() {
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
   const [touched, setTouched] = useState(false)
+  // Antal tryck på knappen innan allt var ifyllt: då markeras det som saknas.
+  const [nudge, setNudge] = useState(0)
+  const emailRef = useRef<HTMLInputElement>(null)
+  const consentRef = useRef<HTMLInputElement>(null)
   const counted = useRef(false)
   const titleId = useId()
+  const hintId = useId()
 
   useEffect(() => {
     if (!enabled || !locationId) return
@@ -155,11 +160,29 @@ export function OfferCard() {
     )
   }
 
+  const emailOk = validEmail(email)
+  const ready = emailOk && consent
+  const missingEmail = nudge > 0 && !emailOk
+  const missingConsent = nudge > 0 && !consent
+  const hint = missingEmail && missingConsent
+    ? 'Skriv en giltig e-postadress och kryssa i rutan, så skickar vi koden.'
+    : missingEmail
+      ? 'Skriv en giltig e-postadress, så skickar vi koden.'
+      : missingConsent
+        ? 'Kryssa i rutan, så skickar vi koden.'
+        : null
+  // Växlar klass vid varje tryck, så att skakningen börjar om.
+  const shake = nudge % 2 ? ' offer-missing--a' : ' offer-missing--b'
+
   async function submit(e: FormEvent) {
     e.preventDefault()
     setError(null)
-    if (!validEmail(email)) return setError('Fyll i en giltig e-postadress.')
-    if (!consent) return setError('Kryssa i att du vill få erbjudanden, så kan vi skicka koden.')
+    if (busy) return
+    if (!ready) {
+      setNudge((n) => n + 1)
+      ;(emailOk ? consentRef : emailRef).current?.focus()
+      return
+    }
     setBusy(true)
     try {
       await signUp({ locationId, email: email.trim(), consent: true })
@@ -225,20 +248,23 @@ export function OfferCard() {
               <form className="offer-form" onSubmit={submit} noValidate onFocus={() => setTouched(true)}>
                 <h2 id={titleId}>{offer.headline}</h2>
                 <p className="offer-text">{offer.text}</p>
-                <label className="offer-field">
+                <label className={`offer-field${missingEmail ? ` offer-missing${shake}` : ''}`}>
                   <span className="sr-only">E-post</span>
-                  <input type="email" autoComplete="email" inputMode="email" placeholder="din@epost.se"
+                  <input ref={emailRef} type="email" autoComplete="email" inputMode="email" placeholder="din@epost.se"
+                    aria-invalid={missingEmail || undefined} aria-describedby={missingEmail ? hintId : undefined}
                     value={email} onChange={(e) => setEmail(e.target.value)} />
                 </label>
-                <label className="offer-consent">
-                  <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+                <label className={`offer-consent${missingConsent ? ` offer-missing${shake}` : ''}`}>
+                  <input ref={consentRef} type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)}
+                    aria-invalid={missingConsent || undefined} aria-describedby={missingConsent ? hintId : undefined} />
                   <span>
                     {`Ja, skicka mig erbjudanden och nyheter från ${config.tenant.name} via e-post. Jag kan avsluta när jag vill.`}{' '}
                     <Link to="/integritetspolicy">Integritetspolicy</Link>
                   </span>
                 </label>
-                {error && <p className="offer-error" role="alert">{error}</p>}
-                <button type="submit" className="offer-submit" disabled={busy}>
+                {(hint ?? error) && <p className="offer-error" id={hintId} role="alert">{hint ?? error}</p>}
+                {/* aria-disabled i stället för disabled: ett tryck ska visa vad som saknas. */}
+                <button type="submit" className="offer-submit" disabled={busy} aria-disabled={!ready || undefined}>
                   {busy ? 'Skickar…' : offer.buttonLabel}
                 </button>
                 <p className="offer-terms">{terms}.</p>

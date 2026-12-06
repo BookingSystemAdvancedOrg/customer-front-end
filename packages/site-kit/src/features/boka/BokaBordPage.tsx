@@ -709,7 +709,7 @@ export default function BokaBordPage() {
             </div>
           )}
           {slotNotice?.step === 'time' && <p className="notice" role="status">{slotNotice.text}</p>}
-          <TimePills slots={slots} value={startTime} onChange={(t) => choose(() => setStartTime(t))} />
+          <TimePills slots={slots} closed={availability?.closedTimes} value={startTime} onChange={(t) => choose(() => setStartTime(t))} />
         </BookingStep>
 
         {slot && (

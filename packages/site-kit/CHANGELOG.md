@@ -6,6 +6,20 @@ CSS variable or class name a site styles) is a major version.
 
 ## Unreleased
 
+- (site-kit 0.9.1) The special day with `closedIntervals` now means fully booked for online
+  guests, not closed. `dayMessage` says "Fullbokat 17:00-20:00 den dagen
+  (note)." ("Fullbokat den dagen." when the whole day is taken),
+  `specialDayRows` lists "Fullbokat 17:00-20:00" or "Fullbokat", the date
+  tile of a fully taken day reads "Fullbokat", and `openStatus` follows the
+  weekly hours on such a day: the restaurant is open.
+- Booking and change booking: fully booked times (API `closedTimes`,
+  including the starts whose table time would run into the period) are shown
+  among the others, red with diagonal stripes, labelled "fullbokat", and
+  cannot be chosen. New class `filter-pill--closed`; `TimePills` takes
+  `closed`.
+- Welcome offer card: the send button is darkened until the email address is
+  valid and the consent box is ticked. Pressing it before that highlights
+  what is missing, says it in words and moves focus there; nothing is sent.
 - Special day "Stängt vissa tider": public special days and the availability
   `day` may carry `closedIntervals` (the closed periods; with kind `hours`
   `intervals` is what stays open). `dayMessage` then says "Vi har stängt

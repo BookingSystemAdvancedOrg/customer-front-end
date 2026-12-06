@@ -148,12 +148,12 @@ interface PublicSpecialDay {
   date: string
   kind: 'closed' | 'hours' | 'no_online'
   intervals?: DayHoursRange[]
-  /** Stängt vissa tider (kind hours: intervals är det som är kvar öppet). */
+  /** Fullbokat för onlinegäster vissa tider (intervals är det som går att boka; restaurangen är öppen). */
   closedIntervals?: DayHoursRange[]
   note?: string
 }
 
-/** En avvikande dag som rad i öppettiderna: "tors 24 dec" + "Stängt (Julafton)". */
+/** En avvikande dag som rad i öppettiderna: "tors 24 dec" + "Stängt (Julafton)" eller "Fullbokat 17:00-20:00". */
 export interface SpecialDayRow {
   date: string
   label: string
@@ -166,12 +166,13 @@ export function specialDayRows(days: PublicSpecialDay[]): SpecialDayRow[] {
     const label = new Intl.DateTimeFormat('sv-SE', {
       weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC',
     }).format(new Date(Date.UTC(y, m - 1, day)))
+    const booked = d.closedIntervals?.length ? formatRanges(d.closedIntervals) : null
     const base =
       d.kind === 'closed'
-        ? 'Stängt'
+        ? booked ? 'Fullbokat' : CLOSED
         : d.kind === 'hours'
-          ? d.closedIntervals?.length
-            ? `Stängt ${formatRanges(d.closedIntervals)}`
+          ? booked
+            ? `Fullbokat ${booked}`
             : (d.intervals ?? []).map((i) => `${i.opensAt}-${i.closesAt}`).join(', ')
           : 'Vanliga tider, ingen onlinebokning'
     return { date: d.date, label, text: d.note ? `${base} (${d.note})` : base }
@@ -213,27 +214,11 @@ function addDays(iso: string, n: number): string {
 }
 
 /**
- * Det som är kvar efter midnatt av ett pass som slutar `end`, när den nya
- * dagens stängda pass räknats bort.
- */
-function afterMidnight(end: string, closed: DayHoursRange[] = []): DayHoursRange[] {
-  const parts: DayHoursRange[] = []
-  let from = '00:00'
-  for (const c of [...closed].sort((a, b) => a.opensAt.localeCompare(b.opensAt))) {
-    if (c.opensAt >= end) break
-    if (c.opensAt > from) parts.push({ opensAt: from, closesAt: c.opensAt })
-    // 23:59 = resten av dygnet
-    const until = c.closesAt === '23:59' ? '24:00' : c.closesAt
-    if (until > from) from = until
-  }
-  if (from < end) parts.push({ opensAt: from, closesAt: end })
-  return parts
-}
-
-/**
  * Är platsen öppen nu, och i så fall till när - annars när den öppnar.
- * Avvikande dagar (stängt / andra tider) går före veckoschemat. Ett pass som
- * går över midnatt (t.ex. 18:00-02:00) räknas som öppet efter midnatt.
+ * Avvikande dagar (stängt / andra tider) går före veckoschemat. En dag med
+ * fullbokade pass (closedIntervals) följer veckoschemat: restaurangen är öppen,
+ * det är bara onlinebokningen som är full. Ett pass som går över midnatt
+ * (t.ex. 18:00-02:00) räknas som öppet efter midnatt.
  */
 export function openStatus(
   hours: BusinessHours,
@@ -250,6 +235,7 @@ export function openStatus(
   const special = new Map(specialDays.map((d) => [d.date, d]))
   const rangesFor = (date: string, day: Weekday): DayHoursRange[] => {
     const s = special.get(date)
+    if (s?.closedIntervals?.length) return hours[day] ?? []
     if (s?.kind === 'closed') return []
     if (s?.kind === 'hours') return s.intervals ?? []
     return hours[day] ?? []
@@ -258,20 +244,17 @@ export function openStatus(
   const today = rangesFor(zoned.date, zoned.day)
   const yesterday = rangesFor(addDays(zoned.date, -1), JS_DAY[(dayIndex + 6) % 7])
 
-  // Gårdagens pass som går över midnatt, utom det som är stängt i dag.
+  // Gårdagens pass som går över midnatt.
   const spill = yesterday
     .filter((r) => r.closesAt < r.opensAt)
-    .flatMap((r) => afterMidnight(r.closesAt, special.get(zoned.date)?.closedIntervals))
+    .map((r) => ({ opensAt: '00:00', closesAt: r.closesAt }))
   for (const r of spill) {
     if (zoned.time >= r.opensAt && zoned.time < r.closesAt) return { open: true, text: `Öppet till ${r.closesAt}` }
   }
   for (const r of today) {
     const overnight = r.closesAt < r.opensAt
     if (zoned.time >= r.opensAt && (overnight || zoned.time < r.closesAt)) {
-      if (!overnight) return { open: true, text: `Öppet till ${r.closesAt}` }
-      // Stängt efter midnatt i morgon kortar kvällens pass.
-      const [first] = afterMidnight(r.closesAt, special.get(addDays(zoned.date, 1))?.closedIntervals)
-      return { open: true, text: `Öppet till ${first?.opensAt === '00:00' ? first.closesAt : '00:00'}` }
+      return { open: true, text: `Öppet till ${r.closesAt}` }
     }
   }
   const later = [...today, ...spill]

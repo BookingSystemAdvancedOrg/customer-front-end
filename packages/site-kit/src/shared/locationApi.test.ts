@@ -129,7 +129,7 @@ describe('specialDayRows', () => {
     expect(rows[2].label).toMatch(/^fre 16 okt/)
   })
 
-  it('shows the closed periods of a partly closed day', async () => {
+  it('shows the fully booked periods of a day', async () => {
     const { specialDayRows } = await loadLocationApi()
     const closedIntervals = [{ opensAt: '17:00', closesAt: '22:00' }]
     const rows = specialDayRows([
@@ -138,7 +138,7 @@ describe('specialDayRows', () => {
       { date: '2026-12-08', kind: 'closed', closedIntervals },
     ])
     expect(rows.map((r) => r.text)).toEqual([
-      'Stängt 17:00-22:00 (Privatfest)', 'Stängt 12:00-13:00, 17:00-22:00', 'Stängt',
+      'Fullbokat 17:00-22:00 (Privatfest)', 'Fullbokat 12:00-13:00, 17:00-22:00', 'Fullbokat',
     ])
   })
 })

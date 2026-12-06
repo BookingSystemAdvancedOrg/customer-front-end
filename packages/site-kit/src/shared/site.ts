@@ -34,7 +34,7 @@ export interface SpecialDay {
   date: string
   kind: 'closed' | 'hours' | 'no_online'
   intervals?: { opensAt: string; closesAt: string }[]
-  /** Stängt vissa tider: de stängda passen (intervals är då det som är öppet). */
+  /** Fullbokat för onlinegäster vissa tider: de passen (intervals är då det som går att boka). */
   closedIntervals?: { opensAt: string; closesAt: string }[]
   note?: string
 }

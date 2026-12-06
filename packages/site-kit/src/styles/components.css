@@ -2517,3 +2517,14 @@
     translate: none;
   }
 }
+
+/* Fullbokade tider (restaurangen är fullbokad då, eller bordstiden skulle gå in
+   i den perioden): röda med diagonala ränder, går inte att välja. */
+.booking-times .filter-pill.filter-pill--closed:disabled {
+  background: repeating-linear-gradient(135deg, rgba(229, 72, 77, 0.5) 0 4px, rgba(229, 72, 77, 0.14) 4px 10px);
+  box-shadow: inset 0 0 0 1.5px #e5484d;
+  border-color: #e5484d;
+  color: inherit;
+  opacity: 1;
+  transform: none;
+}

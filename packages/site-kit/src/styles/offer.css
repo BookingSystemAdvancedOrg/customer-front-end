@@ -239,6 +239,52 @@
   opacity: 0.7;
 }
 
+/* Inte klar än (e-post eller kryss saknas): hela knappen mörkare. Ett filter,
+   så att det gäller oavsett sajtens egna knappfärger. Klasserna är dubblerade
+   för att vinna över sajtens egna hover- och fokusregler. */
+.offer-card .offer-submit.offer-submit[aria-disabled='true'] {
+  filter: brightness(0.58) saturate(0.85);
+}
+
+.offer-card .offer-submit.offer-submit[aria-disabled='true']:active {
+  transform: none;
+}
+
+.offer-submit[aria-disabled='true']::after {
+  display: none;
+}
+
+/* Det som saknas efter ett tryck på knappen. En klar röd som syns mot både
+   ljusa och mörka kort. */
+.offer-card .offer-field.offer-missing input,
+.offer-card .offer-field.offer-missing input:focus {
+  border-color: #e5484d;
+  box-shadow: 0 0 0 2px #e5484d;
+}
+
+.offer-card .offer-consent.offer-missing input {
+  outline: 2px solid #e5484d;
+  outline-offset: 2px;
+}
+
+.offer-missing--a {
+  animation: offer-shake-a 360ms var(--ease) both;
+}
+
+.offer-missing--b {
+  animation: offer-shake-b 360ms var(--ease) both;
+}
+
+@keyframes offer-shake-a {
+  20%, 60% { transform: translateX(-5px); }
+  40%, 80% { transform: translateX(5px); }
+}
+
+@keyframes offer-shake-b {
+  20%, 60% { transform: translateX(-5px); }
+  40%, 80% { transform: translateX(5px); }
+}
+
 .offer-submit:focus-visible,
 .offer-close:focus-visible,
 .offer-peek-open:focus-visible,
@@ -257,8 +303,10 @@
 
 .offer-error {
   margin: 0 0 10px;
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid #e5484d;
   font-size: 13px;
-  color: var(--danger-ink);
+  color: var(--ink);
 }
 
 /* Tagen: stubben rivs av en bit, kupongen visar bekräftelsen. */
