@@ -287,6 +287,8 @@ describe('CateringPage', () => {
     ])
     renderCalculator()
     const pizzor = await screen.findByRole('region', { name: 'Pizzor' })
+    // Catering är för ett senare datum: även rätter utanför dagens tider ska med.
+    expect(getPublicMenu).toHaveBeenCalledWith('loc-1', { includeUnavailable: true })
     expect(within(pizzor).getByText('Margherita')).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: 'Husmanskost' })).getByText('Lasagne')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Övrigt' })).not.toBeInTheDocument()

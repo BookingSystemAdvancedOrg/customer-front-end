@@ -46,6 +46,7 @@ export * as menuApi from './features/meny/menuApi'
 export * as offerApi from './features/erbjudande/offerApi'
 export * as layoutApi from './shared/layoutApi'
 export {
+  availabilityLabels,
   businessHoursToRows,
   getPublicLocationInfo,
   openStatus,

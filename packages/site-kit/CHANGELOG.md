@@ -6,6 +6,34 @@ CSS variable or class name a site styles) is a major version.
 
 ## Unreleased
 
+- Special day "Stängt vissa tider": public special days and the availability
+  `day` may carry `closedIntervals` (the closed periods; with kind `hours`
+  `intervals` is what stays open). `dayMessage` then says "Vi har stängt
+  17:00-22:00 den dagen.", `specialDayRows` lists "Stängt 17:00-22:00" (kind
+  `closed` stays "Stängt"), and `openStatus` also cuts hours running past
+  midnight by the closed periods. Sites on 0.8.2 get the
+  right open intervals and booking times, but their "Öppet till" still shows
+  the weekly closing time when the next day's closed periods end an evening
+  early: adopt 0.9.0 to fix that.
+- Menu availability (site-kit 0.9.0): public dishes carry `availability` (the same shape as
+  `businessHours`, the dish's own hours or else its category's; null =
+  always) and `availableNow` (restaurant local time). New
+  `availabilityLabels` prints it ("Mån-Fre 11:00-14:30").
+- `getPublicMenuWithCategories(locationId, { includeUnavailable })` and
+  `useMenuList({ includeUnavailable })` also return active dishes outside
+  their hours right now (`availableNow: false`): show them, never let them be
+  ordered. Without the option `items` is unchanged: only what can be ordered
+  now. The order flow never adds such a dish.
+- Categories carry `description` and `availability`; `<Menu />` shows both
+  under the category heading (new classes `menu-section-note` and
+  `menu-section-hours`). The description and hours are translated with the
+  menu.
+- `<Menu />` (read only) now lists all active dishes, also outside their hours,
+  so a category and its text never vanish between servings. A dish whose hours
+  differ from its category's shows them under the dish.
+- Catering requests built on the regular menu list all active dishes, also
+  those outside today's hours.
+
 - Flat buttons (site-kit 0.8.2, owner 2026-11-30): no glow, soft shadow or hover lift under any button; focus rings unchanged. Guard test `noButtonGlow.test.ts`.
 
 - Catering v2 (site-kit 0.8.0): no per-dish prices anywhere in catering,

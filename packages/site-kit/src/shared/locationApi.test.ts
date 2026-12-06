@@ -55,6 +55,28 @@ describe('getPublicLocationInfo', () => {
   })
 })
 
+describe('availabilityLabels', () => {
+  const lunch = [{ opensAt: '11:00', closesAt: '14:30' }]
+
+  it('prints serving days and times, days without service left out', async () => {
+    const { availabilityLabels } = await loadLocationApi()
+    expect(availabilityLabels({
+      monday: lunch, tuesday: lunch, wednesday: lunch, thursday: lunch, friday: lunch,
+      saturday: [], sunday: [],
+    })).toEqual(['Mån-Fre 11:00-14:30'])
+    expect(availabilityLabels({
+      monday: [], tuesday: [], wednesday: [], thursday: [],
+      friday: [...lunch, { opensAt: '17:00', closesAt: '02:00' }], saturday: [], sunday: lunch,
+    })).toEqual(['Fre 11:00-14:30, 17:00-02:00', 'Sön 11:00-14:30'])
+  })
+
+  it('is empty when always available', async () => {
+    const { availabilityLabels } = await loadLocationApi()
+    expect(availabilityLabels(null)).toEqual([])
+    expect(availabilityLabels(undefined)).toEqual([])
+  })
+})
+
 describe('businessHoursToRows', () => {
   it('slår ihop intilliggande dagar med identiska tider', async () => {
     const { businessHoursToRows } = await loadLocationApi()
@@ -105,6 +127,19 @@ describe('specialDayRows', () => {
     // The exact abbreviation depends on the ICU version ("dec" / "dec.").
     expect(rows[0].label).toMatch(/^tors 24 dec/)
     expect(rows[2].label).toMatch(/^fre 16 okt/)
+  })
+
+  it('shows the closed periods of a partly closed day', async () => {
+    const { specialDayRows } = await loadLocationApi()
+    const closedIntervals = [{ opensAt: '17:00', closesAt: '22:00' }]
+    const rows = specialDayRows([
+      { date: '2026-12-06', kind: 'hours', intervals: [{ opensAt: '11:00', closesAt: '17:00' }], closedIntervals, note: 'Privatfest' },
+      { date: '2026-12-07', kind: 'hours', intervals: [], closedIntervals: [{ opensAt: '12:00', closesAt: '13:00' }, ...closedIntervals] },
+      { date: '2026-12-08', kind: 'closed', closedIntervals },
+    ])
+    expect(rows.map((r) => r.text)).toEqual([
+      'Stängt 17:00-22:00 (Privatfest)', 'Stängt 12:00-13:00, 17:00-22:00', 'Stängt',
+    ])
   })
 })
 

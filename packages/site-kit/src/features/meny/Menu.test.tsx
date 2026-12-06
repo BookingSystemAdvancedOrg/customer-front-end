@@ -1,9 +1,10 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SiteContext } from '../../shared/SiteContext'
 import { Menu } from './Menu'
 import { formatPrice } from './menuApi'
+import { useMenuList } from './useMenuList'
 
 const getMenu = vi.fn()
 vi.mock('../../shared/api', async (orig) => ({
@@ -43,6 +44,104 @@ describe('Menu', () => {
     render(site(<Menu hideHeading />))
     await screen.findByText('Pasta')
     expect(screen.queryByRole('heading', { level: 2, name: 'Meny' })).toBeNull()
+  })
+})
+
+describe('Menu category text and hours', () => {
+  beforeEach(() => getMenu.mockReset())
+
+  it('shows them under the category heading when set', async () => {
+    const lunch = [{ opensAt: '11:00', closesAt: '14:30' }]
+    getMenu.mockResolvedValue({
+      items: [dish, { ...dish, menuItemId: 'd2', name: 'Glass', category: 'desserts' }],
+      categories: [
+        { categoryId: 'mains', name: 'Lunch', description: 'Dryck ingår',
+          availability: { monday: lunch, tuesday: lunch, wednesday: lunch, thursday: lunch, friday: lunch, saturday: [], sunday: [] } },
+        { categoryId: 'desserts', name: 'Efterrätter', description: null, availability: null },
+      ],
+    })
+    const { container } = render(site(<Menu />))
+    const section = (await screen.findByRole('heading', { level: 3, name: 'Lunch' })).closest('section')!
+    expect(within(section).getByText('Dryck ingår')).toBeInTheDocument()
+    expect(within(section).getByText('Mån-Fre 11:00-14:30')).toBeInTheDocument()
+    expect(container.querySelectorAll('.menu-section-note, .menu-section-hours')).toHaveLength(2)
+  })
+})
+
+describe('Menu outside serving hours', () => {
+  beforeEach(() => getMenu.mockReset())
+
+  const days = (open: boolean[], opensAt: string, closesAt: string) => Object.fromEntries(
+    ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+      .map((day, i) => [day, open[i] ? [{ opensAt, closesAt }] : []]),
+  )
+  const weekdays = [true, true, true, true, true, false, false]
+
+  it('keeps a category with its text and hours when none of its dishes is served now', async () => {
+    const lunch = days(weekdays, '11:00', '14:30')
+    getMenu.mockResolvedValue({
+      items: [
+        { ...dish, availability: lunch, availableNow: false },
+        { ...dish, menuItemId: 'd2', name: 'Soppa', availability: days(weekdays, '11:00', '13:00'), availableNow: false },
+      ],
+      categories: [{ categoryId: 'mains', name: 'Lunch', description: 'Dryck ingår', availability: lunch }],
+    })
+    render(site(<Menu />))
+    const section = (await screen.findByRole('heading', { level: 3, name: 'Lunch' })).closest('section')!
+    expect(getMenu).toHaveBeenCalledWith('l1', { includeUnavailable: true })
+    expect(within(section).getByText('Dryck ingår')).toBeInTheDocument()
+    // Samma tider som kategorin upprepas inte på rätten; avvikande tider visas.
+    expect(within(section).getAllByText('Mån-Fre 11:00-14:30')).toHaveLength(1)
+    const soup = within(section).getByRole('button', { name: 'Soppa' }).closest('li')!
+    expect(within(soup).getByText('Mån-Fre 11:00-13:00')).toBeInTheDocument()
+    const pasta = within(section).getByRole('button', { name: 'Pasta' }).closest('li')!
+    expect(pasta.querySelector('.menu-section-hours')).toBeNull()
+  })
+
+  it("shows a dish's own hours when its category has none", async () => {
+    getMenu.mockResolvedValue({
+      items: [{ ...dish, availability: days([false, false, false, false, false, true, true], '12:00', '16:00'), availableNow: false }],
+      categories: [{ categoryId: 'mains', name: 'Varmrätter' }],
+    })
+    render(site(<Menu />))
+    const row = (await screen.findByRole('button', { name: 'Pasta' })).closest('li')!
+    expect(within(row).getByText('Lör-Sön 12:00-16:00')).toBeInTheDocument()
+  })
+})
+
+describe('Menu offers no ordering', () => {
+  beforeEach(() => getMenu.mockReset())
+
+  it('shows a dish outside its times with its hours, with nothing to order it with', async () => {
+    const user = userEvent.setup()
+    const weekend = [{ opensAt: '12:00', closesAt: '16:00' }]
+    getMenu.mockResolvedValue({
+      items: [{ ...dish, availability: { monday: [], tuesday: [], wednesday: [], thursday: [], friday: [], saturday: weekend, sunday: weekend },
+        availableNow: false, options: [{ name: 'Storlek', required: true, maxChoices: 1, choices: [{ name: 'Stor', price: 20 }] }] }],
+      categories: [{ categoryId: 'mains', name: 'Varmrätter' }],
+    })
+    const { container } = render(site(<Menu />))
+    await user.click(await screen.findByRole('button', { name: 'Pasta' }))
+    const sheet = screen.getByRole('dialog', { name: 'Pasta' })
+    expect(within(sheet).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Stäng'])
+    expect(within(sheet).queryByRole('spinbutton')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Lägg till|Beställ/ })).toBeNull()
+    expect(container.querySelector('a[href*="bestall"]')).toBeNull()
+  })
+})
+
+describe('useMenuList', () => {
+  beforeEach(() => getMenu.mockReset())
+
+  it('asks for dishes outside their times only when opted in', async () => {
+    getMenu.mockResolvedValue({ items: [{ ...dish, availableNow: false }], categories: [{ categoryId: 'mains', name: 'Varmrätter' }] })
+    const wrapper = ({ children }: { children: React.ReactNode }) => site(children)
+    const plain = renderHook(() => useMenuList(), { wrapper })
+    await waitFor(() => expect(plain.result.current.loading).toBe(false))
+    expect(getMenu).toHaveBeenLastCalledWith('l1', { includeUnavailable: false })
+    const all = renderHook(() => useMenuList({ includeUnavailable: true }), { wrapper })
+    await waitFor(() => expect(all.result.current.items).toHaveLength(1))
+    expect(getMenu).toHaveBeenLastCalledWith('l1', { includeUnavailable: true })
   })
 })
 
