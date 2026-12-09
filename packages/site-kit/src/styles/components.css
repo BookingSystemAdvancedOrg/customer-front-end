@@ -1774,6 +1774,16 @@
   font-weight: 500;
 }
 
+/* Ingen signering: rutan är osynlig men kvar, så statusraden läses upp från första texten. */
+.bankid-idle {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 .bankid-qr {
   width: min(240px, 100%);
   height: auto;

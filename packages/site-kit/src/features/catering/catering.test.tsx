@@ -7,7 +7,8 @@ import CateringRequestPage, {
   POLL_GIVE_UP_MS, RETURN_CHECK_MS, SIGN_POLL_MS, SIGN_RESUME_MS, bankIdAppLink,
 } from './CateringRequestPage'
 import {
-  bankIdMessage, errorField, errorMessage, firstDate, headline, isRetryablePollError, splitPortions, tokenFor,
+  RETURN_TOKEN_MS, bankIdMessage, errorField, errorMessage, firstDate, headline, isRetryablePollError,
+  rememberReturnToken, splitPortions, tokenFor,
 } from './cateringApi'
 import { ApiError } from '../../shared/api'
 import type { CateringSettings, GuestRequest, Quote, Tier } from './cateringApi'
@@ -97,6 +98,7 @@ function renderGuest(hash = '#t=tok-1') {
 const assign = vi.fn()
 beforeEach(() => {
   sessionStorage.clear()
+  localStorage.clear()
   Object.values(api).forEach((f) => f.mockReset())
   getPublicMenu.mockReset()
   menuCategories.list = undefined
@@ -202,6 +204,31 @@ describe('catering helpers', () => {
   it('keeps the link token in the tab', () => {
     expect(tokenFor('req-1', '#t=abc')).toBe('abc')
     expect(tokenFor('req-1', '')).toBe('abc')
+  })
+
+  it('back from the BankID app in a new tab: the short copy gives the token once, never when not returning', () => {
+    rememberReturnToken('req-1', 'tok-9')
+    expect(tokenFor('req-1', '')).toBe('')
+    expect(localStorage.getItem('catering-return:req-1')).not.toBeNull()
+    expect(tokenFor('req-1', '', true)).toBe('tok-9')
+    expect(localStorage.getItem('catering-return:req-1')).toBeNull()
+    // Kvar i fliken efter en omladdning.
+    expect(tokenFor('req-1', '')).toBe('tok-9')
+  })
+
+  it('an old BankID return copy is ignored and removed', () => {
+    vi.useFakeTimers()
+    rememberReturnToken('req-2', 'tok-old')
+    vi.advanceTimersByTime(RETURN_TOKEN_MS + 1)
+    expect(tokenFor('req-2', '', true)).toBe('')
+    expect(localStorage.getItem('catering-return:req-2')).toBeNull()
+  })
+
+  it('invoice_due_passed says the restaurant sends a new offer, with its phone when known', () => {
+    expect(errorMessage(new ApiError(409, 'invoice_due_passed'))).toBe(
+      'Fakturadatumet i offerten har passerat. Kontakta restaurangen så skickar de en ny offert.')
+    expect(errorMessage(new ApiError(409, 'invoice_due_passed'), '08-12 34 56')).toBe(
+      'Fakturadatumet i offerten har passerat. Kontakta restaurangen på 08-12 34 56 så skickar de en ny offert.')
   })
 })
 
@@ -576,6 +603,29 @@ describe('CateringRequestPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Något gick fel. Försök igen.')
   })
 
+  it('the BankID status line is on the page before signing; focus goes into the box and back to Signera after Avbryt', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    api.getRequest.mockResolvedValue(guest())
+    api.startSigning.mockResolvedValue({ status: 'pending', qrData: 'bankid.a.0.b', autoStartToken: 'ast' })
+    api.signingStatus.mockResolvedValue({ status: 'pending', hintCode: 'outstandingTransaction', qrData: 'bankid.a.1.c' })
+    const { container } = renderGuest()
+    const sign = await screen.findByRole('button', { name: 'Signera med BankID' })
+    const status = container.querySelector('p.bankid-hint')!
+    expect(status).toHaveAttribute('role', 'status')
+    expect(status).toHaveTextContent('')
+    await user.click(sign)
+    const box = await screen.findByRole('group', { name: 'Signera med BankID' })
+    // Samma element: skärmläsaren läser upp den första texten.
+    expect(container.querySelector('p.bankid-hint')).toBe(status)
+    expect(status.textContent).not.toBe('')
+    expect(box).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: 'Avbryt' }))
+    expect(screen.getByRole('button', { name: 'Signera med BankID' })).toHaveFocus()
+    expect(container.querySelector('p.bankid-hint')).toBe(status)
+    expect(status).toHaveTextContent('')
+  })
+
   it('Avbryt stops asking BankID and brings back the offer actions', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
@@ -610,13 +660,20 @@ describe('CateringRequestPage', () => {
       const open = await screen.findByRole('link', { name: 'Öppna BankID' })
       expect(window.location.href).toBe(before)
       expect(open.getAttribute('href')).toMatch(/^https:\/\/app\.bankid\.com\/\?autostarttoken=ast&redirect=https?%3A%2F%2F/)
-      expect(decodeURIComponent(open.getAttribute('href')!.split('redirect=')[1])).toMatch(/\?signering=klar#t=tok-1$/)
+      // Token går aldrig till app.bankid.com: adressen tillbaka har bara ?signering=klar.
+      expect(decodeURIComponent(open.getAttribute('href')!.split('redirect=')[1])).toMatch(/\?signering=klar$/)
+      expect(open.getAttribute('href')).not.toContain('tok-1')
       expect(screen.getByText('Starta BankID-appen.')).toBeInTheDocument()
       expect(container.querySelector('img.bankid-qr')).toBeNull()
       await user.click(screen.getByRole('button', { name: 'BankID på en annan enhet' }))
       expect(await screen.findByAltText('QR-kod för BankID')).toBeInTheDocument()
       expect(screen.getByText('Starta BankID-appen och skanna QR-koden.')).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: 'Öppna BankID på den här enheten' })).toBeInTheDocument()
+      const here = screen.getByRole('link', { name: 'Öppna BankID på den här enheten' })
+      // iOS kan öppna sidan i en ny flik: en kort kopia av token i localStorage, inte i adressen.
+      expect(localStorage.getItem('catering-return:req-1')).toBeNull()
+      here.addEventListener('click', (e) => e.preventDefault())
+      await user.click(here)
+      expect(JSON.parse(localStorage.getItem('catering-return:req-1') ?? '{}')).toMatchObject({ token: 'tok-1' })
     } finally {
       ua.mockRestore()
     }

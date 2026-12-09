@@ -2,7 +2,7 @@ import { apiGet, apiPost, ApiError } from '../../shared/api'
 import { botCheckMessage } from '../../shared/botCheckMessage'
 import { prefetchTexts } from '../../shared/lang/loads'
 import { withAttribution } from '../../shared/visits'
-import { CATERING_TOKEN_PREFIX } from '../../shared/storageRegistry'
+import { CATERING_RETURN_PREFIX, CATERING_TOKEN_PREFIX } from '../../shared/storageRegistry'
 import type { PaidWith } from '../../shared/payment/paidWith'
 
 /**
@@ -419,17 +419,62 @@ export function rememberToken(requestId: string, token: string): void {
   }
 }
 
-export function tokenFor(requestId: string, hash: string): string {
+/**
+ * iOS: BankID-appen skickar gästen tillbaka till offertsidan, ibland i en ny
+ * flik (tom sessionStorage). Token skickas aldrig i en adress, så sidan
+ * sparar en kort kopia här när gästen öppnar appen; den tas bort när sidan
+ * läser den, när signeringen är klar eller efter RETURN_TOKEN_MS.
+ */
+export const RETURN_TOKEN_MS = 5 * 60_000
+const returnKey = (requestId: string) => `${CATERING_RETURN_PREFIX}${requestId}`
+
+export function rememberReturnToken(requestId: string, token: string): void {
+  try {
+    localStorage.setItem(returnKey(requestId), JSON.stringify({ token, expires: Date.now() + RETURN_TOKEN_MS }))
+  } catch {
+    // Privat läge: då gäller länken i mejlet.
+  }
+}
+
+export function forgetReturnToken(requestId: string): void {
+  try {
+    localStorage.removeItem(returnKey(requestId))
+  } catch {
+    // se ovan
+  }
+}
+
+/** Läser och tar bort kopian; en gammal kopia gäller inte. */
+function takeReturnToken(requestId: string): string {
+  try {
+    const raw = localStorage.getItem(returnKey(requestId))
+    if (raw === null) return ''
+    localStorage.removeItem(returnKey(requestId))
+    const saved = JSON.parse(raw) as { token?: unknown; expires?: unknown } | null
+    return typeof saved?.token === 'string' && typeof saved.expires === 'number' && saved.expires > Date.now()
+      ? saved.token
+      : ''
+  } catch {
+    return ''
+  }
+}
+
+/** `returning`: tillbaka från BankID-appen (?signering=klar); då gäller också kopian ovan. */
+export function tokenFor(requestId: string, hash: string, returning = false): string {
+  const fromReturn = returning ? takeReturnToken(requestId) : ''
   const fromHash = new URLSearchParams(hash.replace(/^#/, '')).get('t')
   if (fromHash) {
     rememberToken(requestId, fromHash)
     return fromHash
   }
   try {
-    return sessionStorage.getItem(tokenKey(requestId)) ?? ''
+    const saved = sessionStorage.getItem(tokenKey(requestId))
+    if (saved) return saved
   } catch {
-    return ''
+    // se nedan
   }
+  if (fromReturn) rememberToken(requestId, fromReturn)
+  return fromReturn
 }
 
 // --- rabatt-tips (bara text; priset räknas alltid av servern) --------------------------
@@ -669,6 +714,7 @@ const ERRORS: Record<string, string> = {
   already_signed: 'Du har redan signerat. Restaurangen signerar nu.',
   offer_expired: 'Sista dag att signera har passerat. Kontakta restaurangen om du vill ha en ny offert.',
   offer_changed: 'Restaurangen har ändrat offerten. Läs den nya versionen innan du signerar.',
+  invoice_due_passed: 'Fakturadatumet i offerten har passerat. Kontakta restaurangen så skickar de en ny offert.',
   signing_unavailable: 'BankID går inte att nå just nu. Försök igen om en stund.',
   signing_in_progress: 'BankID-signeringen pågår redan. Vänta en liten stund.',
   signing_alreadyInProgress: 'Du har redan en BankID-signering igång. Avbryt den i appen och försök igen.',
@@ -707,6 +753,9 @@ export function errorMessage(err: unknown, phone?: string): string {
   if (isOfferChanged(err)) return ERRORS.offer_changed
   if (err.message === 'signing_not_configured') {
     return `Signering med BankID är inte öppen än. Det är Booqys fel, inte ditt. Ring restaurangen${phone ? ` på ${phone}` : ''} så hjälper de dig.`
+  }
+  if (err.message === 'invoice_due_passed') {
+    return `Fakturadatumet i offerten har passerat. Kontakta restaurangen${phone ? ` på ${phone}` : ''} så skickar de en ny offert.`
   }
   if (err.message === 'signing_invalidParameters') {
     return `BankID kunde inte starta signeringen. Det är Booqys fel, inte ditt. Försök igen om en stund, eller ring restaurangen${phone ? ` på ${phone}` : ''}.`
