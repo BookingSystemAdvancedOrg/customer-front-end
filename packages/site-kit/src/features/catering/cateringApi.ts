@@ -341,8 +341,13 @@ export function isOfferChanged(err: unknown): boolean {
   return err instanceof ApiError && (err.message === 'offer_changed' || err.body?.code === 'offer_changed' || err.body?.error === 'offer_changed')
 }
 
-export function signingStatus(locationId: string, requestId: string, token: string): Promise<SignState> {
-  return apiPost(`${cust(locationId, requestId)}/sign/status`, undefined, auth(token))
+/**
+ * Signeringens status. qrOnly: bara en ny QR-kod, utan att fråga BankID (collect)
+ * - BankID vill ha collect var 2:a sekund medan QR-koden byts varje sekund.
+ * Ett äldre API ignorerar flaggan och svarar som vanligt.
+ */
+export function signingStatus(locationId: string, requestId: string, token: string, qrOnly = false): Promise<SignState> {
+  return apiPost(`${cust(locationId, requestId)}/sign/status${qrOnly ? '?qr=1' : ''}`, undefined, auth(token))
 }
 
 export function acceptOffer(locationId: string, requestId: string, token: string, input: AcceptInput): Promise<GuestRequest> {
@@ -514,7 +519,13 @@ export function bankIdMessage(hintCode: string | undefined, sameDevice: boolean)
     case 'certificateErr':
       return 'Det BankID du försöker använda är för gammalt eller spärrat. Använd ett annat BankID eller beställ ett nytt hos din internetbank.'
     case 'startFailed':
-      return 'BankID-appen verkar inte finnas i din dator eller telefon. Installera den och beställ ett BankID hos din internetbank.'
+      // BankID RFA17A (appen startade inte på den här enheten) / RFA17B (QR-koden lästes inte av i tid).
+      return sameDevice
+        ? 'BankID-appen verkar inte finnas i din dator eller telefon. Installera den och beställ ett BankID hos din internetbank.'
+        : 'Misslyckades att läsa av QR-koden. Starta BankID-appen och läs av QR-koden. Kontrollera att BankID-appen är uppdaterad och försök igen.'
+    case 'cancelled':
+      // BankID RFA3: ordern avbröts (t.ex. en ny signering startades). Inte samma sak som 'canceled' nedan.
+      return 'Åtgärden avbröts. Försök igen.'
     case 'checking':
       return 'Kontrollerar signeringen'
     case 'rejected':

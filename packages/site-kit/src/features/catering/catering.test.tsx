@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CateringPage from './CateringPage'
-import CateringRequestPage, { RETURN_CHECK_MS, SIGN_POLL_MS } from './CateringRequestPage'
-import { errorField, errorMessage, firstDate, headline, splitPortions, tokenFor } from './cateringApi'
+import CateringRequestPage, { RETURN_CHECK_MS, SIGN_POLL_MS, SIGN_RESUME_MS } from './CateringRequestPage'
+import { bankIdMessage, errorField, errorMessage, firstDate, headline, splitPortions, tokenFor } from './cateringApi'
 import { ApiError } from '../../shared/api'
 import type { CateringSettings, GuestRequest, Quote, Tier } from './cateringApi'
 import { WithSite } from '../../test/siteFixture'
@@ -105,6 +105,16 @@ afterEach(() => {
 })
 
 describe('catering helpers', () => {
+  it('BankID startFailed: RFA17A on this device, RFA17B for the QR code; cancelled is RFA3', () => {
+    expect(bankIdMessage('startFailed', true)).toBe(
+      'BankID-appen verkar inte finnas i din dator eller telefon. Installera den och beställ ett BankID hos din internetbank.')
+    expect(bankIdMessage('startFailed', false)).toBe(
+      'Misslyckades att läsa av QR-koden. Starta BankID-appen och läs av QR-koden. Kontrollera att BankID-appen är uppdaterad och försök igen.')
+    expect(bankIdMessage('cancelled', false)).toBe('Åtgärden avbröts. Försök igen.')
+    expect(bankIdMessage('cancelled', true)).toBe('Åtgärden avbröts. Försök igen.')
+    expect(bankIdMessage('canceled', false)).toMatch(/^Offerten går inte längre att signera/)
+  })
+
   it('first date is advanceDays after today in Stockholm', () => {
     expect(firstDate(5, new Date('2026-10-12T23:30:00Z'))).toBe('2026-10-18')
   })
@@ -441,6 +451,86 @@ describe('CateringRequestPage', () => {
     await act(async () => { vi.advanceTimersByTime(SIGN_POLL_MS) })
     expect(await screen.findByText('Offerten är signerad')).toBeInTheDocument()
     expect(screen.getByText(/Signerad med BankID av Anna Andersson/)).toBeInTheDocument()
+    // Varannan fråga bara QR-koden: collect var 2:a sekund.
+    expect(api.signingStatus.mock.calls.map((c) => c[3])).toEqual([false, true])
+    expect(sessionStorage.getItem('catering-bankid:req-1')).toBeNull()
+  })
+
+  it('collects only every other second and keeps the last hint on a QR-only answer', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    api.getRequest.mockResolvedValue(guest())
+    api.startSigning.mockResolvedValue({ status: 'pending', qrData: 'bankid.a.0.b', autoStartToken: 'ast' })
+    api.signingStatus.mockImplementation((...a: unknown[]) => Promise.resolve(a[3]
+      ? { status: 'pending', qrData: 'bankid.a.n.q' }
+      : { status: 'pending', hintCode: 'outstandingTransaction', qrData: 'bankid.a.n.c' }))
+    renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    for (let i = 0; i < 4; i++) await act(async () => { vi.advanceTimersByTime(SIGN_POLL_MS) })
+    await waitFor(() => expect(api.signingStatus.mock.calls.length).toBeGreaterThanOrEqual(4))
+    const flags = api.signingStatus.mock.calls.map((c) => c[3])
+    expect(flags.slice(0, 4)).toEqual([false, true, false, true])
+    expect(screen.getByText('Starta BankID-appen och skanna QR-koden.')).toBeInTheDocument()
+  })
+
+  it('hides the QR code and the app link once the app has picked up the order', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    api.getRequest.mockResolvedValue(guest())
+    api.startSigning.mockResolvedValue({ status: 'pending', qrData: 'bankid.a.0.b', autoStartToken: 'ast' })
+    api.signingStatus.mockResolvedValue({ status: 'pending', hintCode: 'userSign', qrData: 'bankid.a.1.c' })
+    const { container } = renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    expect(await screen.findByAltText('QR-kod för BankID')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Öppna BankID på den här enheten' })).toBeInTheDocument()
+    await act(async () => { vi.advanceTimersByTime(SIGN_POLL_MS) })
+    expect(await screen.findByText('Skriv in din säkerhetskod i BankID-appen och välj Signera.')).toBeInTheDocument()
+    expect(container.querySelector('img.bankid-qr')).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Öppna BankID på den här enheten' })).toBeNull()
+  })
+
+  it('a desktop guest whose QR code was not scanned in time gets the QR text, not "install the app"', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    api.getRequest.mockResolvedValue(guest())
+    api.startSigning.mockResolvedValue({ status: 'pending', qrData: 'bankid.a.0.b', autoStartToken: 'ast' })
+    api.signingStatus.mockResolvedValue({ status: 'failed', hintCode: 'startFailed' })
+    renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    await act(async () => { vi.advanceTimersByTime(SIGN_POLL_MS) })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Misslyckades att läsa av QR-koden.')
+    expect(sessionStorage.getItem('catering-bankid:req-1')).toBeNull()
+  })
+
+  it('reopened within the BankID order time it picks up the signing without pressing Signera', async () => {
+    sessionStorage.setItem('catering-bankid:req-1', JSON.stringify({ requestId: 'req-1', startedAt: Date.now() - 60_000 }))
+    api.getRequest.mockResolvedValue(guest())
+    api.signingStatus.mockResolvedValue({ status: 'complete',
+      request: guest({ status: 'signed', canSign: false, canPay: true, signedBy: 'Anna Andersson' }) })
+    renderGuest()
+    expect(await screen.findByText('Offerten är signerad')).toBeInTheDocument()
+    expect(api.startSigning).not.toHaveBeenCalled()
+    expect(api.signingStatus).toHaveBeenCalledWith('loc-1', 'req-1', 'tok-1', false)
+    expect(sessionStorage.getItem('catering-bankid:req-1')).toBeNull()
+  })
+
+  it('an old BankID entry is dropped and nothing is polled', async () => {
+    sessionStorage.setItem('catering-bankid:req-1', JSON.stringify({ requestId: 'req-1', startedAt: Date.now() - SIGN_RESUME_MS - 1 }))
+    api.getRequest.mockResolvedValue(guest())
+    renderGuest()
+    expect(await screen.findByRole('button', { name: 'Signera med BankID' })).toBeInTheDocument()
+    expect(api.signingStatus).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem('catering-bankid:req-1')).toBeNull()
+  })
+
+  it('remembers a started BankID signing in this tab', async () => {
+    const user = userEvent.setup()
+    api.getRequest.mockResolvedValue(guest())
+    api.startSigning.mockResolvedValue({ status: 'pending', qrData: 'bankid.a.0.b', autoStartToken: 'ast' })
+    api.signingStatus.mockReturnValue(new Promise(() => {}))
+    renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    expect(JSON.parse(sessionStorage.getItem('catering-bankid:req-1') ?? '{}')).toMatchObject({ requestId: 'req-1' })
   })
 
   it('a private guest pays after signing, on the page', async () => {

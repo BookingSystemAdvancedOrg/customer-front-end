@@ -44,6 +44,8 @@ function renderGuest(hash = '#t=tok-1') {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  // En påbörjad BankID-signering sparas i fliken (sessionStorage): inget får läcka mellan testerna.
+  sessionStorage.clear()
 })
 
 describe('CateringRequestPage retries in place', () => {
@@ -296,6 +298,7 @@ describe('CateringRequestPage offer versions', () => {
     await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
     expect(api.startSigning).toHaveBeenCalledWith('loc-1', 'req-1', 'tok-1', 2)
     cleanup()
+    sessionStorage.clear() // en ny flik: ingen påbörjad BankID-signering att ta upp igen
     renderGuest()
     await user.click(await screen.findByRole('button', { name: 'Godkänn utan BankID' }))
     await user.type(screen.getByLabelText('Ditt namn'), 'Anna Andersson')

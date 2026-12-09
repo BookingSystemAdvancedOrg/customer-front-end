@@ -6,6 +6,21 @@ CSS variable or class name a site styles) is a major version.
 
 ## Unreleased
 
+- (site-kit next) Catering BankID: the QR code still changes every second, but every other
+  status question asks only for a new QR code (`/sign/status?qr=1`), so
+  BankID collect runs every two seconds as BankID requires. `signingStatus`
+  takes an optional `qrOnly`; an API without the flag answers as before.
+- The QR code and the "Öppna BankID på den här enheten" link are shown only
+  while the order waits for the app (`outstandingTransaction`, `noClient`),
+  not after the app has picked it up.
+- `bankIdMessage('startFailed', false)` (QR code not scanned in time) now
+  says "Misslyckades att läsa av QR-koden. ..." (BankID RFA17B); on the
+  same device it keeps the "install the app" text (RFA17A). New case
+  `cancelled` (BankID RFA3): "Åtgärden avbröts. Försök igen.".
+- A started BankID signing is kept in the tab (`sessionStorage`
+  `catering-bankid:{förfrågan}`, listed in the storage registry) for 3.5
+  minutes: reloading the offer page picks the signing up again instead of
+  losing a signature made in the app.
 - (site-kit 0.9.1) The special day with `closedIntervals` now means fully booked for online
   guests, not closed. `dayMessage` says "Fullbokat 17:00-20:00 den dagen
   (note)." ("Fullbokat den dagen." when the whole day is taken),

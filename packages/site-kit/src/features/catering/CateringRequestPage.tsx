@@ -30,9 +30,17 @@ import type { PayOutcome } from '../../shared/payment/checkout'
 import { PaidWithNote } from '../../shared/payment/PaidWithNote'
 import { PhoneLink } from '../../shared/PhoneLink'
 import { BackButton } from '../../shared/BackButton'
+import { CATERING_BANKID_PREFIX } from '../../shared/storageRegistry'
 
-/** BankID: frågan om status en gång i sekunden (QR-koden byts varje sekund). */
+/**
+ * BankID: en fråga i sekunden, så QR-koden byts varje sekund. Varannan fråga
+ * hämtar bara QR-koden (qr=1), så BankID:s collect körs var 2:a sekund.
+ */
 export const SIGN_POLL_MS = 1_000
+/** En pågående BankID-signering tas upp igen efter omladdning så här länge (ordern gäller 3 minuter). */
+export const SIGN_RESUME_MS = 3.5 * 60_000
+/** QR-koden och länken till appen visas bara tills appen har läst av ordern. */
+const SHOW_QR = new Set(['outstandingTransaction', 'noClient'])
 /** Tillbaka från signeringstjänsten: så många statusfrågor, med så långt mellanrum. */
 export const RETURN_CHECKS = 5
 export const RETURN_CHECK_MS = 2_000
@@ -46,6 +54,36 @@ function isMobile(): boolean {
 }
 
 const BOUND = ['signed', 'confirmed', 'delivered', 'closed']
+
+/** Pågående BankID-signering i den här fliken (sessionStorage), så en omladdning fortsätter fråga. */
+const signKey = (requestId: string) => `${CATERING_BANKID_PREFIX}${requestId}`
+
+function rememberSigning(requestId: string) {
+  try {
+    sessionStorage.setItem(signKey(requestId), JSON.stringify({ requestId, startedAt: Date.now() }))
+  } catch {
+    // Privat läge eller full lagring: då fortsätter bara inte signeringen efter omladdning.
+  }
+}
+
+function forgetSigning(requestId: string) {
+  try {
+    sessionStorage.removeItem(signKey(requestId))
+  } catch {
+    // se ovan
+  }
+}
+
+function signingInProgress(requestId: string): boolean {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(signKey(requestId)) ?? 'null') as { startedAt?: number } | null
+    const fresh = typeof saved?.startedAt === 'number' && Date.now() - saved.startedAt < SIGN_RESUME_MS
+    if (!fresh) forgetSigning(requestId)
+    return fresh
+  } catch {
+    return false
+  }
+}
 
 /** Små ikoner till de tre datumen (dekor, skärmläsare läser rubriken). */
 function DateIcon({ kind }: { kind: 'delivery' | 'sign' | 'pay' }) {
@@ -135,6 +173,9 @@ export default function CateringRequestPage() {
   const [acceptForm, setAcceptForm] = useState({ name: '', role: '', authority: false, terms: false })
   const [message, setMessage] = useState('')
   const timer = useRef<number | undefined>(undefined)
+  // Räknar BankID-frågorna: udda = bara QR-koden, jämna = collect.
+  const pollTick = useRef(0)
+  const resumed = useRef(false)
   const params = new URLSearchParams(search)
   const { config } = useSite()
   const [payment, setPayment] = useState<CateringPayment | null>(null)
@@ -267,15 +308,18 @@ export default function CateringRequestPage() {
   }
 
   async function poll() {
+    const qrOnly = pollTick.current++ % 2 === 1
     try {
-      const state = await signingStatus(locationId, requestId, token)
+      const state = await signingStatus(locationId, requestId, token, qrOnly)
       if (state.status === 'pending') {
-        setSigning((s) => ({ ...s, hint: state.hintCode }))
+        // Ett svar med bara QR-koden har ingen hint: behåll den senaste.
+        setSigning((s) => ({ ...s, hint: state.hintCode ?? s?.hint }))
         const qr = await showQr(state.qrData)
         if (qr) setSigning((s) => (s ? { ...s, qr } : s))
         timer.current = window.setTimeout(() => void poll(), SIGN_POLL_MS)
         return
       }
+      forgetSigning(requestId)
       if (state.status === 'complete' && state.request) {
         setSigning(null)
         setRequest(state.request)
@@ -285,11 +329,26 @@ export default function CateringRequestPage() {
       setError(state.status === 'failed' ? bankIdMessage(state.hintCode, isMobile()) : null)
       await load()
     } catch (err) {
+      forgetSigning(requestId)
       setSigning(null)
       setError(errorMessage(err))
       await load()
     }
   }
+
+  // Sidan laddades om (eller öppnades igen i fliken) medan BankID-ordern
+  // fortfarande gäller: fortsätt fråga, så en signering i appen inte går förlorad.
+  const canResume = request?.status === 'offer_sent' && Boolean(token) && !returnedFromSigning
+  useEffect(() => {
+    if (!canResume || resumed.current) return
+    resumed.current = true
+    if (!signingInProgress(requestId)) return
+    pollTick.current = 0
+    setSigning({ hint: 'outstandingTransaction' })
+    void poll()
+    // poll läser bara stabila värden (id, token) och refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canResume, requestId])
 
   // Restaurangen har hunnit ändra offerten: hämta den nya versionen och säg det.
   async function offerChanged() {
@@ -309,6 +368,8 @@ export default function CateringRequestPage() {
         window.location.assign(start.url)
         return
       }
+      rememberSigning(requestId)
+      pollTick.current = 0
       setSigning({ hint: 'outstandingTransaction', qr: await showQr(start.qrData), autoStartToken: start.autoStartToken })
       if (isMobile() && start.autoStartToken) {
         window.location.href = `https://app.bankid.com/?autostarttoken=${start.autoStartToken}&redirect=null`
@@ -508,8 +569,8 @@ export default function CateringRequestPage() {
                 {bankIdMessage(signing.hint, isMobile())}
                 {signing.hint === 'checking' && <span className="checking-dots" aria-hidden="true" />}
               </p>
-              {signing.qr && !isMobile() && <img className="bankid-qr" src={signing.qr} alt="QR-kod för BankID" />}
-              {signing.autoStartToken && (
+              {signing.qr && !isMobile() && SHOW_QR.has(signing.hint ?? '') && <img className="bankid-qr" src={signing.qr} alt="QR-kod för BankID" />}
+              {signing.autoStartToken && SHOW_QR.has(signing.hint ?? '') && (
                 <a className="btn-secondary"
                   href={isMobile()
                     ? `https://app.bankid.com/?autostarttoken=${signing.autoStartToken}&redirect=null`
