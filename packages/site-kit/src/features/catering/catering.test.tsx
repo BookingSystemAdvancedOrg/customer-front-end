@@ -773,6 +773,69 @@ describe('CateringRequestPage', () => {
     expect(api.signingStatus).toHaveBeenCalledWith('loc-1', 'req-1', 'tok-1', false)
   })
 
+  it('on a phone a resumed signing without autostarttoken offers Starta om, which starts anew and then Öppna BankID', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const ua = vi.spyOn(navigator, 'userAgent', 'get')
+      .mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/604.1')
+    try {
+      const before = window.location.href
+      api.getRequest.mockResolvedValue(guest({ signingOpen: true }))
+      api.signingStatus.mockResolvedValue({ status: 'pending', hintCode: 'outstandingTransaction', qrData: 'bankid.a.1.c' })
+      renderGuest()
+      expect(await screen.findByText('Tryck Starta om för att öppna BankID-appen här.')).toBeInTheDocument()
+      // RFA1 skulle vilseleda: appen på telefonen hittar inte ordern utan autostarttoken.
+      expect(screen.queryByText('Starta BankID-appen.')).toBeNull()
+      expect(screen.queryByRole('link', { name: /Öppna BankID/ })).toBeNull()
+      expect(await screen.findByRole('button', { name: 'BankID på en annan enhet' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Avbryt' })).toBeInTheDocument()
+
+      // Starta om avbryter ingenting här: ingen avbrottsmarkering, bara en ny start.
+      api.startSigning.mockResolvedValue({ status: 'pending', qrData: 'bankid.b.0.b', autoStartToken: 'ast2' })
+      const polls = api.signingStatus.mock.calls.length
+      await user.click(screen.getByRole('button', { name: 'Starta om' }))
+      const open = await screen.findByRole('link', { name: 'Öppna BankID' })
+      expect(api.startSigning).toHaveBeenCalledTimes(1)
+      expect(open.getAttribute('href')).toMatch(/autostarttoken=ast2/)
+      expect(document.activeElement).toBe(open)
+      // Appen öppnas bara av gästens tryck: ingen navigering efter starten.
+      expect(window.location.href).toBe(before)
+      expect(screen.queryByRole('button', { name: 'Starta om' })).toBeNull()
+      expect(screen.getByText('Starta BankID-appen.')).toBeInTheDocument()
+      expect(JSON.parse(sessionStorage.getItem('catering-bankid:req-1') ?? '{}')).toHaveProperty('startedAt')
+      await act(async () => { vi.advanceTimersByTime(SIGN_POLL_MS) })
+      expect(api.signingStatus.mock.calls.length).toBeGreaterThan(polls)
+    } finally {
+      ua.mockRestore()
+    }
+  })
+
+  it('Starta om that fails closes the box and says who acts', async () => {
+    const ua = vi.spyOn(navigator, 'userAgent', 'get')
+      .mockReturnValue('Mozilla/5.0 (Linux; Android 15) Chrome/131.0 Mobile Safari/537.36')
+    try {
+      const user = userEvent.setup()
+      api.getRequest.mockResolvedValue(guest({ signingOpen: true }))
+      api.signingStatus.mockResolvedValue({ status: 'pending', hintCode: 'outstandingTransaction', qrData: 'bankid.a.1.c' })
+      api.startSigning.mockRejectedValue(new ApiError(409, 'signing_invalidParameters'))
+      renderGuest()
+      await user.click(await screen.findByRole('button', { name: 'Starta om' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(/Booqys fel/)
+      expect(screen.getByRole('button', { name: 'Signera med BankID' })).toBeInTheDocument()
+    } finally {
+      ua.mockRestore()
+    }
+  })
+
+  it('a desktop guest resuming without autostarttoken keeps the QR code and gets no Starta om', async () => {
+    api.getRequest.mockResolvedValue(guest({ signingOpen: true }))
+    api.signingStatus.mockResolvedValue({ status: 'pending', hintCode: 'outstandingTransaction', qrData: 'bankid.a.1.c' })
+    renderGuest()
+    expect(await screen.findByAltText('QR-kod för BankID')).toBeInTheDocument()
+    expect(screen.getByText('Starta BankID-appen och skanna QR-koden.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Starta om' })).toBeNull()
+  })
+
   it('after Avbryt in this tab, signingOpen does not bring the BankID box back on reload', async () => {
     sessionStorage.setItem('catering-bankid:req-1', JSON.stringify({ requestId: 'req-1', cancelledAt: Date.now() - 10_000 }))
     api.getRequest.mockResolvedValue(guest({ signingOpen: true }))
