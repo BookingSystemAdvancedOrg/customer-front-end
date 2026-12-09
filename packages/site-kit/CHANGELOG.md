@@ -6,6 +6,21 @@ CSS variable or class name a site styles) is a major version.
 
 ## Unreleased
 
+- (site-kit next) Catering BankID follows the API's signing rules: a sign answer
+  `{status: 'complete', request}` (the guest's earlier order was signed in
+  the app and is recorded now) shows the signed offer at once; 409
+  `signing_in_progress` (another tab started an order at the same moment)
+  keeps polling that order instead of showing an error;
+  `signing_invalidParameters` says it is Booqy's fault and gives the
+  restaurant's phone. New exports `isSigningInProgress`,
+  `isRetryablePollError`; `GuestRequest.signingOpen`.
+- (site-kit next) The offer page picks up an open BankID order on load when the server
+  says `signingOpen` (the tab's `sessionStorage` entry stays as a
+  fallback), and asks at once when the tab becomes visible again. After
+  Avbryt the tab remembers it, so `signingOpen` does not bring the box back.
+- (site-kit next) A status poll that fails on the network, with 5xx or 429 is retried after
+  1, 2, 4, 8, 8 ... seconds; another 4xx stops at once, and after about
+  30 s (`POLL_GIVE_UP_MS`) the page shows the error.
 - (site-kit next) Catering BankID: the QR code still changes every second, but every other
   status question asks only for a new QR code (`/sign/status?qr=1`), so
   BankID collect runs every two seconds as BankID requires. `signingStatus`

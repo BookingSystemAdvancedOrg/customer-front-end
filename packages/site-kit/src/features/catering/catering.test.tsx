@@ -3,8 +3,12 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CateringPage from './CateringPage'
-import CateringRequestPage, { RETURN_CHECK_MS, SIGN_POLL_MS, SIGN_RESUME_MS, bankIdAppLink } from './CateringRequestPage'
-import { bankIdMessage, errorField, errorMessage, firstDate, headline, splitPortions, tokenFor } from './cateringApi'
+import CateringRequestPage, {
+  POLL_GIVE_UP_MS, RETURN_CHECK_MS, SIGN_POLL_MS, SIGN_RESUME_MS, bankIdAppLink,
+} from './CateringRequestPage'
+import {
+  bankIdMessage, errorField, errorMessage, firstDate, headline, isRetryablePollError, splitPortions, tokenFor,
+} from './cateringApi'
 import { ApiError } from '../../shared/api'
 import type { CateringSettings, GuestRequest, Quote, Tier } from './cateringApi'
 import { WithSite } from '../../test/siteFixture'
@@ -176,6 +180,23 @@ describe('catering helpers', () => {
     const retired = errorMessage(new ApiError(409, 'signing_provider_retired'))
     expect(retired).not.toBe(generic)
     expect(retired).toMatch(/Booqys fel.*Ladda om sidan/)
+  })
+
+  it('BankID invalidParameters names Booqy and the restaurant phone; signing_in_progress never says retry later', () => {
+    expect(errorMessage(new ApiError(409, 'signing_invalidParameters'), '08-12 34 56')).toBe(
+      'BankID kunde inte starta signeringen. Det är Booqys fel, inte ditt. Försök igen om en stund, eller ring restaurangen på 08-12 34 56.')
+    expect(errorMessage(new ApiError(409, 'signing_invalidParameters'))).toMatch(/Booqys fel.*ring restaurangen\.$/)
+    expect(errorMessage(new ApiError(409, 'signing_in_progress'))).toBe('BankID-signeringen pågår redan. Vänta en liten stund.')
+  })
+
+  it('a status poll is retried on the network, 5xx and 429, never on another 4xx', () => {
+    expect(isRetryablePollError(new TypeError('Failed to fetch'))).toBe(true)
+    expect(isRetryablePollError(new DOMException('t', 'TimeoutError'))).toBe(true)
+    expect(isRetryablePollError(new ApiError(503, 'signing_unavailable'))).toBe(true)
+    expect(isRetryablePollError(new ApiError(502, 'bad gateway'))).toBe(true)
+    expect(isRetryablePollError(new ApiError(429, 'too_many_requests'))).toBe(true)
+    expect(isRetryablePollError(new ApiError(409, 'offer_expired'))).toBe(false)
+    expect(isRetryablePollError(new ApiError(404, 'not found'))).toBe(false)
   })
 
   it('keeps the link token in the tab', () => {
@@ -567,7 +588,8 @@ describe('CateringRequestPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Avbryt' }))
     expect(screen.getByRole('button', { name: 'Godkänn utan BankID' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Avböj offerten' })).toBeInTheDocument()
-    expect(sessionStorage.getItem('catering-bankid:req-1')).toBeNull()
+    // Fliken minns Avbryt (inte en pågående signering), så signingOpen tar inte upp den igen.
+    expect(JSON.parse(sessionStorage.getItem('catering-bankid:req-1') ?? '{}')).not.toHaveProperty('startedAt')
     const calls = api.signingStatus.mock.calls.length
     await act(async () => { vi.advanceTimersByTime(SIGN_POLL_MS * 5) })
     expect(api.signingStatus).toHaveBeenCalledTimes(calls)
@@ -642,6 +664,150 @@ describe('CateringRequestPage', () => {
     renderGuest()
     await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
     expect(JSON.parse(sessionStorage.getItem('catering-bankid:req-1') ?? '{}')).toMatchObject({ requestId: 'req-1' })
+  })
+
+  it('sign answers complete (signed in the app earlier): shows the signed offer, no new order, no polling', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    api.getRequest.mockResolvedValue(guest())
+    api.startSigning.mockResolvedValue({ status: 'complete',
+      request: guest({ status: 'signed', canSign: false, canPay: true, signedBy: 'Anna Andersson' }) })
+    renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    expect(await screen.findByText('Offerten är signerad')).toBeInTheDocument()
+    expect(screen.queryByAltText('QR-kod för BankID')).toBeNull()
+    await act(async () => { vi.advanceTimersByTime(SIGN_POLL_MS * 3) })
+    expect(api.signingStatus).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem('catering-bankid:req-1')).toBeNull()
+  })
+
+  it('409 signing_in_progress (another tab started at the same moment): keeps polling that order, no error', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    api.getRequest.mockResolvedValue(guest())
+    api.startSigning.mockRejectedValue(new ApiError(409, 'signing_in_progress'))
+    api.signingStatus
+      .mockResolvedValueOnce({ status: 'pending', hintCode: 'outstandingTransaction', qrData: 'bankid.x.1.q' })
+      .mockResolvedValueOnce({ status: 'complete', request: guest({ status: 'signed', canSign: false, canPay: true, signedBy: 'Anna Andersson' }) })
+    renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    expect(await screen.findByAltText('QR-kod för BankID')).toHaveAttribute('src', 'data:qr,bankid.x.1.q')
+    expect(screen.queryByRole('alert')).toBeNull()
+    await act(async () => { vi.advanceTimersByTime(SIGN_POLL_MS) })
+    expect(await screen.findByText('Offerten är signerad')).toBeInTheDocument()
+  })
+
+  it('BankID invalidParameters on start shows who acts, with the restaurant phone', async () => {
+    const user = userEvent.setup()
+    api.getRequest.mockResolvedValue(guest({ location: { name: 'Anar', phoneNumber: '08-12 34 56' } }))
+    api.startSigning.mockRejectedValue(new ApiError(409, 'signing_invalidParameters'))
+    renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Booqys fel.*ring restaurangen på 08-12 34 56/)
+  })
+
+  it('signingOpen from the server picks up the signing on load, also without this tab remembering it', async () => {
+    api.getRequest.mockResolvedValue(guest({ signingOpen: true }))
+    api.signingStatus.mockResolvedValue({ status: 'complete',
+      request: guest({ status: 'signed', canSign: false, canPay: true, signedBy: 'Anna Andersson' }) })
+    renderGuest()
+    expect(await screen.findByText('Offerten är signerad')).toBeInTheDocument()
+    expect(api.startSigning).not.toHaveBeenCalled()
+    expect(api.signingStatus).toHaveBeenCalledWith('loc-1', 'req-1', 'tok-1', false)
+  })
+
+  it('after Avbryt in this tab, signingOpen does not bring the BankID box back on reload', async () => {
+    sessionStorage.setItem('catering-bankid:req-1', JSON.stringify({ requestId: 'req-1', cancelledAt: Date.now() - 10_000 }))
+    api.getRequest.mockResolvedValue(guest({ signingOpen: true }))
+    renderGuest()
+    expect(await screen.findByRole('button', { name: 'Signera med BankID' })).toBeInTheDocument()
+    expect(api.signingStatus).not.toHaveBeenCalled()
+  })
+
+  it('back in the tab it asks at once: polls now while signing, and picks up an order signingOpen reports', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    try {
+      api.getRequest.mockResolvedValue(guest())
+      renderGuest()
+      expect(await screen.findByRole('button', { name: 'Signera med BankID' })).toBeInTheDocument()
+      // Another device started an order: the server says so when the tab is shown again.
+      api.getRequest.mockResolvedValue(guest({ signingOpen: true }))
+      api.signingStatus.mockResolvedValue({ status: 'pending', hintCode: 'userSign' })
+      act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+      expect(await screen.findByText(/Skriv in din säkerhetskod/)).toBeInTheDocument()
+      expect(api.signingStatus).toHaveBeenCalledTimes(1)
+      // While signing: hidden does nothing, visible asks without waiting for the timer.
+      hidden.mockReturnValue('hidden')
+      act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+      expect(api.signingStatus).toHaveBeenCalledTimes(1)
+      hidden.mockReturnValue('visible')
+      api.signingStatus.mockResolvedValue({ status: 'complete',
+        request: guest({ status: 'signed', canSign: false, canPay: true, signedBy: 'Anna Andersson' }) })
+      act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+      expect(await screen.findByText('Offerten är signerad')).toBeInTheDocument()
+      expect(api.signingStatus).toHaveBeenCalledTimes(2)
+    } finally {
+      hidden.mockRestore()
+    }
+  })
+
+  it('a poll that fails on the network or with 5xx is retried with backoff, and the signing still completes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    api.getRequest.mockResolvedValue(guest())
+    api.startSigning.mockResolvedValue({ status: 'pending', qrData: 'bankid.a.0.b', autoStartToken: 'ast' })
+    api.signingStatus
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(new ApiError(503, 'signing_unavailable'))
+      .mockResolvedValueOnce({ status: 'complete', request: guest({ status: 'signed', canSign: false, canPay: true, signedBy: 'Anna Andersson' }) })
+    renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    await act(async () => { vi.advanceTimersByTime(SIGN_POLL_MS) })
+    await waitFor(() => expect(api.signingStatus).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByAltText('QR-kod för BankID')).toBeInTheDocument()
+    await act(async () => { vi.advanceTimersByTime(1_000) })
+    await waitFor(() => expect(api.signingStatus).toHaveBeenCalledTimes(2))
+    // Backoff: the third try waits 2 s, not 1 s.
+    await act(async () => { vi.advanceTimersByTime(1_000) })
+    expect(api.signingStatus).toHaveBeenCalledTimes(2)
+    await act(async () => { vi.advanceTimersByTime(1_000) })
+    expect(await screen.findByText('Offerten är signerad')).toBeInTheDocument()
+    // A retry is always a collect, never a QR-only question.
+    expect(api.signingStatus.mock.calls.map((c) => c[3])).toEqual([false, false, false])
+  })
+
+  it('a poll answered with a 4xx stops at once and says so', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    api.getRequest.mockResolvedValue(guest())
+    api.startSigning.mockResolvedValue({ status: 'pending', qrData: 'bankid.a.0.b', autoStartToken: 'ast' })
+    api.signingStatus.mockRejectedValue(new ApiError(409, 'offer_expired'))
+    renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    await act(async () => { vi.advanceTimersByTime(SIGN_POLL_MS) })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sista dag att signera har passerat.')
+    await act(async () => { vi.advanceTimersByTime(10_000) })
+    expect(api.signingStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives up after about 30 s of network errors and shows the error', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    api.getRequest.mockResolvedValue(guest())
+    api.startSigning.mockResolvedValue({ status: 'pending', qrData: 'bankid.a.0.b', autoStartToken: 'ast' })
+    api.signingStatus.mockRejectedValue(new TypeError('Failed to fetch'))
+    renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    for (let t = 0; t < POLL_GIVE_UP_MS + 10_000; t += 1_000) await act(async () => { vi.advanceTimersByTime(1_000) })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Något gick fel. Försök igen.')
+    const calls = api.signingStatus.mock.calls.length
+    expect(calls).toBeGreaterThanOrEqual(5)
+    expect(calls).toBeLessThanOrEqual(9)
+    expect(screen.getByRole('button', { name: 'Signera med BankID' })).toBeInTheDocument()
+    await act(async () => { vi.advanceTimersByTime(20_000) })
+    expect(api.signingStatus).toHaveBeenCalledTimes(calls)
   })
 
   it('a private guest pays after signing, on the page', async () => {

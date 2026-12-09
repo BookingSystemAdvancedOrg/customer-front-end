@@ -222,6 +222,12 @@ export interface GuestRequest {
   canSign: boolean
   /** Godkänna utan BankID (om restaurangen tillåter det). */
   canAccept?: boolean
+  /**
+   * En BankID-order som gästen startade för under 3 minuter sedan är fortfarande
+   * öppen (kanske signerad i appen utan att någon sida frågat): sidan frågar
+   * sign/status när den laddas och när den blir synlig igen.
+   */
+  signingOpen?: boolean
   canPay: boolean
   signedMethod?: 'bankid' | 'simulator' | 'simple_acceptance' | 'provider'
   /** Dokument som går att ladda ner: offerten och den signerade kopian. */
@@ -252,6 +258,11 @@ export interface RequestInput extends QuoteInput {
   marketingConsent?: { channels: ('email' | 'sms')[]; textVersion: string }
 }
 
+/**
+ * Start och status. Start svarar 'complete' (med request) när gästens förra
+ * BankID-order redan var signerad i appen: den registreras då i stället för
+ * att en ny order startas.
+ */
 export interface SignState {
   status: 'pending' | 'failed' | 'complete' | 'none'
   /** Start: BankID här på sidan, eller signeringstjänstens egen sida. */
@@ -334,6 +345,20 @@ async function withoutOfferVersionOnOldApi<T>(call: (withVersion: boolean) => Pr
 export function startSigning(locationId: string, requestId: string, token: string, offerVersion?: number): Promise<SignState> {
   return withoutOfferVersionOnOldApi((withVersion) =>
     apiPost(`${cust(locationId, requestId)}/sign`, withVersion && offerVersion !== undefined ? { offerVersion } : undefined, auth(token)))
+}
+
+/** 409 signing_in_progress: en annan flik startade en BankID-order samtidigt; fortsätt fråga om status. */
+export function isSigningInProgress(err: unknown): boolean {
+  return err instanceof ApiError && err.message === 'signing_in_progress'
+}
+
+/**
+ * Ett statusfel som är värt att fråga om igen: nätet (inget svar, timeout),
+ * 5xx och 429. Övriga 4xx är svar på frågan och avslutar signeringen.
+ */
+export function isRetryablePollError(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return true
+  return err.status >= 500 || err.status === 429
 }
 
 /** 409 offer_changed: restaurangen har skickat en ny version sedan gästen öppnade sidan. */
@@ -645,6 +670,7 @@ const ERRORS: Record<string, string> = {
   offer_expired: 'Sista dag att signera har passerat. Kontakta restaurangen om du vill ha en ny offert.',
   offer_changed: 'Restaurangen har ändrat offerten. Läs den nya versionen innan du signerar.',
   signing_unavailable: 'BankID går inte att nå just nu. Försök igen om en stund.',
+  signing_in_progress: 'BankID-signeringen pågår redan. Vänta en liten stund.',
   signing_alreadyInProgress: 'Du har redan en BankID-signering igång. Avbryt den i appen och försök igen.',
   signing_document_timedout: 'Tiden för att signera har gått ut. Kontakta restaurangen om du vill ha en ny offert.',
   signing_document_canceled: 'Offerten går inte längre att signera. Ladda om sidan.',
@@ -681,6 +707,9 @@ export function errorMessage(err: unknown, phone?: string): string {
   if (isOfferChanged(err)) return ERRORS.offer_changed
   if (err.message === 'signing_not_configured') {
     return `Signering med BankID är inte öppen än. Det är Booqys fel, inte ditt. Ring restaurangen${phone ? ` på ${phone}` : ''} så hjälper de dig.`
+  }
+  if (err.message === 'signing_invalidParameters') {
+    return `BankID kunde inte starta signeringen. Det är Booqys fel, inte ditt. Försök igen om en stund, eller ring restaurangen${phone ? ` på ${phone}` : ''}.`
   }
   if (ERRORS[err.message]) return ERRORS[err.message]
   if (/^percents must add up to 100/.test(err.message)) return 'Procenten ska bli 100 tillsammans.'

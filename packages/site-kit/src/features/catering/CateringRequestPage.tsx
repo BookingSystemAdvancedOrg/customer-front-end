@@ -12,6 +12,8 @@ import {
   getRequest,
   headline,
   isOfferChanged,
+  isRetryablePollError,
+  isSigningInProgress,
   isSigningNotConfigured,
   kronor,
   rejectOffer,
@@ -39,6 +41,11 @@ import { CATERING_BANKID_PREFIX } from '../../shared/storageRegistry'
 export const SIGN_POLL_MS = 1_000
 /** En pågående BankID-signering tas upp igen efter omladdning så här länge (ordern gäller 3 minuter). */
 export const SIGN_RESUME_MS = 3.5 * 60_000
+/** Statusfrågan misslyckades (nätet, 5xx): nästa försök efter 1, 2, 4, 8, 8 ... sekunder. */
+export const POLL_RETRY_MS = 1_000
+export const POLL_RETRY_MAX_MS = 8_000
+/** Så länge sidan försöker igen efter ett nät- eller serverfel innan den ger upp. */
+export const POLL_GIVE_UP_MS = 30_000
 /** QR-koden och länken till appen visas bara tills appen har läst av ordern. */
 const SHOW_QR = new Set(['outstandingTransaction', 'noClient'])
 /** Tillbaka från signeringstjänsten: så många statusfrågor, med så långt mellanrum. */
@@ -93,8 +100,30 @@ function signingInProgress(requestId: string): boolean {
   try {
     const saved = JSON.parse(sessionStorage.getItem(signKey(requestId)) ?? 'null') as { startedAt?: number } | null
     const fresh = typeof saved?.startedAt === 'number' && Date.now() - saved.startedAt < SIGN_RESUME_MS
-    if (!fresh) forgetSigning(requestId)
+    if (!fresh && !recentlyCancelled(requestId)) forgetSigning(requestId)
     return fresh
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Avbryt: gästen stängde signeringen här. Servern kan fortfarande säga
+ * signingOpen (ordern gäller 3 minuter hos BankID); i den här fliken tas den
+ * då inte upp igen av sig själv.
+ */
+function rememberCancel(requestId: string) {
+  try {
+    sessionStorage.setItem(signKey(requestId), JSON.stringify({ requestId, cancelledAt: Date.now() }))
+  } catch {
+    // se ovan
+  }
+}
+
+function recentlyCancelled(requestId: string): boolean {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(signKey(requestId)) ?? 'null') as { cancelledAt?: number } | null
+    return typeof saved?.cancelledAt === 'number' && Date.now() - saved.cancelledAt < SIGN_RESUME_MS
   } catch {
     return false
   }
@@ -198,6 +227,11 @@ export default function CateringRequestPage() {
   // Räknar BankID-frågorna: udda = bara QR-koden, jämna = collect.
   const pollTick = useRef(0)
   const resumed = useRef(false)
+  // En statusfråga är på väg: synlighet startar då ingen andra loop.
+  const polling = useRef(false)
+  // När statusfrågorna började misslyckas (nätet, 5xx); null när senaste gick bra.
+  const failingSince = useRef<number | null>(null)
+  const retries = useRef(0)
   const params = new URLSearchParams(search)
   const { config } = useSite()
   const [payment, setPayment] = useState<CateringPayment | null>(null)
@@ -251,6 +285,8 @@ export default function CateringRequestPage() {
     )
     return () => {
       active = false
+      // Ett svar som kommer efter att sidan stängts startar ingen ny fråga.
+      signRun.current += 1
       window.clearTimeout(timer.current)
     }
   }, [locationId, requestId, token])
@@ -344,9 +380,11 @@ export default function CateringRequestPage() {
 
   async function poll(run = signRun.current) {
     const qrOnly = pollTick.current++ % 2 === 1
+    polling.current = true
     try {
       const state = await signingStatus(locationId, requestId, token, qrOnly)
       if (run !== signRun.current) return
+      failingSince.current = null
       if (state.status === 'pending') {
         // Ett svar med bara QR-koden har ingen hint: behåll den senaste.
         setSigning((s) => ({ ...s, hint: state.hintCode ?? s?.hint }))
@@ -367,27 +405,94 @@ export default function CateringRequestPage() {
       await load()
     } catch (err) {
       if (run !== signRun.current) return
+      // En annan flik startade en order samtidigt: den gäller, fortsätt fråga.
+      if (isSigningInProgress(err)) {
+        timer.current = window.setTimeout(() => void poll(run), SIGN_POLL_MS)
+        return
+      }
+      // Nätet eller servern: fråga igen med allt längre mellanrum, i högst
+      // POLL_GIVE_UP_MS. BankID-ordern gäller ändå, så signaturen går inte förlorad.
+      const now = Date.now()
+      if (failingSince.current === null) {
+        failingSince.current = now
+        retries.current = 0
+      } else retries.current += 1
+      if (isRetryablePollError(err) && now - failingSince.current < POLL_GIVE_UP_MS) {
+        const wait = Math.min(POLL_RETRY_MAX_MS, POLL_RETRY_MS * 2 ** retries.current)
+        pollTick.current = 0 // nästa fråga är en collect
+        timer.current = window.setTimeout(() => void poll(run), wait)
+        return
+      }
+      failingSince.current = null
       forgetSigning(requestId)
       setSigning(null)
-      setError(errorMessage(err))
+      setError(errorMessage(err, request?.location?.phoneNumber))
       await load()
+    } finally {
+      if (run === signRun.current) polling.current = false
     }
+  }
+
+  /** Börja fråga om en BankID-order som redan finns (omladdning, en annan flik, tillbaka från appen). */
+  function resumeSigning() {
+    window.clearTimeout(timer.current)
+    pollTick.current = 0
+    failingSince.current = null
+    signRun.current += 1
+    setSigning((s) => s ?? { hint: 'outstandingTransaction' })
+    void poll()
   }
 
   // Sidan laddades om (eller öppnades igen i fliken) medan BankID-ordern
   // fortfarande gäller: fortsätt fråga, så en signering i appen inte går förlorad.
+  // Servern säger det (signingOpen); fliken minns det också (sessionStorage).
   const canResume = request?.status === 'offer_sent' && Boolean(token) && !returnedFromSigning
+  const signingOpen = Boolean(request?.signingOpen)
   useEffect(() => {
     if (!canResume || resumed.current) return
     resumed.current = true
-    if (!signingInProgress(requestId)) return
-    pollTick.current = 0
-    signRun.current += 1
-    setSigning({ hint: 'outstandingTransaction' })
-    void poll()
+    if (!signingInProgress(requestId) && !(signingOpen && !recentlyCancelled(requestId))) return
+    resumeSigning()
     // poll läser bara stabila värden (id, token) och refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canResume, requestId])
+
+  // Tillbaka i fliken (från BankID-appen, en annan flik): fråga direkt. Webbläsaren
+  // pausar timers i en dold flik, så annars kan det dröja innan sidan ser signaturen.
+  const signingNow = useRef(signing)
+  signingNow.current = signing
+  useEffect(() => {
+    if (!canResume) return
+    let checking = false
+    const onVisible = () => {
+      if (document.visibilityState === 'hidden') return
+      if (signingNow.current) {
+        if (!polling.current) resumeSigning()
+        return
+      }
+      if (recentlyCancelled(requestId)) return
+      if (signingInProgress(requestId)) {
+        resumeSigning()
+        return
+      }
+      // Ingen signering i den här fliken: servern vet om en order (en annan flik, enhet) är öppen.
+      if (checking) return
+      checking = true
+      getRequest(locationId, requestId, token).then(
+        (r) => {
+          setRequest(r)
+          if (r.status === 'offer_sent' && r.signingOpen && !signingNow.current && !recentlyCancelled(requestId)) {
+            resumeSigning()
+          }
+        },
+        () => undefined,
+      ).finally(() => { checking = false })
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+    // resumeSigning läser bara stabila värden och refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canResume, locationId, requestId, token])
 
   // Restaurangen har hunnit ändra offerten: hämta den nya versionen och säg det.
   async function offerChanged() {
@@ -403,12 +508,20 @@ export default function CateringRequestPage() {
     setBusy(true)
     try {
       const start = await startSigning(locationId, requestId, token, request?.offer?.version)
+      // Den förra ordern var redan signerad i appen: servern registrerade den nu.
+      if (start.status === 'complete' && start.request) {
+        forgetSigning(requestId)
+        setSigning(null)
+        setRequest(start.request)
+        return
+      }
       if (start.kind === 'redirect' && start.url) {
         window.location.assign(start.url)
         return
       }
       rememberSigning(requestId)
       pollTick.current = 0
+      failingSince.current = null
       const run = ++signRun.current
       setLaunched(false)
       setOtherDevice(false)
@@ -418,7 +531,13 @@ export default function CateringRequestPage() {
       timer.current = window.setTimeout(() => void poll(run), SIGN_POLL_MS)
     } catch (err) {
       if (isOfferChanged(err)) await offerChanged()
-      else if (isSigningNotConfigured(err) && request?.canAccept) {
+      else if (isSigningInProgress(err)) {
+        // En annan flik startade en order i samma ögonblick: fråga om den i stället.
+        rememberSigning(requestId)
+        setLaunched(false)
+        setOtherDevice(false)
+        resumeSigning()
+      } else if (isSigningNotConfigured(err) && request?.canAccept) {
         setError(`${errorMessage(err, request.location?.phoneNumber).replace(/\.$/, '')}, eller välj Godkänn utan BankID.`)
       } else setError(errorMessage(err, request?.location?.phoneNumber))
     } finally {
@@ -430,8 +549,9 @@ export default function CateringRequestPage() {
   // den gamla ordern hos BankID (servern gör cancel på den förra orderRef).
   function cancelSigning() {
     signRun.current += 1
+    polling.current = false
     window.clearTimeout(timer.current)
-    forgetSigning(requestId)
+    rememberCancel(requestId)
     setLaunched(false)
     setOtherDevice(false)
     setSigning(null)
