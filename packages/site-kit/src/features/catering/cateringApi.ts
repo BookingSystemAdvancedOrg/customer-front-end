@@ -497,35 +497,96 @@ export function firstDate(advanceDays: number, now: Date = new Date()): string {
   return d.toISOString().slice(0, 10)
 }
 
-// --- BankID-texter (BankID:s rekommenderade användarmeddelanden) ------------------------
+// --- BankID-texter (BankID:s rekommenderade användarmeddelanden, RFA) -------------------
 
-export function bankIdMessage(hintCode: string | undefined, sameDevice: boolean): string {
+/** BankID:s rekommenderade texter (developers.bankid.com, "Recommended user messages"). */
+export const BANKID_RFA = {
+  1: 'Starta BankID-appen.',
+  3: 'Åtgärden avbröts. Försök igen.',
+  6: 'Åtgärden avbröts.',
+  8: 'BankID-appen svarar inte. Kontrollera att den är startad och att du har internetanslutning. Försök sedan igen.',
+  9: 'Skriv in din säkerhetskod i BankID-appen och välj Identifiera eller Skriv under.',
+  13: 'Försöker starta BankID-appen.',
+  '15A': 'Söker efter BankID. Säkerställ att du har ett giltigt BankID på den här datorn. Om du har ett BankID på kort, sätt in kortet i kortläsaren.',
+  '15B': 'Söker efter BankID. Säkerställ att du har ett giltigt BankID på den här enheten.',
+  16: 'Ditt BankID är för gammalt eller spärrat. Använd ett annat BankID eller skaffa ett nytt hos din bank.',
+  '17A': 'Du verkar inte ha BankID-appen/programmet. Installera den och skaffa ett BankID hos din bank.',
+  '17B': 'Misslyckades att läsa av QR-koden. Starta BankID-appen och läs av QR-koden.',
+  20: 'Vill du använda BankID på den här enheten eller på en annan enhet?',
+  21: 'En identifiering eller underskrift pågår.',
+  22: 'Något gick fel. Försök igen.',
+  23: 'Fotografera och läs av din ID-handling med BankID-appen.',
+  24: 'Gör en ansiktsigenkänning i BankID-appen.',
+  25: 'Välj hur du vill bekräfta din identitet i BankID-appen.',
+  26: 'Kontrollen av din ID-handling misslyckades. Försök igen.',
+  27: 'Ansiktsigenkänningen misslyckades. Försök igen.',
+  28: 'Din enhet saknar den läsare som behövs för att kontrollera ID-handlingar.',
+  29: 'Du har flera BankID på din enhet. Du behöver radera alla utom ett BankID för att kunna slutföra identifieringen. Det gör du under Meny - Inställningar i din BankID-app.',
+  30: 'Bekräftelsen av din identitet misslyckades. Försök igen.',
+} as const
+
+/** RFA15: telefonen/surfplattan heter enhet, datorn dator. */
+function onPhone(): boolean {
+  return typeof navigator !== 'undefined' && /android|iphone|ipad|ipod/i.test(navigator.userAgent)
+}
+
+/**
+ * Texten för BankID:s hintCode. `sameDevice`: BankID-appen på den här enheten
+ * (inte QR-koden). `status`: collect-svarets status; en okänd hintCode ger
+ * RFA21 medan ordern pågår och RFA22 när den misslyckats, som BankID kräver.
+ * `launched`: sidan har försökt starta appen med autostarttoken (RFA13).
+ */
+export function bankIdMessage(
+  hintCode: string | undefined,
+  sameDevice: boolean,
+  status?: 'pending' | 'failed',
+  launched = false,
+): string {
   switch (hintCode) {
+    // pending
     case 'outstandingTransaction':
+      if (launched) return BANKID_RFA[13]
+      return sameDevice ? BANKID_RFA[1] : 'Starta BankID-appen och skanna QR-koden.'
     case 'noClient':
-      return sameDevice ? 'Starta BankID-appen.' : 'Starta BankID-appen och skanna QR-koden.'
+      return sameDevice ? BANKID_RFA[1] : 'Starta BankID-appen och skanna QR-koden.'
     case 'started':
-      return 'Söker efter BankID, det kan ta en liten stund…'
+      return onPhone() ? BANKID_RFA['15B'] : BANKID_RFA['15A']
     case 'userMrtd':
-      return 'Läs av ditt pass eller id-kort i BankID-appen.'
+      return BANKID_RFA[23]
     case 'userCallConfirm':
       return 'Bekräfta samtalet i BankID-appen.'
     case 'userSign':
-      return 'Skriv in din säkerhetskod i BankID-appen och välj Signera.'
+      return BANKID_RFA[9]
+    case 'processing':
+      return BANKID_RFA[21]
+    case 'userFace':
+      return BANKID_RFA[24]
+    case 'userStepUp':
+      return BANKID_RFA[25]
+    // failed
     case 'userCancel':
-      return 'Signeringen avbröts.'
-    case 'expiredTransaction':
-      return 'BankID-appen svarade inte. Kontrollera att den är startad och uppdaterad och försök igen.'
-    case 'certificateErr':
-      return 'Det BankID du försöker använda är för gammalt eller spärrat. Använd ett annat BankID eller beställ ett nytt hos din internetbank.'
-    case 'startFailed':
-      // BankID RFA17A (appen startade inte på den här enheten) / RFA17B (QR-koden lästes inte av i tid).
-      return sameDevice
-        ? 'BankID-appen verkar inte finnas i din dator eller telefon. Installera den och beställ ett BankID hos din internetbank.'
-        : 'Misslyckades att läsa av QR-koden. Starta BankID-appen och läs av QR-koden. Kontrollera att BankID-appen är uppdaterad och försök igen.'
+      return BANKID_RFA[6]
     case 'cancelled':
-      // BankID RFA3: ordern avbröts (t.ex. en ny signering startades). Inte samma sak som 'canceled' nedan.
-      return 'Åtgärden avbröts. Försök igen.'
+      return BANKID_RFA[3]
+    case 'expiredTransaction':
+      return BANKID_RFA[8]
+    case 'certificateErr':
+      return BANKID_RFA[16]
+    case 'startFailed':
+      return sameDevice ? BANKID_RFA['17A'] : BANKID_RFA['17B']
+    case 'notSupportedByUserApp':
+      return 'Uppdatera BankID-appen till den senaste versionen och försök igen.'
+    case 'mrtdVerificationFailed':
+      return BANKID_RFA[26]
+    case 'facialRecognitionFailed':
+      return BANKID_RFA[27]
+    case 'nfcNotSupportedByDevice':
+      return BANKID_RFA[28]
+    case 'multipleBankIdsOnDevice':
+      return BANKID_RFA[29]
+    case 'stepUpFailed':
+      return BANKID_RFA[30]
+    // Booqys egna lägen
     case 'checking':
       return 'Kontrollerar signeringen'
     case 'rejected':
@@ -534,7 +595,7 @@ export function bankIdMessage(hintCode: string | undefined, sameDevice: boolean)
     case 'timedout':
       return 'Tiden för att signera har gått ut. Kontakta restaurangen om du vill ha en ny offert.'
     default:
-      return 'Signera med BankID.'
+      return status === 'failed' ? BANKID_RFA[22] : BANKID_RFA[21]
   }
 }
 

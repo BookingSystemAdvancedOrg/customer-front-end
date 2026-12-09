@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CateringPage from './CateringPage'
-import CateringRequestPage, { RETURN_CHECK_MS, SIGN_POLL_MS, SIGN_RESUME_MS } from './CateringRequestPage'
+import CateringRequestPage, { RETURN_CHECK_MS, SIGN_POLL_MS, SIGN_RESUME_MS, bankIdAppLink } from './CateringRequestPage'
 import { bankIdMessage, errorField, errorMessage, firstDate, headline, splitPortions, tokenFor } from './cateringApi'
 import { ApiError } from '../../shared/api'
 import type { CateringSettings, GuestRequest, Quote, Tier } from './cateringApi'
@@ -106,13 +106,50 @@ afterEach(() => {
 
 describe('catering helpers', () => {
   it('BankID startFailed: RFA17A on this device, RFA17B for the QR code; cancelled is RFA3', () => {
-    expect(bankIdMessage('startFailed', true)).toBe(
-      'BankID-appen verkar inte finnas i din dator eller telefon. Installera den och beställ ett BankID hos din internetbank.')
-    expect(bankIdMessage('startFailed', false)).toBe(
-      'Misslyckades att läsa av QR-koden. Starta BankID-appen och läs av QR-koden. Kontrollera att BankID-appen är uppdaterad och försök igen.')
-    expect(bankIdMessage('cancelled', false)).toBe('Åtgärden avbröts. Försök igen.')
-    expect(bankIdMessage('cancelled', true)).toBe('Åtgärden avbröts. Försök igen.')
+    expect(bankIdMessage('startFailed', true, 'failed')).toBe(
+      'Du verkar inte ha BankID-appen/programmet. Installera den och skaffa ett BankID hos din bank.')
+    expect(bankIdMessage('startFailed', false, 'failed')).toBe(
+      'Misslyckades att läsa av QR-koden. Starta BankID-appen och läs av QR-koden.')
+    expect(bankIdMessage('cancelled', false, 'failed')).toBe('Åtgärden avbröts. Försök igen.')
+    expect(bankIdMessage('cancelled', true, 'failed')).toBe('Åtgärden avbröts. Försök igen.')
     expect(bankIdMessage('canceled', false)).toMatch(/^Offerten går inte längre att signera/)
+  })
+
+  it('BankID hint codes follow the RFA texts; unknown codes are RFA21 (pending) or RFA22 (failed), never the button label', () => {
+    expect(bankIdMessage('processing', true, 'pending')).toBe('En identifiering eller underskrift pågår.')
+    expect(bankIdMessage('somethingNew', false, 'pending')).toBe('En identifiering eller underskrift pågår.')
+    expect(bankIdMessage('somethingNew', false, 'failed')).toBe('Något gick fel. Försök igen.')
+    expect(bankIdMessage(undefined, false, 'failed')).toBe('Något gick fel. Försök igen.')
+    expect(bankIdMessage('userFace', true, 'pending')).toBe('Gör en ansiktsigenkänning i BankID-appen.')
+    expect(bankIdMessage('userStepUp', true, 'pending')).toBe('Välj hur du vill bekräfta din identitet i BankID-appen.')
+    expect(bankIdMessage('userSign', true, 'pending')).toBe('Skriv in din säkerhetskod i BankID-appen och välj Identifiera eller Skriv under.')
+    expect(bankIdMessage('userCancel', true, 'failed')).toBe('Åtgärden avbröts.')
+    expect(bankIdMessage('expiredTransaction', true, 'failed')).toBe(
+      'BankID-appen svarar inte. Kontrollera att den är startad och att du har internetanslutning. Försök sedan igen.')
+    expect(bankIdMessage('certificateErr', true, 'failed')).toBe(
+      'Ditt BankID är för gammalt eller spärrat. Använd ett annat BankID eller skaffa ett nytt hos din bank.')
+    expect(bankIdMessage('stepUpFailed', true, 'failed')).toBe('Bekräftelsen av din identitet misslyckades. Försök igen.')
+    expect(bankIdMessage('notSupportedByUserApp', true, 'failed')).toMatch(/^Uppdatera BankID-appen/)
+    // RFA1 before the guest opens the app, RFA13 once the page has tried to start it.
+    expect(bankIdMessage('outstandingTransaction', true, 'pending')).toBe('Starta BankID-appen.')
+    expect(bankIdMessage('outstandingTransaction', true, 'pending', true)).toBe('Försöker starta BankID-appen.')
+    expect(bankIdMessage('outstandingTransaction', false, 'pending')).toBe('Starta BankID-appen och skanna QR-koden.')
+    for (const hint of ['processing', 'cancelled', 'userFace', 'userStepUp', 'nope']) {
+      expect(bankIdMessage(hint, false, 'failed')).not.toBe('Signera med BankID.')
+      expect(bankIdMessage(hint, false, 'pending')).not.toBe('Signera med BankID.')
+    }
+  })
+
+  it('BankID app link: bankid:/// on a computer, app.bankid.com with redirect=null on Android, back to the browser on iOS', () => {
+    const back = 'https://e2e.example.se/catering/loc-1/req-1?signering=klar#t=tok-1'
+    expect(bankIdAppLink('a b', back, 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)')).toBe('bankid:///?autostarttoken=a%20b&redirect=null')
+    expect(bankIdAppLink('ast', back, 'Mozilla/5.0 (Linux; Android 14; Pixel 7)')).toBe('https://app.bankid.com/?autostarttoken=ast&redirect=null')
+    expect(bankIdAppLink('ast', back, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/604.1'))
+      .toBe(`https://app.bankid.com/?autostarttoken=ast&redirect=${encodeURIComponent(back)}`)
+    expect(bankIdAppLink('ast', back, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) CriOS/131.0 Mobile'))
+      .toBe('https://app.bankid.com/?autostarttoken=ast&redirect=googlechrome%3A%2F%2F')
+    expect(bankIdAppLink('ast', back, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) FxiOS/133.0 Mobile'))
+      .toBe('https://app.bankid.com/?autostarttoken=ast&redirect=firefox%3A%2F%2F')
   })
 
   it('first date is advanceDays after today in Stockholm', () => {
@@ -484,9 +521,83 @@ describe('CateringRequestPage', () => {
     expect(await screen.findByAltText('QR-kod för BankID')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Öppna BankID på den här enheten' })).toBeInTheDocument()
     await act(async () => { vi.advanceTimersByTime(SIGN_POLL_MS) })
-    expect(await screen.findByText('Skriv in din säkerhetskod i BankID-appen och välj Signera.')).toBeInTheDocument()
+    expect(await screen.findByText('Skriv in din säkerhetskod i BankID-appen och välj Identifiera eller Skriv under.')).toBeInTheDocument()
     expect(container.querySelector('img.bankid-qr')).toBeNull()
     expect(screen.queryByRole('link', { name: 'Öppna BankID på den här enheten' })).toBeNull()
+  })
+
+  it('a failed signing scrolls to the error and moves focus there, so the guest sees it', async () => {
+    const user = userEvent.setup()
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    api.getRequest.mockResolvedValue(guest())
+    api.startSigning.mockRejectedValue(new ApiError(500, 'boom'))
+    renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(alert).toHaveFocus())
+    expect(scroll).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
+  })
+
+  it('BankID failed with cancelled shows RFA3, an unknown failed code RFA22', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    api.getRequest.mockResolvedValue(guest())
+    api.startSigning.mockResolvedValue({ status: 'pending', qrData: 'bankid.a.0.b', autoStartToken: 'ast' })
+    api.signingStatus.mockResolvedValue({ status: 'failed', hintCode: 'cancelled' })
+    renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    await act(async () => { vi.advanceTimersByTime(SIGN_POLL_MS) })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Åtgärden avbröts. Försök igen.')
+    api.signingStatus.mockResolvedValue({ status: 'failed', hintCode: 'somethingNew' })
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    await act(async () => { vi.advanceTimersByTime(SIGN_POLL_MS) })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Något gick fel. Försök igen.')
+  })
+
+  it('Avbryt stops asking BankID and brings back the offer actions', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    api.getRequest.mockResolvedValue(guest({ canAccept: true }))
+    api.startSigning.mockResolvedValue({ status: 'pending', qrData: 'bankid.a.0.b', autoStartToken: 'ast' })
+    api.signingStatus.mockResolvedValue({ status: 'pending', hintCode: 'outstandingTransaction', qrData: 'bankid.a.1.c' })
+    renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    expect(screen.queryByRole('button', { name: 'Avböj offerten' })).toBeNull()
+    await user.click(await screen.findByRole('button', { name: 'Avbryt' }))
+    expect(screen.getByRole('button', { name: 'Godkänn utan BankID' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Avböj offerten' })).toBeInTheDocument()
+    expect(sessionStorage.getItem('catering-bankid:req-1')).toBeNull()
+    const calls = api.signingStatus.mock.calls.length
+    await act(async () => { vi.advanceTimersByTime(SIGN_POLL_MS * 5) })
+    expect(api.signingStatus).toHaveBeenCalledTimes(calls)
+  })
+
+  it('on a phone the app opens only from the guest tap; BankID på en annan enhet shows the QR code', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const ua = vi.spyOn(navigator, 'userAgent', 'get')
+      .mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile Safari/604.1')
+    try {
+      const before = window.location.href
+      api.getRequest.mockResolvedValue(guest())
+      api.startSigning.mockResolvedValue({ status: 'pending', qrData: 'bankid.a.0.b', autoStartToken: 'ast' })
+      api.signingStatus.mockResolvedValue({ status: 'pending', hintCode: 'outstandingTransaction', qrData: 'bankid.a.1.c' })
+      const { container } = renderGuest()
+      await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+      const open = await screen.findByRole('link', { name: 'Öppna BankID' })
+      expect(window.location.href).toBe(before)
+      expect(open.getAttribute('href')).toMatch(/^https:\/\/app\.bankid\.com\/\?autostarttoken=ast&redirect=https?%3A%2F%2F/)
+      expect(decodeURIComponent(open.getAttribute('href')!.split('redirect=')[1])).toMatch(/\?signering=klar#t=tok-1$/)
+      expect(screen.getByText('Starta BankID-appen.')).toBeInTheDocument()
+      expect(container.querySelector('img.bankid-qr')).toBeNull()
+      await user.click(screen.getByRole('button', { name: 'BankID på en annan enhet' }))
+      expect(await screen.findByAltText('QR-kod för BankID')).toBeInTheDocument()
+      expect(screen.getByText('Starta BankID-appen och skanna QR-koden.')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Öppna BankID på den här enheten' })).toBeInTheDocument()
+    } finally {
+      ua.mockRestore()
+    }
   })
 
   it('a desktop guest whose QR code was not scanned in time gets the QR text, not "install the app"', async () => {

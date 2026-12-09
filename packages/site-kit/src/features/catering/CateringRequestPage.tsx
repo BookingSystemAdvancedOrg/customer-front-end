@@ -53,6 +53,21 @@ function isMobile(): boolean {
   return /android|iphone|ipad|ipod/i.test(navigator.userAgent)
 }
 
+/**
+ * Länken som startar BankID-appen på den här enheten. Datorn: bankid:///.
+ * Telefon: app.bankid.com, med redirect som BankID:s egen webb: på iOS
+ * tillbaka till webbläsaren (Chrome och Firefox med sitt eget schema, annars
+ * offertsidan med ?signering=klar så sidan frågar hur det gick), på Android
+ * null (Android går tillbaka av sig själv).
+ */
+export function bankIdAppLink(autoStartToken: string, returnUrl: string, ua: string = navigator.userAgent): string {
+  const t = encodeURIComponent(autoStartToken)
+  if (!/android|iphone|ipad|ipod/i.test(ua)) return `bankid:///?autostarttoken=${t}&redirect=null`
+  if (!/iphone|ipad|ipod/i.test(ua)) return `https://app.bankid.com/?autostarttoken=${t}&redirect=null`
+  const back = /CriOS/i.test(ua) ? 'googlechrome://' : /FxiOS/i.test(ua) ? 'firefox://' : returnUrl
+  return `https://app.bankid.com/?autostarttoken=${t}&redirect=${encodeURIComponent(back)}`
+}
+
 const BOUND = ['signed', 'confirmed', 'delivered', 'closed']
 
 /** Pågående BankID-signering i den här fliken (sessionStorage), så en omladdning fortsätter fråga. */
@@ -173,6 +188,13 @@ export default function CateringRequestPage() {
   const [acceptForm, setAcceptForm] = useState({ name: '', role: '', authority: false, terms: false })
   const [message, setMessage] = useState('')
   const timer = useRef<number | undefined>(undefined)
+  // Varje start (och Avbryt) får ett nytt nummer: ett svar från en äldre signering ignoreras.
+  const signRun = useRef(0)
+  // Gästen har tryckt Öppna BankID (appen startas på den här enheten).
+  const [launched, setLaunched] = useState(false)
+  // Telefon: gästen valde BankID på en annan enhet (QR-koden).
+  const [otherDevice, setOtherDevice] = useState(false)
+  const errorRef = useRef<HTMLParagraphElement>(null)
   // Räknar BankID-frågorna: udda = bara QR-koden, jämna = collect.
   const pollTick = useRef(0)
   const resumed = useRef(false)
@@ -209,6 +231,16 @@ export default function CateringRequestPage() {
       setError(errorMessage(err))
     }
   }, [locationId, requestId, token])
+
+  // Ett fel efter att sidan laddats (signering, formulär, betalning) visas
+  // överst: scrolla dit och flytta fokus, annars ser gästen inget hända.
+  useEffect(() => {
+    if (!error || !request) return
+    errorRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+    errorRef.current?.focus({ preventScroll: true })
+    // Bara när felet ändras, inte när förfrågan laddas om.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [error])
 
   useEffect(() => {
     if (!token) return
@@ -269,7 +301,7 @@ export default function CateringRequestPage() {
           return
         }
         setSigning(null)
-        if (state.status === 'failed') setError(bankIdMessage(state.hintCode, isMobile()))
+        if (state.status === 'failed') setError(bankIdMessage(state.hintCode, isMobile(), 'failed'))
         else if (state.status === 'pending') {
           setError('Signeringen är inte klar än. Vänta en liten stund och försök igen.')
           setSignPending(true)
@@ -307,16 +339,21 @@ export default function CateringRequestPage() {
     }
   }
 
-  async function poll() {
+  // BankID-appen på den här enheten (inte QR-koden): styr vilka BankID-texter som visas.
+  const sameDevice = launched || (isMobile() && !otherDevice)
+
+  async function poll(run = signRun.current) {
     const qrOnly = pollTick.current++ % 2 === 1
     try {
       const state = await signingStatus(locationId, requestId, token, qrOnly)
+      if (run !== signRun.current) return
       if (state.status === 'pending') {
         // Ett svar med bara QR-koden har ingen hint: behåll den senaste.
         setSigning((s) => ({ ...s, hint: state.hintCode ?? s?.hint }))
         const qr = await showQr(state.qrData)
+        if (run !== signRun.current) return
         if (qr) setSigning((s) => (s ? { ...s, qr } : s))
-        timer.current = window.setTimeout(() => void poll(), SIGN_POLL_MS)
+        timer.current = window.setTimeout(() => void poll(run), SIGN_POLL_MS)
         return
       }
       forgetSigning(requestId)
@@ -326,9 +363,10 @@ export default function CateringRequestPage() {
         return
       }
       setSigning(null)
-      setError(state.status === 'failed' ? bankIdMessage(state.hintCode, isMobile()) : null)
+      setError(state.status === 'failed' ? bankIdMessage(state.hintCode, sameDevice, 'failed') : null)
       await load()
     } catch (err) {
+      if (run !== signRun.current) return
       forgetSigning(requestId)
       setSigning(null)
       setError(errorMessage(err))
@@ -344,6 +382,7 @@ export default function CateringRequestPage() {
     resumed.current = true
     if (!signingInProgress(requestId)) return
     pollTick.current = 0
+    signRun.current += 1
     setSigning({ hint: 'outstandingTransaction' })
     void poll()
     // poll läser bara stabila värden (id, token) och refs.
@@ -370,11 +409,13 @@ export default function CateringRequestPage() {
       }
       rememberSigning(requestId)
       pollTick.current = 0
+      const run = ++signRun.current
+      setLaunched(false)
+      setOtherDevice(false)
+      // Appen startas bara av gästens eget tryck på Öppna BankID: en navigering
+      // efter ett await räknas inte som ett tryck, och iOS lämnar då inte över till appen.
       setSigning({ hint: 'outstandingTransaction', qr: await showQr(start.qrData), autoStartToken: start.autoStartToken })
-      if (isMobile() && start.autoStartToken) {
-        window.location.href = `https://app.bankid.com/?autostarttoken=${start.autoStartToken}&redirect=null`
-      }
-      timer.current = window.setTimeout(() => void poll(), SIGN_POLL_MS)
+      timer.current = window.setTimeout(() => void poll(run), SIGN_POLL_MS)
     } catch (err) {
       if (isOfferChanged(err)) await offerChanged()
       else if (isSigningNotConfigured(err) && request?.canAccept) {
@@ -383,6 +424,22 @@ export default function CateringRequestPage() {
     } finally {
       setBusy(false)
     }
+  }
+
+  // Avbryt: sluta fråga och visa offertens val igen. En ny signering avbryter
+  // den gamla ordern hos BankID (servern gör cancel på den förra orderRef).
+  function cancelSigning() {
+    signRun.current += 1
+    window.clearTimeout(timer.current)
+    forgetSigning(requestId)
+    setLaunched(false)
+    setOtherDevice(false)
+    setSigning(null)
+  }
+
+  // Tillbaka till offertsidan efter BankID-appen (iOS): sidan frågar hur det gick.
+  function returnUrl(): string {
+    return `${window.location.origin}${window.location.pathname}?signering=klar#t=${encodeURIComponent(token)}`
   }
 
   async function pay() {
@@ -444,7 +501,7 @@ export default function CateringRequestPage() {
     <section className="booking-confirmation catering-request">
       <h1>Catering</h1>
       {!request && !error && <Printing label="Hämtar förfrågan" />}
-      {error && <p className="notice error" role="alert">{error}</p>}
+      {error && <p ref={errorRef} tabIndex={-1} className="notice error" role="alert">{error}</p>}
       {error && token && (!request || signPending) && (
         <button type="button" className="btn-primary" onClick={() => {
           setError(null)
@@ -564,19 +621,30 @@ export default function CateringRequestPage() {
           )}
 
           {signing && (
-            <div className="bankid-box" role="status" aria-live="polite">
-              <p className="bankid-hint">
-                {bankIdMessage(signing.hint, isMobile())}
+            <div className="bankid-box">
+              <p className="bankid-hint" role="status" aria-live="polite">
+                {bankIdMessage(signing.hint, sameDevice, 'pending', launched)}
                 {signing.hint === 'checking' && <span className="checking-dots" aria-hidden="true" />}
               </p>
-              {signing.qr && !isMobile() && SHOW_QR.has(signing.hint ?? '') && <img className="bankid-qr" src={signing.qr} alt="QR-kod för BankID" />}
+              {signing.qr && (!isMobile() || otherDevice) && SHOW_QR.has(signing.hint ?? '') && (
+                <img className="bankid-qr" src={signing.qr} alt="QR-kod för BankID" />
+              )}
               {signing.autoStartToken && SHOW_QR.has(signing.hint ?? '') && (
-                <a className="btn-secondary"
-                  href={isMobile()
-                    ? `https://app.bankid.com/?autostarttoken=${signing.autoStartToken}&redirect=null`
-                    : `bankid:///?autostarttoken=${signing.autoStartToken}&redirect=null`}>
-                  Öppna BankID på den här enheten
+                <a className={isMobile() && !otherDevice ? 'btn-primary' : 'btn-secondary'}
+                  href={bankIdAppLink(signing.autoStartToken, returnUrl())}
+                  onClick={() => { setOtherDevice(false); setLaunched(true) }}>
+                  {isMobile() && !otherDevice ? 'Öppna BankID' : 'Öppna BankID på den här enheten'}
                 </a>
+              )}
+              {isMobile() && !otherDevice && signing.qr && SHOW_QR.has(signing.hint ?? '') && (
+                <button type="button" className="btn-secondary" onClick={() => { setLaunched(false); setOtherDevice(true) }}>
+                  BankID på en annan enhet
+                </button>
+              )}
+              {signing.hint !== 'checking' && (
+                <button type="button" className="btn-secondary" onClick={cancelSigning}>
+                  Avbryt
+                </button>
               )}
             </div>
           )}
