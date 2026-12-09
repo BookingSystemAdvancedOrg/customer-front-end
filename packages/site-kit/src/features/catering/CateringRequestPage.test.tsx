@@ -316,3 +316,29 @@ describe('CateringRequestPage offer versions', () => {
     expect(api.getRequest).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('CateringRequestPage when BankID signing is not open', () => {
+  beforeEach(() => sessionStorage.clear())
+
+  it('names Booqy, gives the restaurant phone and points to Godkänn utan BankID when allowed', async () => {
+    const user = userEvent.setup()
+    api.getRequest.mockResolvedValue(guest({ canAccept: true, location: { name: 'E2E Krogen', phoneNumber: '070-174 06 05' } }))
+    api.startSigning.mockRejectedValue(new ApiError(503, 'signing_not_configured'))
+    renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    expect(await screen.findByText(
+      'Signering med BankID är inte öppen än. Det är Booqys fel, inte ditt. Ring restaurangen på 070-174 06 05 så hjälper de dig, eller välj Godkänn utan BankID.',
+    )).toBeInTheDocument()
+  })
+
+  it('leaves out the BankID-free route when the restaurant only takes BankID', async () => {
+    const user = userEvent.setup()
+    api.getRequest.mockResolvedValue(guest({ canAccept: false, location: { name: 'E2E Krogen', phoneNumber: '070-174 06 05' } }))
+    api.startSigning.mockRejectedValue(new ApiError(503, 'signing_not_configured'))
+    renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    expect(await screen.findByText(
+      'Signering med BankID är inte öppen än. Det är Booqys fel, inte ditt. Ring restaurangen på 070-174 06 05 så hjälper de dig.',
+    )).toBeInTheDocument()
+  })
+})

@@ -118,6 +118,19 @@ describe('catering helpers', () => {
     )
   })
 
+  it('says who acts when BankID signing is not open yet, never the generic retry text', () => {
+    const generic = 'Det gick inte just nu. Försök igen om en stund.'
+    const off = errorMessage(new ApiError(503, 'signing_not_configured'), '08-12 34 56')
+    expect(off).not.toBe(generic)
+    expect(off).toBe('Signering med BankID är inte öppen än. Det är Booqys fel, inte ditt. Ring restaurangen på 08-12 34 56 så hjälper de dig.')
+    expect(errorMessage(new ApiError(503, 'signing_not_configured'))).toBe(
+      'Signering med BankID är inte öppen än. Det är Booqys fel, inte ditt. Ring restaurangen så hjälper de dig.',
+    )
+    const retired = errorMessage(new ApiError(409, 'signing_provider_retired'))
+    expect(retired).not.toBe(generic)
+    expect(retired).toMatch(/Booqys fel.*Ladda om sidan/)
+  })
+
   it('keeps the link token in the tab', () => {
     expect(tokenFor('req-1', '#t=abc')).toBe('abc')
     expect(tokenFor('req-1', '')).toBe('abc')

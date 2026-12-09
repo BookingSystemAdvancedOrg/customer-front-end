@@ -12,6 +12,7 @@ import {
   getRequest,
   headline,
   isOfferChanged,
+  isSigningNotConfigured,
   kronor,
   rejectOffer,
   requestChange,
@@ -315,7 +316,9 @@ export default function CateringRequestPage() {
       timer.current = window.setTimeout(() => void poll(), SIGN_POLL_MS)
     } catch (err) {
       if (isOfferChanged(err)) await offerChanged()
-      else setError(errorMessage(err))
+      else if (isSigningNotConfigured(err) && request?.canAccept) {
+        setError(`${errorMessage(err, request.location?.phoneNumber).replace(/\.$/, '')}, eller välj Godkänn utan BankID.`)
+      } else setError(errorMessage(err, request?.location?.phoneNumber))
     } finally {
       setBusy(false)
     }

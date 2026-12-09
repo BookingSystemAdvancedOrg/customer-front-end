@@ -579,6 +579,8 @@ const ERRORS: Record<string, string> = {
   signing_document_rejected: 'Offerten går inte längre att signera. Kontakta restaurangen.',
   signing_document_closed: 'Offerten är redan signerad. Ladda om sidan.',
   no_signing_started: 'Signeringen startade inte. Försök igen.',
+  signing_not_configured: 'Signering med BankID är inte öppen än. Det är Booqys fel, inte ditt. Ring restaurangen så hjälper de dig.',
+  signing_provider_retired: 'Signeringen behöver startas om. Det är Booqys fel, inte ditt. Ladda om sidan och försök igen.',
   not_payable: 'Beställningen kan inte betalas just nu.',
   payment_unavailable: 'Betalningen är inte tillgänglig just nu. Försök igen om en stund.',
   payment_provider_rejected: 'Betalningen kunde inte startas. Försök igen eller kontakta restaurangen.',
@@ -588,6 +590,11 @@ const ERRORS: Record<string, string> = {
   verification_unavailable: 'Säkerhetskontrollen svarar inte just nu. Försök igen om en stund.',
   too_many_requests: 'För många försök. Vänta en stund och försök igen.',
   changed_retry: 'Något ändrades just nu. Försök igen.',
+}
+
+/** BankID-signering är avstängd hos Booqy (inget certifikat än): gästen kan ringa eller godkänna utan BankID. */
+export function isSigningNotConfigured(err: unknown): boolean {
+  return err instanceof ApiError && err.message === 'signing_not_configured'
 }
 
 /** `phone` är restaurangens nummer, som gästen kan ringa när felet inte går att peka ut. */
@@ -600,6 +607,9 @@ export function errorMessage(err: unknown, phone?: string): string {
     return 'Välj en tid som är minst en timme fram i tiden.'
   }
   if (isOfferChanged(err)) return ERRORS.offer_changed
+  if (err.message === 'signing_not_configured') {
+    return `Signering med BankID är inte öppen än. Det är Booqys fel, inte ditt. Ring restaurangen${phone ? ` på ${phone}` : ''} så hjälper de dig.`
+  }
   if (ERRORS[err.message]) return ERRORS[err.message]
   if (/^percents must add up to 100/.test(err.message)) return 'Procenten ska bli 100 tillsammans.'
   if (/^split needs at least one/.test(err.message)) return 'Välj minst en rätt att fördela.'
