@@ -1769,6 +1769,13 @@
   text-align: center;
 }
 
+/* Knappar som bryts på smala telefoner får luft mellan raderna. */
+.bankid-box :is(.btn-primary, .btn-secondary) {
+  padding-block: 8px;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
 .bankid-hint {
   margin: 0;
   font-weight: 500;
