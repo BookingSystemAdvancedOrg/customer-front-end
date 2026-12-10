@@ -74,6 +74,11 @@ export default function PrivacyPage() {
           </li>
         )}
         <li>
+          <strong>Catering med BankID:</strong> signerar du offerten sparas namn, personnummer, IP-adress och
+          BankID:s signatur som bevis på avtalet, låst i 7 år efter leveransåret (rättslig grund: avtal och
+          bokföringslagen). Personnumret visas aldrig i offerten eller i mejl.
+        </li>
+        <li>
           <strong>Allergier och liknande</strong> som du själv skriver i meddelandet används bara för att
           förbereda ditt besök.
         </li>

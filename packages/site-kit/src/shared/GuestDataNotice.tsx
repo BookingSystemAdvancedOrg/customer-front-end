@@ -27,7 +27,8 @@ export function GuestDataNotice({ kind }: { kind: NoticeKind }) {
     catering:
       `Vi använder dina kontaktuppgifter för att ta fram en offert och höra av oss om den. Blir det ingen ` +
       `beställning raderas förfrågan efter ${r.cancelledMonths} månader, annars tas kontaktuppgifterna bort ` +
-      `efter ${r.guestMonths} månader.`,
+      `efter ${r.guestMonths} månader. Signerar du med BankID sparas namn och personnummer låst i ` +
+      `${r.accountingYears} år efter leveransåret som bevis på avtalet.`,
   }[kind]
   return (
     <p className="guest-notice">

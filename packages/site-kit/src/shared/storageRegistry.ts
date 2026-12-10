@@ -37,6 +37,8 @@ export const SLUG_KEY = 'site-tenant-slug'
 export const CART_KEY_PREFIX = 'order-cart:'
 export const ORDER_TOKEN_PREFIX = 'order-token:'
 export const CATERING_TOKEN_PREFIX = 'catering-token:'
+export const CATERING_BANKID_PREFIX = 'catering-bankid:'
+export const CATERING_RETURN_PREFIX = 'catering-return:'
 export const OFFER_CARD_KEY = 'offer-card'
 export const THEME_KEY = 'booqy-theme'
 export const SOUND_KEY = 'booqy-sound'
@@ -113,6 +115,24 @@ export const STORAGE_REGISTRY: readonly StorageEntry[] = [
     setBy: 'Webbplatsen',
     purpose: 'Låter dig se och signera din cateringoffert från länken i mejlet.',
     lifetime: 'Tills fliken stängs',
+    category: 'nödvändig',
+    where: 'Catering',
+  },
+  {
+    name: `${CATERING_BANKID_PREFIX}{förfrågan}`,
+    kind: 'sessionStorage',
+    setBy: 'Webbplatsen',
+    purpose: 'Att du har startat eller avbrutit en signering med BankID och när, så att sidan fortsätter vänta på BankID-appen om du laddar om den, men inte efter Avbryt.',
+    lifetime: 'Tills signeringen är klar, högst några minuter, eller fliken stängs',
+    category: 'nödvändig',
+    where: 'Catering',
+  },
+  {
+    name: `${CATERING_RETURN_PREFIX}{förfrågan}`,
+    kind: 'localStorage',
+    setBy: 'Webbplatsen',
+    purpose: 'På iPhone och iPad: låter offertsidan öppnas igen när BankID-appen skickar dig tillbaka, även i en ny flik.',
+    lifetime: 'Tills du är tillbaka på offertsidan, högst 5 minuter',
     category: 'nödvändig',
     where: 'Catering',
   },

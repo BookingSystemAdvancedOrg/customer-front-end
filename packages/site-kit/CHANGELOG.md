@@ -6,6 +6,56 @@ CSS variable or class name a site styles) is a major version.
 
 ## Unreleased
 
+- (site-kit next) Catering BankID follows the API's signing rules: a sign answer
+  `{status: 'complete', request}` (the guest's earlier order was signed in
+  the app and is recorded now) shows the signed offer at once; 409
+  `signing_in_progress` (another tab started an order at the same moment)
+  keeps polling that order instead of showing an error;
+  `signing_invalidParameters` says it is Booqy's fault and gives the
+  restaurant's phone. New exports `isSigningInProgress`,
+  `isRetryablePollError`; `GuestRequest.signingOpen`.
+- (site-kit next) The offer page picks up an open BankID order on load when the server
+  says `signingOpen` (the tab's `sessionStorage` entry stays as a
+  fallback), and asks at once when the tab becomes visible again. After
+  Avbryt the tab remembers it, so `signingOpen` does not bring the box back.
+- (site-kit next) A status poll that fails on the network, with 5xx or 429 is retried after
+  1, 2, 4, 8, 8 ... seconds; another 4xx stops at once, and after about
+  30 s (`POLL_GIVE_UP_MS`) the page shows the error.
+- (site-kit next) Catering BankID: the QR code still changes every second, but every other
+  status question asks only for a new QR code (`/sign/status?qr=1`), so
+  BankID collect runs every two seconds as BankID requires. `signingStatus`
+  takes an optional `qrOnly`; an API without the flag answers as before.
+- The QR code and the "Öppna BankID på den här enheten" link are shown only
+  while the order waits for the app (`outstandingTransaction`, `noClient`),
+  not after the app has picked it up.
+- `bankIdMessage('startFailed', false)` (QR code not scanned in time) now
+  says "Misslyckades att läsa av QR-koden. ..." (BankID RFA17B); on the
+  same device it keeps the "install the app" text (RFA17A). New case
+  `cancelled` (BankID RFA3): "Åtgärden avbröts. Försök igen.".
+- A started BankID signing is kept in the tab (`sessionStorage`
+  `catering-bankid:{förfrågan}`, listed in the storage registry) for 3.5
+  minutes: reloading the offer page picks the signing up again instead of
+  losing a signature made in the app.
+- Catering offer page: an error that comes after the page has loaded
+  (signing, the accept form, payment, offer changed) scrolls into view and
+  gets focus (`tabIndex=-1`), so a guest at the sign button sees it.
+- `bankIdMessage(hintCode, sameDevice, status?, launched?)`: every BankID
+  hintCode uses BankID's recommended user message word for word (new
+  export `BANKID_RFA`): `processing` RFA21, `userFace` RFA24, `userStepUp`
+  RFA25, `userSign` RFA9, `started` RFA15, `expiredTransaction` RFA8,
+  `certificateErr` RFA16, `startFailed` RFA17A/RFA17B, `userCancel` RFA6,
+  the failed identity codes RFA26-30. An unknown code is RFA21 while
+  pending and RFA22 when failed, never "Signera med BankID.".
+  `outstandingTransaction` is RFA13 once the guest has opened the app.
+- Phones: the page no longer navigates to app.bankid.com by itself after
+  Signera (iOS does not hand a script navigation to the app). "Öppna BankID"
+  is the main button, a real tap. New export `bankIdAppLink`: iOS sets
+  `redirect` back to the browser (Chrome `googlechrome://`, Firefox
+  `firefox://`, otherwise the offer page with `?signering=klar`), Android
+  and computers keep `redirect=null`.
+- Phones get "BankID på en annan enhet", which shows the QR code.
+- The BankID box has "Avbryt": it stops asking BankID and brings back the
+  offer actions (Godkänn utan BankID, Be om ändringar, Avböj).
 - (site-kit 0.9.1) The special day with `closedIntervals` now means fully booked for online
   guests, not closed. `dayMessage` says "Fullbokat 17:00-20:00 den dagen
   (note)." ("Fullbokat den dagen." when the whole day is taken),

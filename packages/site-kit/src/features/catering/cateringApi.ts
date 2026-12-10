@@ -2,7 +2,7 @@ import { apiGet, apiPost, ApiError } from '../../shared/api'
 import { botCheckMessage } from '../../shared/botCheckMessage'
 import { prefetchTexts } from '../../shared/lang/loads'
 import { withAttribution } from '../../shared/visits'
-import { CATERING_TOKEN_PREFIX } from '../../shared/storageRegistry'
+import { CATERING_RETURN_PREFIX, CATERING_TOKEN_PREFIX } from '../../shared/storageRegistry'
 import type { PaidWith } from '../../shared/payment/paidWith'
 
 /**
@@ -222,6 +222,12 @@ export interface GuestRequest {
   canSign: boolean
   /** Godkänna utan BankID (om restaurangen tillåter det). */
   canAccept?: boolean
+  /**
+   * En BankID-order som gästen startade för under 3 minuter sedan är fortfarande
+   * öppen (kanske signerad i appen utan att någon sida frågat): sidan frågar
+   * sign/status när den laddas och när den blir synlig igen.
+   */
+  signingOpen?: boolean
   canPay: boolean
   signedMethod?: 'bankid' | 'simulator' | 'simple_acceptance' | 'provider'
   /** Dokument som går att ladda ner: offerten och den signerade kopian. */
@@ -252,6 +258,11 @@ export interface RequestInput extends QuoteInput {
   marketingConsent?: { channels: ('email' | 'sms')[]; textVersion: string }
 }
 
+/**
+ * Start och status. Start svarar 'complete' (med request) när gästens förra
+ * BankID-order redan var signerad i appen: den registreras då i stället för
+ * att en ny order startas.
+ */
 export interface SignState {
   status: 'pending' | 'failed' | 'complete' | 'none'
   /** Start: BankID här på sidan, eller signeringstjänstens egen sida. */
@@ -336,13 +347,32 @@ export function startSigning(locationId: string, requestId: string, token: strin
     apiPost(`${cust(locationId, requestId)}/sign`, withVersion && offerVersion !== undefined ? { offerVersion } : undefined, auth(token)))
 }
 
+/** 409 signing_in_progress: en annan flik startade en BankID-order samtidigt; fortsätt fråga om status. */
+export function isSigningInProgress(err: unknown): boolean {
+  return err instanceof ApiError && err.message === 'signing_in_progress'
+}
+
+/**
+ * Ett statusfel som är värt att fråga om igen: nätet (inget svar, timeout),
+ * 5xx och 429. Övriga 4xx är svar på frågan och avslutar signeringen.
+ */
+export function isRetryablePollError(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return true
+  return err.status >= 500 || err.status === 429
+}
+
 /** 409 offer_changed: restaurangen har skickat en ny version sedan gästen öppnade sidan. */
 export function isOfferChanged(err: unknown): boolean {
   return err instanceof ApiError && (err.message === 'offer_changed' || err.body?.code === 'offer_changed' || err.body?.error === 'offer_changed')
 }
 
-export function signingStatus(locationId: string, requestId: string, token: string): Promise<SignState> {
-  return apiPost(`${cust(locationId, requestId)}/sign/status`, undefined, auth(token))
+/**
+ * Signeringens status. qrOnly: bara en ny QR-kod, utan att fråga BankID (collect)
+ * - BankID vill ha collect var 2:a sekund medan QR-koden byts varje sekund.
+ * Ett äldre API ignorerar flaggan och svarar som vanligt.
+ */
+export function signingStatus(locationId: string, requestId: string, token: string, qrOnly = false): Promise<SignState> {
+  return apiPost(`${cust(locationId, requestId)}/sign/status${qrOnly ? '?qr=1' : ''}`, undefined, auth(token))
 }
 
 export function acceptOffer(locationId: string, requestId: string, token: string, input: AcceptInput): Promise<GuestRequest> {
@@ -389,17 +419,62 @@ export function rememberToken(requestId: string, token: string): void {
   }
 }
 
-export function tokenFor(requestId: string, hash: string): string {
+/**
+ * iOS: BankID-appen skickar gästen tillbaka till offertsidan, ibland i en ny
+ * flik (tom sessionStorage). Token skickas aldrig i en adress, så sidan
+ * sparar en kort kopia här när gästen öppnar appen; den tas bort när sidan
+ * läser den, när signeringen är klar eller efter RETURN_TOKEN_MS.
+ */
+export const RETURN_TOKEN_MS = 5 * 60_000
+const returnKey = (requestId: string) => `${CATERING_RETURN_PREFIX}${requestId}`
+
+export function rememberReturnToken(requestId: string, token: string): void {
+  try {
+    localStorage.setItem(returnKey(requestId), JSON.stringify({ token, expires: Date.now() + RETURN_TOKEN_MS }))
+  } catch {
+    // Privat läge: då gäller länken i mejlet.
+  }
+}
+
+export function forgetReturnToken(requestId: string): void {
+  try {
+    localStorage.removeItem(returnKey(requestId))
+  } catch {
+    // se ovan
+  }
+}
+
+/** Läser och tar bort kopian; en gammal kopia gäller inte. */
+function takeReturnToken(requestId: string): string {
+  try {
+    const raw = localStorage.getItem(returnKey(requestId))
+    if (raw === null) return ''
+    localStorage.removeItem(returnKey(requestId))
+    const saved = JSON.parse(raw) as { token?: unknown; expires?: unknown } | null
+    return typeof saved?.token === 'string' && typeof saved.expires === 'number' && saved.expires > Date.now()
+      ? saved.token
+      : ''
+  } catch {
+    return ''
+  }
+}
+
+/** `returning`: tillbaka från BankID-appen (?signering=klar); då gäller också kopian ovan. */
+export function tokenFor(requestId: string, hash: string, returning = false): string {
+  const fromReturn = returning ? takeReturnToken(requestId) : ''
   const fromHash = new URLSearchParams(hash.replace(/^#/, '')).get('t')
   if (fromHash) {
     rememberToken(requestId, fromHash)
     return fromHash
   }
   try {
-    return sessionStorage.getItem(tokenKey(requestId)) ?? ''
+    const saved = sessionStorage.getItem(tokenKey(requestId))
+    if (saved) return saved
   } catch {
-    return ''
+    // se nedan
   }
+  if (fromReturn) rememberToken(requestId, fromReturn)
+  return fromReturn
 }
 
 // --- rabatt-tips (bara text; priset räknas alltid av servern) --------------------------
@@ -492,29 +567,96 @@ export function firstDate(advanceDays: number, now: Date = new Date()): string {
   return d.toISOString().slice(0, 10)
 }
 
-// --- BankID-texter (BankID:s rekommenderade användarmeddelanden) ------------------------
+// --- BankID-texter (BankID:s rekommenderade användarmeddelanden, RFA) -------------------
 
-export function bankIdMessage(hintCode: string | undefined, sameDevice: boolean): string {
+/** BankID:s rekommenderade texter (developers.bankid.com, "Recommended user messages"). */
+export const BANKID_RFA = {
+  1: 'Starta BankID-appen.',
+  3: 'Åtgärden avbröts. Försök igen.',
+  6: 'Åtgärden avbröts.',
+  8: 'BankID-appen svarar inte. Kontrollera att den är startad och att du har internetanslutning. Försök sedan igen.',
+  9: 'Skriv in din säkerhetskod i BankID-appen och välj Identifiera eller Skriv under.',
+  13: 'Försöker starta BankID-appen.',
+  '15A': 'Söker efter BankID. Säkerställ att du har ett giltigt BankID på den här datorn. Om du har ett BankID på kort, sätt in kortet i kortläsaren.',
+  '15B': 'Söker efter BankID. Säkerställ att du har ett giltigt BankID på den här enheten.',
+  16: 'Ditt BankID är för gammalt eller spärrat. Använd ett annat BankID eller skaffa ett nytt hos din bank.',
+  '17A': 'Du verkar inte ha BankID-appen/programmet. Installera den och skaffa ett BankID hos din bank.',
+  '17B': 'Misslyckades att läsa av QR-koden. Starta BankID-appen och läs av QR-koden.',
+  20: 'Vill du använda BankID på den här enheten eller på en annan enhet?',
+  21: 'En identifiering eller underskrift pågår.',
+  22: 'Något gick fel. Försök igen.',
+  23: 'Fotografera och läs av din ID-handling med BankID-appen.',
+  24: 'Gör en ansiktsigenkänning i BankID-appen.',
+  25: 'Välj hur du vill bekräfta din identitet i BankID-appen.',
+  26: 'Kontrollen av din ID-handling misslyckades. Försök igen.',
+  27: 'Ansiktsigenkänningen misslyckades. Försök igen.',
+  28: 'Din enhet saknar den läsare som behövs för att kontrollera ID-handlingar.',
+  29: 'Du har flera BankID på din enhet. Du behöver radera alla utom ett BankID för att kunna slutföra identifieringen. Det gör du under Meny - Inställningar i din BankID-app.',
+  30: 'Bekräftelsen av din identitet misslyckades. Försök igen.',
+} as const
+
+/** RFA15: telefonen/surfplattan heter enhet, datorn dator. */
+function onPhone(): boolean {
+  return typeof navigator !== 'undefined' && /android|iphone|ipad|ipod/i.test(navigator.userAgent)
+}
+
+/**
+ * Texten för BankID:s hintCode. `sameDevice`: BankID-appen på den här enheten
+ * (inte QR-koden). `status`: collect-svarets status; en okänd hintCode ger
+ * RFA21 medan ordern pågår och RFA22 när den misslyckats, som BankID kräver.
+ * `launched`: sidan har försökt starta appen med autostarttoken (RFA13).
+ */
+export function bankIdMessage(
+  hintCode: string | undefined,
+  sameDevice: boolean,
+  status?: 'pending' | 'failed',
+  launched = false,
+): string {
   switch (hintCode) {
+    // pending
     case 'outstandingTransaction':
+      if (launched) return BANKID_RFA[13]
+      return sameDevice ? BANKID_RFA[1] : 'Starta BankID-appen och skanna QR-koden.'
     case 'noClient':
-      return sameDevice ? 'Starta BankID-appen.' : 'Starta BankID-appen och skanna QR-koden.'
+      return sameDevice ? BANKID_RFA[1] : 'Starta BankID-appen och skanna QR-koden.'
     case 'started':
-      return 'Söker efter BankID, det kan ta en liten stund…'
+      return onPhone() ? BANKID_RFA['15B'] : BANKID_RFA['15A']
     case 'userMrtd':
-      return 'Läs av ditt pass eller id-kort i BankID-appen.'
+      return BANKID_RFA[23]
     case 'userCallConfirm':
       return 'Bekräfta samtalet i BankID-appen.'
     case 'userSign':
-      return 'Skriv in din säkerhetskod i BankID-appen och välj Signera.'
+      return BANKID_RFA[9]
+    case 'processing':
+      return BANKID_RFA[21]
+    case 'userFace':
+      return BANKID_RFA[24]
+    case 'userStepUp':
+      return BANKID_RFA[25]
+    // failed
     case 'userCancel':
-      return 'Signeringen avbröts.'
+      return BANKID_RFA[6]
+    case 'cancelled':
+      return BANKID_RFA[3]
     case 'expiredTransaction':
-      return 'BankID-appen svarade inte. Kontrollera att den är startad och uppdaterad och försök igen.'
+      return BANKID_RFA[8]
     case 'certificateErr':
-      return 'Det BankID du försöker använda är för gammalt eller spärrat. Använd ett annat BankID eller beställ ett nytt hos din internetbank.'
+      return BANKID_RFA[16]
     case 'startFailed':
-      return 'BankID-appen verkar inte finnas i din dator eller telefon. Installera den och beställ ett BankID hos din internetbank.'
+      return sameDevice ? BANKID_RFA['17A'] : BANKID_RFA['17B']
+    case 'notSupportedByUserApp':
+      return 'Uppdatera BankID-appen till den senaste versionen och försök igen.'
+    case 'mrtdVerificationFailed':
+      return BANKID_RFA[26]
+    case 'facialRecognitionFailed':
+      return BANKID_RFA[27]
+    case 'nfcNotSupportedByDevice':
+      return BANKID_RFA[28]
+    case 'multipleBankIdsOnDevice':
+      return BANKID_RFA[29]
+    case 'stepUpFailed':
+      return BANKID_RFA[30]
+    // Booqys egna lägen
     case 'checking':
       return 'Kontrollerar signeringen'
     case 'rejected':
@@ -523,7 +665,7 @@ export function bankIdMessage(hintCode: string | undefined, sameDevice: boolean)
     case 'timedout':
       return 'Tiden för att signera har gått ut. Kontakta restaurangen om du vill ha en ny offert.'
     default:
-      return 'Signera med BankID.'
+      return status === 'failed' ? BANKID_RFA[22] : BANKID_RFA[21]
   }
 }
 
@@ -572,13 +714,17 @@ const ERRORS: Record<string, string> = {
   already_signed: 'Du har redan signerat. Restaurangen signerar nu.',
   offer_expired: 'Sista dag att signera har passerat. Kontakta restaurangen om du vill ha en ny offert.',
   offer_changed: 'Restaurangen har ändrat offerten. Läs den nya versionen innan du signerar.',
+  invoice_due_passed: 'Fakturadatumet i offerten har passerat. Kontakta restaurangen så skickar de en ny offert.',
   signing_unavailable: 'BankID går inte att nå just nu. Försök igen om en stund.',
+  signing_in_progress: 'BankID-signeringen pågår redan. Vänta en liten stund.',
   signing_alreadyInProgress: 'Du har redan en BankID-signering igång. Avbryt den i appen och försök igen.',
   signing_document_timedout: 'Tiden för att signera har gått ut. Kontakta restaurangen om du vill ha en ny offert.',
   signing_document_canceled: 'Offerten går inte längre att signera. Ladda om sidan.',
   signing_document_rejected: 'Offerten går inte längre att signera. Kontakta restaurangen.',
   signing_document_closed: 'Offerten är redan signerad. Ladda om sidan.',
   no_signing_started: 'Signeringen startade inte. Försök igen.',
+  signing_not_configured: 'Signering med BankID är inte öppen än. Det är Booqys fel, inte ditt. Ring restaurangen så hjälper de dig.',
+  signing_provider_retired: 'Signeringen behöver startas om. Det är Booqys fel, inte ditt. Ladda om sidan och försök igen.',
   not_payable: 'Beställningen kan inte betalas just nu.',
   payment_unavailable: 'Betalningen är inte tillgänglig just nu. Försök igen om en stund.',
   payment_provider_rejected: 'Betalningen kunde inte startas. Försök igen eller kontakta restaurangen.',
@@ -588,6 +734,11 @@ const ERRORS: Record<string, string> = {
   verification_unavailable: 'Säkerhetskontrollen svarar inte just nu. Försök igen om en stund.',
   too_many_requests: 'För många försök. Vänta en stund och försök igen.',
   changed_retry: 'Något ändrades just nu. Försök igen.',
+}
+
+/** BankID-signering är avstängd hos Booqy (inget certifikat än): gästen kan ringa eller godkänna utan BankID. */
+export function isSigningNotConfigured(err: unknown): boolean {
+  return err instanceof ApiError && err.message === 'signing_not_configured'
 }
 
 /** `phone` är restaurangens nummer, som gästen kan ringa när felet inte går att peka ut. */
@@ -600,6 +751,15 @@ export function errorMessage(err: unknown, phone?: string): string {
     return 'Välj en tid som är minst en timme fram i tiden.'
   }
   if (isOfferChanged(err)) return ERRORS.offer_changed
+  if (err.message === 'signing_not_configured') {
+    return `Signering med BankID är inte öppen än. Det är Booqys fel, inte ditt. Ring restaurangen${phone ? ` på ${phone}` : ''} så hjälper de dig.`
+  }
+  if (err.message === 'invoice_due_passed') {
+    return `Fakturadatumet i offerten har passerat. Kontakta restaurangen${phone ? ` på ${phone}` : ''} så skickar de en ny offert.`
+  }
+  if (err.message === 'signing_invalidParameters') {
+    return `BankID kunde inte starta signeringen. Det är Booqys fel, inte ditt. Försök igen om en stund, eller ring restaurangen${phone ? ` på ${phone}` : ''}.`
+  }
   if (ERRORS[err.message]) return ERRORS[err.message]
   if (/^percents must add up to 100/.test(err.message)) return 'Procenten ska bli 100 tillsammans.'
   if (/^split needs at least one/.test(err.message)) return 'Välj minst en rätt att fördela.'
