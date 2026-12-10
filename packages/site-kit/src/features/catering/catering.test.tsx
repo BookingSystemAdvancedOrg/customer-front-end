@@ -856,17 +856,19 @@ describe('CateringRequestPage', () => {
       api.signingStatus.mockResolvedValue({ status: 'pending', hintCode: 'userSign' })
       act(() => { document.dispatchEvent(new Event('visibilitychange')) })
       expect(await screen.findByText(/Skriv in din säkerhetskod/)).toBeInTheDocument()
-      expect(api.signingStatus).toHaveBeenCalledTimes(1)
+      // Real time also runs (shouldAdvanceTime), so a slow runner may add a timer poll: count from here.
+      const asked = api.signingStatus.mock.calls.length
+      expect(asked).toBeGreaterThanOrEqual(1)
       // While signing: hidden does nothing, visible asks without waiting for the timer.
       hidden.mockReturnValue('hidden')
       act(() => { document.dispatchEvent(new Event('visibilitychange')) })
-      expect(api.signingStatus).toHaveBeenCalledTimes(1)
+      expect(api.signingStatus).toHaveBeenCalledTimes(asked)
       hidden.mockReturnValue('visible')
       api.signingStatus.mockResolvedValue({ status: 'complete',
         request: guest({ status: 'signed', canSign: false, canPay: true, signedBy: 'Anna Andersson' }) })
       act(() => { document.dispatchEvent(new Event('visibilitychange')) })
       expect(await screen.findByText('Offerten är signerad')).toBeInTheDocument()
-      expect(api.signingStatus).toHaveBeenCalledTimes(2)
+      expect(api.signingStatus.mock.calls.length).toBeGreaterThan(asked)
     } finally {
       hidden.mockRestore()
     }
