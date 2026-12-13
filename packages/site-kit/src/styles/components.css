@@ -2535,13 +2535,26 @@
   }
 }
 
-/* Fullbokade tider (restaurangen är fullbokad då, eller bordstiden skulle gå in
-   i den perioden): röda med diagonala ränder, går inte att välja. */
-.booking-times .filter-pill.filter-pill--closed:disabled {
-  background: repeating-linear-gradient(135deg, rgba(229, 72, 77, 0.5) 0 4px, rgba(229, 72, 77, 0.14) 4px 10px);
-  box-shadow: inset 0 0 0 1.5px #e5484d;
-  border-color: #e5484d;
-  color: inherit;
-  opacity: 1;
+/* Tider som en stängd period tar (perioden själv och bordstiden före den):
+   grå, syns kvar men går inte att välja. Gäller också en stängd dag i
+   datumraden. Ingen hover, ingen fokusring (disabled tar dem ur tabbordningen). */
+.booking-times .filter-pill.filter-pill--closed:disabled,
+.booking-dates .date-tile.date-tile--closed:disabled {
+  background: var(--fill, #f1eee6);
+  box-shadow: inset 0 0 0 1.5px var(--paper-line, #d9d4c8);
+  border-color: var(--paper-line, #d9d4c8);
+  color: var(--muted, #5a534f);
+  opacity: 0.6;
   transform: none;
+}
+
+.booking-times .filter-pill.filter-pill--closed:disabled {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+.booking-dates .date-tile.date-tile--closed:disabled .date-tile-day,
+.booking-dates .date-tile.date-tile--closed:disabled .date-tile-wd,
+.booking-dates .date-tile.date-tile--closed:disabled .pill-note {
+  color: var(--muted, #5a534f);
 }

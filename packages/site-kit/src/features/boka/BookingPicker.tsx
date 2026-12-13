@@ -153,17 +153,23 @@ export function DateTiles({ dates, today, value, onChange, specialDays, intlLoca
     <div className="booking-dates" role="group" aria-label="Välj datum" ref={rowRef}>
       {dates.map((d) => {
         const special = specialByDate.get(d)
-        const mark =
-          special?.kind === 'closed'
-            ? special.closedIntervals?.length ? 'Fullbokat' : 'Stängt'
-            : special?.kind === 'no_online' ? 'Ring oss' : null
+        const shut = special?.kind === 'closed'
+        const mark = shut
+          ? special.closedIntervals?.length ? 'Fullbokat' : 'Stängt'
+          : special?.kind === 'no_online' ? 'Ring oss' : null
+        // En stängd (eller helt fullbokad) dag syns men går inte att välja:
+        // grå, utan fokus (disabled) och aria-disabled. Den valda dagen
+        // (idag kan vara stängd) är kvar som den är.
+        const off = shut && d !== value
         return (
           <button
             key={d}
             type="button"
-            className={`date-tile${d === value ? ' active' : ''}${mark ? ' is-special' : ''}`}
-            title={formatDate(d)}
+            className={`date-tile${d === value ? ' active' : ''}${mark ? ' is-special' : ''}${off ? ' date-tile--closed' : ''}`}
+            title={`${formatDate(d)}${mark && shut ? `, ${mark.toLowerCase()}` : ''}${special?.note ? ` (${special.note})` : ''}`}
             aria-pressed={d === value}
+            disabled={off}
+            aria-disabled={off || undefined}
             onClick={() => onChange(d)}
           >
             {/* Förkortningar översätts inte ("sön" blev "så långt som"): Intl i gästens språk. */}
@@ -184,7 +190,7 @@ export function DateTiles({ dates, today, value, onChange, specialDays, intlLoca
 /** Tiderna som knappar. */
 export function TimePills({ slots, closed = [], value, onChange }: {
   slots: AvailabilitySlot[]
-  /** Fullbokade tider (API:ts closedTimes): röda och randiga, går inte att välja. */
+  /** Tider som en stängd period tar (API:ts closedTimes, med bordstiden före perioden): grå, går inte att välja. */
   closed?: string[]
   value: string | null
   onChange: (startTime: string) => void
@@ -207,7 +213,7 @@ export function TimePills({ slots, closed = [], value, onChange }: {
             {time}
           </button>
         ) : (
-          <button key={time} type="button" className="filter-pill filter-pill--closed" disabled
+          <button key={time} type="button" className="filter-pill filter-pill--closed" disabled aria-disabled="true"
             aria-label={`${time}, fullbokat`} title="Fullbokat">
             {time}
           </button>

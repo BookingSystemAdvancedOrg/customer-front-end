@@ -413,6 +413,7 @@ describe('BokaBordPage', () => {
     render(<WithSite><BokaBordPage /></WithSite>)
     const closed = await screen.findByRole('button', { name: '18:30, fullbokat' })
     expect(closed).toBeDisabled()
+    expect(closed).toHaveAttribute('aria-disabled', 'true')
     expect(closed).toHaveClass('filter-pill--closed')
     expect(closed).toHaveAttribute('title', 'Fullbokat')
     expect(screen.getByText('Fullbokat 19:00-20:00 den dagen.')).toBeInTheDocument()
@@ -420,6 +421,10 @@ describe('BokaBordPage', () => {
     expect(times.map((b) => b.textContent)).toEqual(['18:00', '18:30', '19:00', '20:00'])
     await user.click(closed)
     expect(closed).not.toHaveAttribute('aria-pressed')
+    // Tabb hoppar över de grå tiderna: 18:00 -> 20:00.
+    screen.getByRole('button', { name: '18:00' }).focus()
+    await user.tab()
+    expect(screen.getByRole('button', { name: '20:00' })).toHaveFocus()
     await user.click(screen.getByRole('button', { name: '20:00' }))
     expect(screen.getByRole('button', { name: '20:00' })).toHaveAttribute('aria-pressed', 'true')
   })
@@ -454,6 +459,15 @@ describe('BokaBordPage', () => {
     expect(days[1]).not.toHaveTextContent('Stängt')
     expect(days[3]).toHaveTextContent('Fullbokat')
     expect(days[3]).not.toHaveTextContent('Stängt')
+    // Stängda dagar syns men går inte att välja; öppna dagar går.
+    for (const shut of [days[2], days[3]]) {
+      expect(shut).toBeDisabled()
+      expect(shut).toHaveAttribute('aria-disabled', 'true')
+      expect(shut).toHaveClass('date-tile--closed')
+    }
+    expect(days[2]).toHaveAttribute('title', expect.stringContaining('(Julafton)'))
+    expect(days[1]).toBeEnabled()
+    expect(days[1]).not.toHaveAttribute('aria-disabled')
   })
 
   it('lists today through today + 21 days and books on the last one', async () => {
