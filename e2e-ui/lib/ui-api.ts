@@ -57,7 +57,11 @@ const giftOffer = { amountsSek: [300, 500, 1000], customMinSek: 100, customMaxSe
 
 /** All guest-site features on, with data on every page. Falls back to the e2e fakeApi for events and tickets.
  * `change` sets up the manage page's fake backend (card from 5 people by default). */
-export async function uiApi(page: Page, change: GuestChangeFakeOptions = {}, extra: { offer?: boolean } = {}) {
+export async function uiApi(
+  page: Page,
+  change: GuestChangeFakeOptions = {},
+  extra: { offer?: boolean; specialDays?: unknown[]; closedTimes?: Record<string, string[]> } = {},
+) {
   await fakeApi(page)
   const manage = guestChangeFake({ locationId: LOCATION_ID, ...change })
   await page.route('https://img.e2e.test/**', (r) => r.fulfill({ status: 200, contentType: 'image/jpeg', body: dish }))
@@ -70,12 +74,20 @@ export async function uiApi(page: Page, change: GuestChangeFakeOptions = {}, ext
     if (answer) return route.fulfill(json(answer.body, answer.status))
     if (p === '/site-config') {
       const c = siteConfig(true)
-      return route.fulfill(json({ ...c, tenant: { ...c.tenant, features: { reservations: true, ordering: true, catering: true, giftCards: true, waitlist: true, events: true, terminal: false, ...(extra.offer ? { marketing: true } : {}) }, branding: { tagline: 'God mat i stan sedan 1998' } }, locations: [{ ...c.locations[0], ...info, waitlist: { publicJoin: true } }] }))
+      return route.fulfill(json({ ...c, tenant: { ...c.tenant, features: { reservations: true, ordering: true, catering: true, giftCards: true, waitlist: true, events: true, terminal: false, ...(extra.offer ? { marketing: true } : {}) }, branding: { tagline: 'God mat i stan sedan 1998' } }, locations: [{ ...c.locations[0], ...info, waitlist: { publicJoin: true }, ...(extra.specialDays ? { specialDays: extra.specialDays } : {}) }] }))
     }
     if (p === '/m/offer') return route.fulfill(json({ offer: extra.offer ? welcomeOffer : null }))
     if (p === `/locations/${LOCATION_ID}/menu`) return route.fulfill(json(menu))
     if (p === `/locations/${LOCATION_ID}/public-info`) return route.fulfill(json(info))
-    if (p === `/locations/${LOCATION_ID}/availability`) return route.fulfill(json({ locationId: LOCATION_ID, date: u.searchParams.get('date'), timezone: 'Europe/Stockholm', slots }))
+    if (p === `/locations/${LOCATION_ID}/availability`) {
+      const date = u.searchParams.get('date') ?? ''
+      const closed = extra.closedTimes?.[date]
+      return route.fulfill(json({
+        locationId: LOCATION_ID, date, timezone: 'Europe/Stockholm',
+        slots: closed ? slots.filter((s) => !closed.includes(s.startTime)) : slots,
+        ...(closed ? { closedTimes: closed } : {}),
+      }))
+    }
     if (p === `/locations/${LOCATION_ID}/ordering`) return route.fulfill(json({ open: true, pickup: true, table: true, prepMinutes: 20, closesAt: '22:00' }))
     if (p === `/locations/${LOCATION_ID}/layout/active`) return route.fulfill(json({ layout: null }, 404))
     if (p === `/locations/${LOCATION_ID}/catering/settings`) return route.fulfill(json(cateringSettings))
