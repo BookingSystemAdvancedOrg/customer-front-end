@@ -1,23 +1,14 @@
 /* Sajtens typsnitt. Tokens och grund kommer från @booqy/site-kit/styles.css
-   (theme.css där), skalet från src/site.css.
+   (theme.css där), skalet från src/site.css och looken från booqy-look.css.
 
    Världen är Booqys bongrail (samma som booqy.se): en skrivbordsyta i
    papperston, och allt som betyder något tryckt på kvittopapper med riven
-   underkant. Archivo (bred och tung) är kvittots rubrikröst och brödtext,
-   Martian Mono är det skrivaren skriver: tider, priser, bordsnummer,
-   statusar. Restaurangens egen färg (branding.primaryColor ->
-   --tenant-accent*, satt av SiteProvider) äger skalet: headerbandet, heron,
-   huvudknapparna, valt datum och brickans knappar. Utan egen färg används
-   Booqys vinröda. Ljust och mörkt läge följer besökarens system. */
-
-@font-face {
-  font-family: 'Archivo';
-  src: url('./assets/fonts/archivo.woff2') format('woff2-variations');
-  font-weight: 100 900;
-  font-stretch: 62% 125%;
-  font-style: normal;
-  font-display: swap;
-}
+   underkant. Typsnitten: Bricolage Grotesque i rubrikerna, Plus Jakarta Sans
+   i texten (båda i booqy-look.css), Newsreader bara i herons rad, och
+   Martian Mono (här) är det skrivaren skriver: tider, priser, summor.
+   Restaurangens egen färg (branding.primaryColor -> --tenant-accent*, satt
+   av SiteProvider) går in i restaurangens knappar. Ljust och mörkt läge
+   följer besökarens system, med knappen i sidhuvudet. */
 
 @font-face {
   font-family: 'Martian Mono';

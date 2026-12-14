@@ -22,6 +22,9 @@ const GROUPS: [string, 'track' | 'bare', 'always'?][] = [
 
 const ACTIVE = ".active, .on, .is-active, [aria-pressed='true'], [aria-selected='true'], [aria-checked='true']"
 
+/** Det val pillen stod på senast, per väljare. */
+const picked = new WeakMap<HTMLElement, HTMLElement>()
+
 function place(bar: HTMLElement, kind: 'track' | 'bare', always?: 'always') {
   const items = Array.from(bar.children).filter((c): c is HTMLElement => c instanceof HTMLElement && c.matches('button, a'))
   const on = items.find((c) => c.matches(ACTIVE))
@@ -39,16 +42,44 @@ function place(bar: HTMLElement, kind: 'track' | 'bare', always?: 'always') {
   // stund (scale), och då skulle pillen först sikta på den mindre knappen och
   // sedan rycka om. offsetLeft/-Top räknas från spårets kant och följer med
   // när spåret rullar, precis som pillen.
+  // Tryckningen bara när valet byts: en ommätning (fönstret ändras, sidhuvudet
+  // passas in, typsnittet byts) flyttar pillen utan att något tar fart.
+  const prev = picked.get(bar)
+  picked.set(bar, on)
+  const moved = bar.dataset.glidePlaced !== undefined && prev !== undefined && prev !== on
   bar.style.setProperty('--glide-x', `${on.offsetLeft}px`)
   bar.style.setProperty('--glide-y', `${on.offsetTop}px`)
   bar.style.setProperty('--glide-w', `${on.offsetWidth}px`)
   bar.style.setProperty('--glide-h', `${on.offsetHeight}px`)
+  if (moved) squash(bar)
   if (bar.dataset.glideOn === undefined) {
     // första gången landar pillen på plats utan att glida in från kanten
     bar.dataset.glideOn = ''
     requestAnimationFrame(() => requestAnimationFrame(() => {
       bar.dataset.glidePlaced = ''
     }))
+  }
+}
+
+/**
+ * Medan pillen glider trycks den ihop lite på höjden (data-glide-moving,
+ * booqy-look.css), som något som tar fart; släpps när den har kommit fram.
+ */
+const settle = new WeakMap<HTMLElement, number>()
+function squash(bar: HTMLElement) {
+  bar.dataset.glideMoving = ''
+  window.clearTimeout(settle.get(bar))
+  // transitionend på ::before kommer inte alltid (avbruten glidning); en
+  // klocka som är lite längre än glidningen släpper alltid
+  settle.set(bar, window.setTimeout(() => delete bar.dataset.glideMoving, 300))
+  if (!bar.dataset.glideListen) {
+    bar.dataset.glideListen = ''
+    bar.addEventListener('transitionend', (e) => {
+      if (e.pseudoElement === '::before' && e.propertyName === 'translate') {
+        window.clearTimeout(settle.get(bar))
+        delete bar.dataset.glideMoving
+      }
+    })
   }
 }
 

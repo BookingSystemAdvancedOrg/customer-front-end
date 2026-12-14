@@ -12,8 +12,11 @@ import type { LiquidGlassOptions } from '@booqy/brand'
  * shape: 'sliced' = korten: linsen i 9 delar, så att kortet inte får något
  * eget backdrop-filter och fasta element inuti räknas från fönstret.
  *
- * Öppettidsdialogen och rättens dialog (.opening-hours-modal-panel) är
- * kvittopapper och står inte här.
+ * Kvittopapper (som på booqy.se) är bara laddningen (.printing), biljetterna
+ * och stämpeln; de står inte här. Öppettidsdialogen och rättens dialog
+ * (.opening-hours-modal-panel) är också kvittopapper. Där glaset kostar för
+ * mycket (html[data-lg='off'], mindre transparens) stänger motorn av linsen
+ * och tonen i booqy-look.css står kvar.
  */
 export const GLASS_REGISTRY: NonNullable<LiquidGlassOptions['registry']> = {
   panel: [
@@ -21,7 +24,6 @@ export const GLASS_REGISTRY: NonNullable<LiquidGlassOptions['registry']> = {
     '.site .site-footer',
     // Kupongen ligger fast i hörnet över sidan som rullar, inte över rummet.
     { selector: '.offer-ticket', over: 'content' },
-    '.printing',
     '.bq-card__main',
     '.bq-card__stub',
     {
