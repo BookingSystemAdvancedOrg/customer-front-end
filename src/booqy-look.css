@@ -332,7 +332,7 @@ body::before {
   border-radius: var(--r-pill);
   font: 600 0.95rem/1 var(--font);
   color: var(--muted);
-  transition: background-color 160ms var(--ease), color 160ms var(--ease);
+  transition: background-color var(--m-fast) var(--ease-out), color var(--m-fast) var(--ease-out), transform 160ms var(--spring);
 }
 .site .site-header-nav a:hover {
   background: var(--wall-tint);
@@ -423,7 +423,7 @@ body::before {
   border: 0;
   border-radius: var(--r-pill);
   font: 600 1rem/1 var(--font);
-  transition: background-color 180ms var(--ease), color 180ms var(--ease), translate 180ms var(--ease), box-shadow 180ms var(--ease);
+  transition: background-color var(--m-fast) var(--ease-out), color var(--m-fast) var(--ease-out), box-shadow var(--m-fast) var(--ease-out);
 }
 .action--primary {
   background: var(--pill-bg);
@@ -463,7 +463,6 @@ body::before {
 .booking-confirmation::after,
 .catering-details::after,
 .page-prose::after,
-.printing::after,
 .contact-form::after,
 .checkout::after {
   display: none;
@@ -811,14 +810,6 @@ html[data-lg='off'] [data-glide='track'] {
   opacity: 1;
 }
 
-[data-glide][data-glide-placed]::before {
-  transition:
-    translate 520ms cubic-bezier(0.22, 1, 0.36, 1),
-    width 520ms cubic-bezier(0.22, 1, 0.36, 1),
-    height 520ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 160ms var(--ease);
-}
-
 :root[data-theme='dark'] [data-glide='track'] > :is(button, a) {
   color: #d5c4ae !important;
 }
@@ -835,12 +826,6 @@ html[data-lg='off'] [data-glide='track'] {
 @media (hover: hover) {
   :root[data-theme='dark'] [data-glide] > :is(button, a):not(.active, .on, .is-active, [aria-pressed='true'], [aria-selected='true'], [aria-checked='true'], :disabled):hover {
     background: rgba(213, 196, 174, 0.12) !important;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-glide][data-glide-placed]::before {
-    transition: translate 160ms linear, width 160ms linear, height 160ms linear;
   }
 }
 
@@ -947,7 +932,6 @@ html[data-lg='off'] [data-glide='track'] {
 .combo-pop,
 .cart-panel,
 .hold-banner,
-.printing,
 .offer-ticket,
 .bq-card__main,
 .bq-card__stub {
@@ -1044,11 +1028,12 @@ html[data-lg='off'] [data-glide='track'] {
 }
 
 /* --- Kort: glaset ligger på kortet självt, alltid som 9-delad lins
-   (data-glass-shape="sliced", main.tsx) så att kortet inte får något eget
-   backdrop-filter och fasta element inuti (datumkalendern, mobilens
+   (data-glass-shape="sliced", shared/glass.ts) så att kortet inte får något
+   eget backdrop-filter och fasta element inuti (datumkalendern, mobilens
    beställningsrad och kassans knapp) fortfarande räknas från fönstret.
    Korten är redan position: relative (brickan sticky) i site-kit;
-   cateringens sektioner får det här. ------------------------------------ */
+   cateringens sektioner får det här. Utan motorn (html[data-lg='off'],
+   mindre transparens) står samma ton kvar utan lins. ------------------- */
 .catering-request > section {
   position: relative;
 }
@@ -1065,6 +1050,45 @@ html[data-lg='off'] [data-glide='track'] {
   isolation: isolate;
   background: var(--glass-text-bg) var(--liquid-sheen);
   box-shadow: var(--liquid-edge), var(--liquid-depth);
+}
+
+/* --- Laddningen: kvittot på papper, som booqy.se. Vitt i ljust läge,
+   mörkt papper i mörkt, rundad överkant, 1 px hårfin kant, kortets skugga
+   och en riven underkant: tänderna är ett eget band under kvittot (::after)
+   med en mask, så att kvittot självt inte maskas. ----------------------- */
+:root {
+  --receipt-line: rgb(58 36 24 / 0.08);
+}
+:root[data-theme='dark'] {
+  --receipt-line: rgb(246 241 234 / 0.07);
+}
+.printing {
+  --receipt: var(--paper);
+  --tooth-h: 6px;
+}
+.printing:not(.printing--inline) {
+  background: var(--receipt);
+  border: 0;
+  border-radius: 16px 16px 0 0;
+  box-shadow: var(--shadow), inset 0 0 0 1px var(--receipt-line);
+}
+:root[data-theme='dark'] .printing {
+  --receipt: #2a211c;
+}
+/* den inbäddade varianten (.printing--inline) är en streckad ruta utan tänder */
+.printing:not(.printing--inline)::after {
+  content: '';
+  display: block;
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  bottom: auto;
+  height: var(--tooth-h);
+  background: var(--receipt);
+  /* tänder 10 px breda och 6 px djupa */
+  -webkit-mask: conic-gradient(from -45deg at 50% 100%, #000 90deg, transparent 0) 0 0 / 10px 100% repeat-x;
+  mask: conic-gradient(from -45deg at 50% 100%, #000 90deg, transparent 0) 0 0 / 10px 100% repeat-x;
+  pointer-events: none;
 }
 
 /* --- Biljetten: två glaslappar med hack och perforering. Ett filter på
@@ -1100,10 +1124,7 @@ html[data-lg='off'] [data-glide='track'] {
   box-shadow: var(--liquid-edge);
 }
 
-/* --- Laddningen: en utskrift på en glaslapp ------------------------------- */
-.printing {
-  border-radius: var(--r-lg);
-}
+/* --- Laddningen: en utskrift på kvittopapper ------------------------------ */
 .printing__label {
   border-bottom-color: var(--control-line);
 }
@@ -1345,6 +1366,245 @@ html[data-lg='off'] [data-glide='track'] {
   }
   .site .bq-btn--sm {
     min-height: 44px;
+  }
+}
+
+/* ==========================================================================
+   Kvittolooken: typ, färgroller, menyn, stämpeln och rörelsens slutpunkter
+   ========================================================================== */
+
+/* --- Textroller: beskrivningar, allergener och meta läses tydligt lägre än
+   namnen. Vinrött bara för stämpeln och Slutsålt. ------------------------- */
+:root,
+:root[data-theme='light'] {
+  --muted: #6b5d52;
+  --wine: #350001;
+}
+:root[data-theme='dark'] {
+  --muted: #b8a898;
+  --wine: #c98a8a;
+}
+:root[data-theme='dark'] .opening-hours-modal-panel {
+  --muted: #6b5d52;
+  --wine: #350001;
+}
+.dish-allergens,
+.dish .menu-section-hours,
+.evenemang-item__when,
+.cart-note {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+/* --- Typsnitt och skala: Bricolage för rubriker, Plus Jakarta för text,
+   Martian Mono för det skrivaren skriver, Newsreader bara i herons rad.
+   Skala 12/14/16/20/28/40, heron 40-64. -------------------------------- */
+.hero-kicker {
+  font-family: var(--font);
+  font-weight: 500;
+}
+/* rubriken säger redan vilken sida det är: ingen serifrad ovanför */
+/* platsens namn på Boka bord (translate="no") säger något: det står kvar */
+.page-head .hero-kicker:not([translate='no']),
+.photo-hero .hero-kicker,
+.page-hero > .hero-kicker:not(:has(a)) {
+  display: none;
+}
+.site .home-hero h1 {
+  font-size: clamp(2.5rem, 1.6rem + 3.6vw, 4rem);
+}
+.page-head h1,
+.photo-hero h1,
+.page-hero h1,
+.page-prose h1 {
+  font-family: var(--display);
+  font-size: clamp(2rem, 1.4rem + 2vw, 2.5rem);
+  font-stretch: 100%;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+.menu-section-title,
+.menu-content-title {
+  font-size: 1.75rem;
+}
+.booking-step h2,
+.checkout-title,
+.catering-step-title {
+  font-size: 1.25rem;
+}
+
+/* --- Etiketter: meningsform, inte versaler. Versal mono bara där skrivaren
+   skriver på kvittot: öppettiderna i sidfoten och summorna. ------------- */
+.contact-form-field label,
+.site .contact-form-field label,
+.site .site-footer h3,
+.menu-heading,
+.booking-field > span:first-child,
+.booking-field > label:first-child,
+.category-sidebar-kicker,
+.category-dropdown-label,
+.party-label {
+  font: 500 0.8125rem/1.35 var(--font);
+  font-stretch: 100%;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+.menu-heading {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.page-prose h2,
+.page-prose .evenemang-item__title,
+.evenemang-page .evenemang-item__title {
+  font: 700 1.25rem/1.2 var(--display);
+  font-stretch: 100%;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  color: var(--ink);
+}
+.site .footer-hours li {
+  font: 500 0.75rem/1.5 var(--mono);
+  font-stretch: 87.5%;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.cart-total > :last-child,
+.order-mobile-bar-total {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+/* Kupongens stubbe står på restaurangens färg: etiketten i stubbens egen
+   textfärg, inte sajtens dämpade grå. */
+.offer-stub-label {
+  color: inherit;
+}
+
+/* --- Slutsålt: vinröd text i en kontur, ingen fyllning ---------------- */
+.evenemang-item__meta .bq-chip--warning {
+  background: transparent;
+  color: var(--wine);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+/* --- Stämpeln: vinröd, det enda stället färgen syns -------------------- */
+.booking-status.stamp-ok,
+.booking-confirmation .booking-status {
+  color: var(--wine);
+}
+
+/* --- Rätter utan foto: ingen bokstavsplatta, namnen i en kolumn ---------- */
+.plate:has(.plate-initial) {
+  display: none;
+}
+.dish:has(.plate-initial) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+/* en sektion med både foton och inga foton: tom ränna, namnen i linje */
+.menu-section:has(.plate img) .dish:has(.plate-initial) {
+  grid-template-columns: 76px minmax(0, 1fr) auto;
+}
+.menu-section:has(.plate img) .dish:has(.plate-initial)::before {
+  content: '';
+}
+
+/* --- Öppettiderna växer ur knappen som öppnade dem ---------------------
+   --origin-x/-y sätts från knappen (CustomerLayout); panelen står mitt i
+   fönstret, så punkten räknas om till panelens egen ruta. Stängningen är
+   site-kit:s (panelen tas bort direkt). */
+.opening-hours-modal-panel:not(.dish-sheet, .option-picker) {
+  transform-origin:
+    calc(var(--origin-x, 50vw) - 50vw + 50%)
+    calc(var(--origin-y, 50vh) - 50vh + 50%);
+  animation: hours-in 260ms var(--ease-out) both;
+}
+.opening-hours-modal-backdrop {
+  animation: fade-in var(--m-ui) var(--ease-out) both;
+}
+@keyframes hours-in {
+  from { opacity: 0; transform: scale(0.94) translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* --- Glidpillen: 280 ms med ease-in-out, och en liten tryckning medan den
+   rör sig (data-glide-moving, shared/glide.ts). Texten trycks inte. ------- */
+[data-glide][data-glide-placed]::before {
+  transition:
+    translate 280ms var(--ease-move),
+    width 280ms var(--ease-move),
+    height 280ms var(--ease-move),
+    scale var(--m-press) var(--ease-out),
+    opacity var(--m-fast) var(--ease-out);
+}
+[data-glide][data-glide-moving]::before {
+  scale: 1 0.92;
+}
+
+/* --- Dagraden: kanten tonar ut när det finns fler dagar, och dagarna
+   snäpper på plats (data-scroll-end, shared/flowMotion.ts). ------------ */
+.booking-dates {
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 16px;
+}
+.booking-dates > .date-tile {
+  scroll-snap-align: start;
+}
+.booking-dates[data-scroll-end='false'] {
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 32px), transparent);
+}
+html[dir='rtl'] .booking-dates[data-scroll-end='false'] {
+  -webkit-mask-image: linear-gradient(270deg, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(270deg, #000 calc(100% - 32px), transparent);
+}
+
+/* --- Knappar: ingen förflyttning vid hover, bara bakgrunden byts --------- */
+.action {
+  translate: none;
+}
+
+/* --- Telefon: rätternas namn, beloppen och länkarna går att träffa -------- */
+@media (max-width: 760px) {
+  .bq-bar__item,
+  .site .open-chip,
+  .site-footer-legal a {
+    min-height: 44px;
+  }
+  .site-footer-legal {
+    row-gap: 4px;
+  }
+  .dish-open,
+  .site-main p > a {
+    position: relative;
+  }
+  .dish-open::after,
+  .site-main p > a::after {
+    content: '';
+    position: absolute;
+    inset: -11px 0;
+  }
+  /* sidfotens telefon och e-post: en rad var, 44 px, 4 px emellan */
+  .site .site-footer p:has(> a) {
+    margin-block: 0 4px;
+  }
+  .site .site-footer p > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .opening-hours-modal-panel:not(.dish-sheet, .option-picker) {
+    animation: fade-in 120ms linear both;
+  }
+  [data-glide][data-glide-placed]::before {
+    transition: translate 160ms linear, width 160ms linear, height 160ms linear;
+  }
+  [data-glide][data-glide-moving]::before {
+    scale: none;
   }
 }
 

@@ -7,7 +7,6 @@ import {
   OpeningHoursModal,
   PhoneLink,
   Select,
-  SkelCard,
   SoundToggle,
   ThemeToggle,
   openStatus,
@@ -17,6 +16,23 @@ import {
 } from '@booqy/site-kit'
 import { BooqyWordmark } from './BooqyWordmark'
 import { useHeaderFit } from './headerFit'
+import { PrintingReceipt } from './PrintingReceipt'
+
+/** Öppettiderna växer ur knappen som öppnade dem: knappens mitt i fönstret (booqy-look.css). */
+function setOrigin(from: Element | null) {
+  if (!from) return
+  const r = from.getBoundingClientRect()
+  const root = document.documentElement.style
+  root.setProperty('--origin-x', `${Math.round(r.left + r.width / 2)}px`)
+  root.setProperty('--origin-y', `${Math.round(r.top + r.height / 2)}px`)
+}
+
+/** Punkten gäller bara den öppning den sattes för: nästa öppning (eller rättens dialog) börjar i mitten. */
+function clearOrigin() {
+  const root = document.documentElement.style
+  root.removeProperty('--origin-x')
+  root.removeProperty('--origin-y')
+}
 
 /**
  * Kundsajtens skal: ett band i restaurangens färg med namn/logga, menyn,
@@ -194,6 +210,7 @@ export function CustomerLayout() {
             ref={brandRef}
             className="site-header-brand"
             to="/"
+            viewTransition
             aria-label={`${tenant.name} - startsida`}
             title={tenant.name}
             onClick={closeMenu}
@@ -213,7 +230,7 @@ export function CustomerLayout() {
             <ul ref={navListRef}>
               {NAV.map((item) => (
                 <li key={item.to}>
-                  <NavLink to={item.to}>{item.label}</NavLink>
+                  <NavLink to={item.to} viewTransition>{item.label}</NavLink>
                 </li>
               ))}
             </ul>
@@ -228,7 +245,10 @@ export function CustomerLayout() {
             aria-hidden={chipInRow ? undefined : true}
             inert={!chipInRow}
             title={chipShortNow ? status.text : undefined}
-            onClick={() => setHoursOpen(true)}
+            onClick={(e) => {
+              setOrigin(e.currentTarget)
+              setHoursOpen(true)
+            }}
           >
             <span className="open-chip-dot" aria-hidden="true" />
             <span className="open-chip-text open-chip-text--full" ref={chipFullRef}>{status.text}</span>
@@ -294,7 +314,7 @@ export function CustomerLayout() {
           <ul className="mobile-drawer-list">
             {NAV.map((item) => (
               <li key={item.to}>
-                <Link to={item.to} onClick={closeMenu}>
+                <Link to={item.to} onClick={closeMenu} viewTransition>
                   {item.label}
                 </Link>
               </li>
@@ -303,7 +323,8 @@ export function CustomerLayout() {
               <button
                 type="button"
                 className={`mobile-drawer-hours-trigger${status.open ? ' is-open' : ''}`}
-                onClick={() => {
+                onClick={(e) => {
+                  setOrigin(e.currentTarget)
                   closeMenu()
                   setHoursOpen(true)
                 }}
@@ -325,11 +346,17 @@ export function CustomerLayout() {
         )}
       </aside>
 
-      <OpeningHoursModal open={hoursOpen} onClose={() => setHoursOpen(false)} />
+      <OpeningHoursModal
+        open={hoursOpen}
+        onClose={() => {
+          clearOrigin()
+          setHoursOpen(false)
+        }}
+      />
 
       <main className="site-main">
         <div className="page" key={`${current.locationId}:${pathname}`}>
-          <Suspense fallback={<SkelCard label="Hämtar sidan" />}>
+          <Suspense fallback={<PrintingReceipt label="Hämtar sidan" />}>
             <Outlet />
           </Suspense>
         </div>
@@ -367,9 +394,9 @@ export function CustomerLayout() {
             {legal.orgNumber ? <> · org.nr <span translate="no">{legal.orgNumber}</span></> : null}
           </p>
           <nav className="site-footer-legal" aria-label="Juridiskt">
-            <Link to="/integritetspolicy">Integritetspolicy</Link>
-            <Link to="/cookies">Cookies</Link>
-            {tenant.features.reservations && <Link to="/bokningsvillkor">Bokningsvillkor</Link>}
+            <Link to="/integritetspolicy" viewTransition>Integritetspolicy</Link>
+            <Link to="/cookies" viewTransition>Cookies</Link>
+            {tenant.features.reservations && <Link to="/bokningsvillkor" viewTransition>Bokningsvillkor</Link>}
           </nav>
           <SoundToggle className="site-footer-sound" />
           <p className="site-footer-credit">Drivs av <span translate="no"><BooqyWordmark className="site-footer-booqy" /></span></p>

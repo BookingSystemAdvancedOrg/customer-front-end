@@ -65,4 +65,44 @@ describe('KontaktPage', () => {
     await user.click(screen.getByRole('button', { name: 'Kopiera adressen' }))
     expect(screen.getByRole('status')).toHaveTextContent('Kunde inte kopiera. Markera adressen och kopiera den själv.')
   })
+
+  it('goes back to the first empty field with what to fill in, in the Booqy look instead of the browser bubble', async () => {
+    const user = userEvent.setup()
+    const assign = { href: '' }
+    vi.stubGlobal('location', assign)
+    render(<WithSite><KontaktPage /></WithSite>)
+
+    const send = screen.getByRole('button', { name: 'Öppna i e-postprogrammet' })
+    expect(send.closest('form')).toHaveAttribute('novalidate')
+    await user.click(send)
+    const nameField = screen.getByLabelText('Namn')
+    expect(nameField).toHaveFocus()
+    expect(nameField).toHaveAttribute('aria-invalid', 'true')
+    expect(nameField).toHaveAccessibleDescription('Fyll i ditt namn.')
+    expect(assign.href).toBe('')
+
+    await user.type(nameField, 'Anna')
+    expect(nameField).not.toHaveAttribute('aria-invalid')
+    await user.type(screen.getByLabelText('E-post'), 'anna')
+    await user.click(send)
+    expect(screen.getByLabelText('E-post')).toHaveFocus()
+    expect(screen.getByText('Kontrollera e-postadressen.')).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('E-post'), '@example.se')
+    await user.click(send)
+    expect(screen.getByRole('combobox', { name: 'Ämne' })).toHaveFocus()
+    expect(screen.getByText('Välj ett ämne.')).toBeInTheDocument()
+    expect(assign.href).toBe('')
+  })
+
+  it('keeps the explanation in an (i) tooltip next to the button, not as a line on the page', async () => {
+    const user = userEvent.setup()
+    render(<WithSite><KontaktPage /></WithSite>)
+    expect(screen.queryByText('Hör av dig')).toBeNull()
+    const info = screen.getByRole('button', { name: 'Hur skickas meddelandet?' })
+    expect(info).toHaveAccessibleDescription('Skriv ditt meddelande här, så öppnas det i ditt e-postprogram.')
+    expect(info).toHaveAttribute('aria-expanded', 'false')
+    await user.click(info)
+    expect(info).toHaveAttribute('aria-expanded', 'true')
+  })
 })

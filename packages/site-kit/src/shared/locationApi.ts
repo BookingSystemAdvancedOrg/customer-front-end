@@ -220,34 +220,73 @@ function addDays(iso: string, n: number): string {
  * det är bara onlinebokningen som är full. Ett pass som går över midnatt
  * (t.ex. 18:00-02:00) räknas som öppet efter midnatt.
  */
+/** Tidszonens nu, med Stockholm när tidszonen är okänd. */
+function zonedOrDefault(now: Date, timeZone: string) {
+  try {
+    return zonedNow(now, timeZone)
+  } catch {
+    return zonedNow(now, 'Europe/Stockholm')
+  }
+}
+
+/**
+ * Passen ett visst datum: avvikande dag (stängt / andra tider) före
+ * veckoschemat; en dag med fullbokade pass (closedIntervals) följer schemat.
+ */
+function rangesOn(
+  hours: BusinessHours,
+  special: Map<string, PublicSpecialDay>,
+  date: string,
+  day: Weekday,
+): DayHoursRange[] {
+  const s = special.get(date)
+  if (s?.closedIntervals?.length) return hours[day] ?? []
+  if (s?.kind === 'closed') return []
+  if (s?.kind === 'hours') return s.intervals ?? []
+  return hours[day] ?? []
+}
+
+/** Gårdagens pass som går över midnatt, som pass från 00:00 i dag. */
+function spillFrom(yesterday: DayHoursRange[]): DayHoursRange[] {
+  return yesterday
+    .filter((r) => r.closesAt < r.opensAt)
+    .map((r) => ({ opensAt: '00:00', closesAt: r.closesAt }))
+}
+
+/**
+ * Dagens öppettider i platsens tidszon, med samma regler som openStatus:
+ * avvikande dagar, fullbokade pass och gårdagens pass över midnatt (först,
+ * som 00:00-02:00). Tom lista = stängt i dag.
+ */
+export function todayHours(
+  hours: BusinessHours,
+  specialDays: PublicSpecialDay[] = [],
+  timeZone = 'Europe/Stockholm',
+  now: Date = new Date(),
+): DayHoursRange[] {
+  const zoned = zonedOrDefault(now, timeZone)
+  const special = new Map(specialDays.map((d) => [d.date, d]))
+  const dayIndex = JS_DAY.indexOf(zoned.day)
+  const today = rangesOn(hours, special, zoned.date, zoned.day)
+  const spill = spillFrom(rangesOn(hours, special, addDays(zoned.date, -1), JS_DAY[(dayIndex + 6) % 7]))
+  return [...spill, ...[...today].sort((a, b) => a.opensAt.localeCompare(b.opensAt))]
+}
+
 export function openStatus(
   hours: BusinessHours,
   specialDays: PublicSpecialDay[] = [],
   timeZone = 'Europe/Stockholm',
   now: Date = new Date(),
 ): OpenStatus {
-  let zoned
-  try {
-    zoned = zonedNow(now, timeZone)
-  } catch {
-    zoned = zonedNow(now, 'Europe/Stockholm')
-  }
+  const zoned = zonedOrDefault(now, timeZone)
   const special = new Map(specialDays.map((d) => [d.date, d]))
-  const rangesFor = (date: string, day: Weekday): DayHoursRange[] => {
-    const s = special.get(date)
-    if (s?.closedIntervals?.length) return hours[day] ?? []
-    if (s?.kind === 'closed') return []
-    if (s?.kind === 'hours') return s.intervals ?? []
-    return hours[day] ?? []
-  }
+  const rangesFor = (date: string, day: Weekday): DayHoursRange[] => rangesOn(hours, special, date, day)
   const dayIndex = JS_DAY.indexOf(zoned.day)
   const today = rangesFor(zoned.date, zoned.day)
   const yesterday = rangesFor(addDays(zoned.date, -1), JS_DAY[(dayIndex + 6) % 7])
 
   // Gårdagens pass som går över midnatt.
-  const spill = yesterday
-    .filter((r) => r.closesAt < r.opensAt)
-    .map((r) => ({ opensAt: '00:00', closesAt: r.closesAt }))
+  const spill = spillFrom(yesterday)
   for (const r of spill) {
     if (zoned.time >= r.opensAt && zoned.time < r.closesAt) return { open: true, text: `Öppet till ${r.closesAt}` }
   }

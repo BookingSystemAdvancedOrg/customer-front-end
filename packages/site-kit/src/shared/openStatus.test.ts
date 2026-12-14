@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { openStatus } from './locationApi'
+import { openStatus, todayHours } from './locationApi'
 
 // 2026-10-19 är en måndag. Tider i Stockholm (UTC+2 i oktober före omställningen).
 const at = (iso: string) => new Date(iso)
@@ -51,5 +51,32 @@ describe('openStatus', () => {
   })
   it('inga tider alls', () => {
     expect(openStatus({}, [], 'Europe/Stockholm', at('2026-10-19T12:00:00Z'))).toEqual({ open: false, text: 'Stängt' })
+  })
+})
+
+describe('todayHours', () => {
+  it('veckodagens tider', () => {
+    expect(todayHours(hours, [], 'Europe/Stockholm', at('2026-10-19T12:00:00Z'))).toEqual([{ opensAt: '11:00', closesAt: '22:00' }])
+  })
+  it('stängd dag i schemat ger en tom lista', () => {
+    expect(todayHours(hours, [], 'Europe/Stockholm', at('2026-10-21T12:00:00Z'))).toEqual([])
+  })
+  it('avvikande stängd dag', () => {
+    expect(todayHours(hours, [{ date: '2026-10-19', kind: 'closed' }], 'Europe/Stockholm', at('2026-10-19T12:00:00Z'))).toEqual([])
+  })
+  it('avvikande tider', () => {
+    const special = [{ date: '2026-10-19', kind: 'hours' as const, intervals: [{ opensAt: '16:00', closesAt: '20:00' }] }]
+    expect(todayHours(hours, special, 'Europe/Stockholm', at('2026-10-19T12:00:00Z'))).toEqual([{ opensAt: '16:00', closesAt: '20:00' }])
+  })
+  it('fullbokade pass följer schemat', () => {
+    const special = [{ date: '2026-10-19', kind: 'hours' as const, closedIntervals: [{ opensAt: '11:00', closesAt: '14:00' }] }]
+    expect(todayHours(hours, special, 'Europe/Stockholm', at('2026-10-19T12:00:00Z'))).toEqual([{ opensAt: '11:00', closesAt: '22:00' }])
+  })
+  it('gårdagens pass över midnatt står först', () => {
+    // lördag 2026-10-24: fredagens 18:00-02:00 spiller över, lördagen själv har inga tider
+    expect(todayHours(hours, [], 'Europe/Stockholm', at('2026-10-24T10:00:00Z'))).toEqual([{ opensAt: '00:00', closesAt: '02:00' }])
+  })
+  it('okänd tidszon faller tillbaka på Stockholm', () => {
+    expect(todayHours(hours, [], 'Mars/Olympus', at('2026-10-19T12:00:00Z'))).toEqual([{ opensAt: '11:00', closesAt: '22:00' }])
   })
 })

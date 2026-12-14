@@ -51,6 +51,7 @@ export {
   getPublicLocationInfo,
   openStatus,
   specialDayRows,
+  todayHours,
 } from './shared/locationApi'
 export type {
   BusinessHours,

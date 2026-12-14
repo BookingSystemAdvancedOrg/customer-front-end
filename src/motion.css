@@ -1,0 +1,331 @@
+/* Rörelsen på gästsajten: en skrivare och en pass. Papper matas fram med en
+   kort ease-out, ett val landar med ett litet fysiskt tryck och slutet av
+   varje flöde stämplas. Alla tider och kurvor står här som tokens; resten av
+   src använder dem. Bara transform och opacity animeras (motion.test.ts).
+
+   Laddas före booqy-look.css (cursor.test.ts kräver att den filen är sist);
+   där en regel här måste vinna över booqy-look.css har den högre
+   specificitet (html ...). */
+
+:root {
+  --m-press: 90ms;
+  --m-fast: 140ms;
+  --m-ui: 220ms;
+  --m-panel: 300ms;
+  --m-exit: 140ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-move: cubic-bezier(0.65, 0, 0.35, 1);
+  /* En riktig fjäder (dämpning ca 0.8): liten översväng, sedan still. */
+  --spring: linear(0, 0.52 10%, 0.9 22%, 1.025 36%, 1.01 52%, 0.998 70%, 1);
+  --stagger: 40ms;
+}
+
+/* Äldre Safari (före 17.2) kan inte linear(): en kubisk kurva med samma
+   lilla översväng. */
+@supports not (transition-timing-function: linear(0, 1)) {
+  :root {
+    --spring: cubic-bezier(0.34, 1.3, 0.64, 1);
+  }
+}
+
+/* --- Sidbyten: View Transitions (React Router viewTransition) -------------
+   Den gamla sidan tonar bort snabbt, den nya matas upp från railen.
+   Sidhuvudet har ett eget namn och står still. */
+
+.site .site-header {
+  view-transition-name: site-header;
+}
+
+::view-transition-old(root) {
+  animation: vt-out 120ms var(--ease-in) both;
+}
+
+::view-transition-new(root) {
+  animation: vt-in 260ms var(--ease-out) both;
+}
+
+::view-transition-group(site-header) {
+  animation: none;
+}
+
+@keyframes vt-out {
+  to { opacity: 0; }
+}
+
+@keyframes vt-in {
+  from { opacity: 0; transform: translateY(12px); }
+}
+
+/* Delat element: Boka bord-knappen i heron blir sidans rubrik, och första
+   kvittot stiger upp efter den (följer med 40 ms senare). Samma för Beställ
+   mat till menyn. Ett namn finns bara på en sida i taget. */
+.home-hero .action[href='/boka-bord'],
+.page > .page-head:has(+ .booking) h1 {
+  view-transition-name: boka-cta;
+}
+
+.page > .booking > .booking-step:first-of-type {
+  view-transition-name: boka-card;
+}
+
+.home-hero .action[href='/bestall'] {
+  view-transition-name: bestall-cta;
+}
+
+.page .order-menu {
+  view-transition-name: bestall-card;
+}
+
+::view-transition-group(boka-cta),
+::view-transition-group(bestall-cta) {
+  animation-duration: var(--m-panel);
+  animation-timing-function: var(--ease-move);
+}
+
+::view-transition-old(boka-cta),
+::view-transition-new(boka-cta),
+::view-transition-old(bestall-cta),
+::view-transition-new(bestall-cta) {
+  /* text och knapp har olika proportioner: tona i stället för att sträcka */
+  height: 100%;
+  object-fit: none;
+  overflow: clip;
+}
+
+::view-transition-new(boka-card),
+::view-transition-new(bestall-card) {
+  animation: vt-card-in 300ms var(--ease-out) 40ms both;
+}
+
+::view-transition-old(boka-card),
+::view-transition-old(bestall-card) {
+  animation: vt-out 120ms var(--ease-in) both;
+}
+
+::view-transition-group(boka-card),
+::view-transition-group(bestall-card) {
+  animation: none;
+}
+
+@keyframes vt-card-in {
+  from { opacity: 0; transform: translateY(16px); }
+}
+
+/* Varje sidbyte matas fram med CSS: även bakåt/framåt i webbläsaren och
+   site-kit:s navigate() (Beställ till Kassan, bokningen till bekräftelsen),
+   som inte går genom en View Transition. Bara medan en View Transition
+   pågår står .page still, så att sidan inte rör sig två gånger.
+   `backwards`, inte `both` (se site.css): en kvarliggande transform gör
+   .page till referens för position: fixed inuti. Egna namn (m-*) så att
+   site-kit:s keyframes (world.css) inte skrivs över. */
+.page {
+  animation: m-page-in 260ms var(--ease-out) backwards;
+}
+
+html:active-view-transition .page {
+  animation: none;
+}
+
+@keyframes m-page-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* --- Kvittona matas fram, i läsordning -----------------------------------
+   260 ms och 10 px; syskonen 40 ms efter varandra, från det sjunde samma
+   start, så att hela kaskaden håller sig under 300 ms. Klasserna finns från
+   början, så animationen spelas när kortet monteras, inte vid varje val. */
+
+@keyframes m-drop {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+
+.menu,
+.order-menu,
+.order-cart,
+.booking-step,
+.booking-confirmation,
+.catering-details,
+.contact-form,
+.checkout,
+.catering-request > section,
+.page > .booking > .booking-step,
+.evenemang-list > li,
+.menu-section,
+.page-prose > * {
+  animation: m-drop 260ms var(--ease-out) backwards;
+}
+
+/* prosakortet tonar in; raderna i det matas fram var för sig */
+.page-prose {
+  animation: fade-in 200ms var(--ease-out) backwards;
+}
+
+:is(.page > .booking > .booking-step, .evenemang-list > li, .menu-section, .page-prose > *):nth-child(1) { animation-delay: 0ms; }
+:is(.page > .booking > .booking-step, .evenemang-list > li, .menu-section, .page-prose > *):nth-child(2) { animation-delay: calc(var(--stagger) * 1); }
+:is(.page > .booking > .booking-step, .evenemang-list > li, .menu-section, .page-prose > *):nth-child(3) { animation-delay: calc(var(--stagger) * 2); }
+:is(.page > .booking > .booking-step, .evenemang-list > li, .menu-section, .page-prose > *):nth-child(4) { animation-delay: calc(var(--stagger) * 3); }
+:is(.page > .booking > .booking-step, .evenemang-list > li, .menu-section, .page-prose > *):nth-child(5) { animation-delay: calc(var(--stagger) * 4); }
+:is(.page > .booking > .booking-step, .evenemang-list > li, .menu-section, .page-prose > *):nth-child(n + 6) { animation-delay: calc(var(--stagger) * 5); }
+
+.order-cart {
+  animation-delay: var(--stagger);
+}
+
+/* --- Tryck: ett litet fysiskt tryck på allt man trycker på ---------------
+   In på 90 ms, släpp tillbaka med fjädern. Bara transform. */
+
+html :is(.action, .btn, .bq-btn, .date-tile, .booking-times .filter-pill, .chip, .site-header-nav a, .party-btn, .open-chip) {
+  transition-property: transform, background-color, color, box-shadow, opacity;
+  transition-duration: 160ms, var(--m-fast), var(--m-fast), var(--m-fast), var(--m-fast);
+  transition-timing-function: var(--spring), var(--ease-out), var(--ease-out), var(--ease-out), var(--ease-out);
+}
+
+html :is(.action, .btn, .bq-btn, .date-tile, .booking-times .filter-pill, .chip, .site-header-nav a, .party-btn, .open-chip):active:not(:disabled, [aria-disabled='true']) {
+  transform: scale(0.97);
+  transition-duration: var(--m-press);
+  transition-timing-function: var(--ease-out);
+}
+
+/* --- Val som landar: dag och tid ------------------------------------------ */
+
+@keyframes picked {
+  0% { transform: scale(0.96); }
+  55% { transform: scale(1.02); }
+  100% { transform: scale(1); }
+}
+
+.date-tile.active,
+.date-tile[aria-pressed='true'],
+.booking-times .filter-pill.active {
+  animation: picked 180ms var(--ease-out);
+}
+
+/* --- Siffror som rullar (shared/rollNumbers.ts) --------------------------- */
+
+[data-roll] {
+  display: inline-block;
+}
+
+[data-roll='up'] {
+  animation: roll-up var(--m-ui) var(--ease-out);
+}
+
+[data-roll='down'] {
+  animation: roll-down var(--m-ui) var(--ease-out);
+}
+
+@keyframes roll-up {
+  from { opacity: 0; transform: translateY(55%); }
+}
+
+@keyframes roll-down {
+  from { opacity: 0; transform: translateY(-55%); }
+}
+
+/* --- Stämpeln i slutet av flödet: landar, och bläcket sprider sig ---------- */
+
+@keyframes m-thunk {
+  0% { transform: scale(1.18) rotate(-4deg); opacity: 0; }
+  60% { transform: scale(0.97) rotate(-4deg); opacity: 1; }
+  100% { transform: scale(1) rotate(-4deg); opacity: 1; }
+}
+
+@keyframes ink-ring {
+  0% { transform: scale(0.9); opacity: 0.7; }
+  100% { transform: scale(1.04); opacity: 0; }
+}
+
+.booking-status {
+  position: relative;
+  animation: m-thunk 320ms var(--ease-out) both;
+}
+
+.booking-status::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border: 1px solid currentColor;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  animation: ink-ring 240ms var(--ease-out) 190ms both;
+}
+
+/* --- Välkomstkupongen: in med fjädern, ingen vridning eller glans -------- */
+
+@keyframes m-offer-in {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: none; }
+}
+
+.offer-card {
+  animation: m-offer-in 360ms var(--spring) both;
+}
+
+.offer-submit::after {
+  animation: none;
+  display: none;
+}
+
+/* --- Mindre rörelse: bara toningar, eller inget ---------------------------
+   Ett block för hela src: varje rörelse ovan blir en kort toning (120 ms
+   linjär) eller ingenting. */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-old(boka-card),
+  ::view-transition-old(bestall-card) {
+    animation: vt-out 120ms linear both;
+  }
+
+  ::view-transition-new(root),
+  ::view-transition-new(boka-card),
+  ::view-transition-new(bestall-card) {
+    animation: fade-in 120ms linear both;
+  }
+
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+  }
+
+  .page,
+  .menu,
+  .order-menu,
+  .order-cart,
+  .booking-step,
+  .booking-confirmation,
+  .catering-details,
+  .contact-form,
+  .checkout,
+  .catering-request > section,
+  .page > .booking > .booking-step,
+  .evenemang-list > li,
+  .menu-section,
+  .page-prose,
+  .page-prose > *,
+  .offer-card {
+    animation: fade-in 120ms linear backwards !important;
+  }
+
+  .booking-status {
+    animation: fade-in 120ms linear both !important;
+  }
+
+  .booking-status::after,
+  .date-tile.active,
+  .date-tile[aria-pressed='true'],
+  .booking-times .filter-pill.active,
+  [data-roll] {
+    animation: none !important;
+  }
+
+  html :is(.action, .btn, .bq-btn, .date-tile, .booking-times .filter-pill, .chip, .site-header-nav a, .party-btn, .open-chip):active:not(:disabled, [aria-disabled='true']) {
+    transform: none;
+  }
+}

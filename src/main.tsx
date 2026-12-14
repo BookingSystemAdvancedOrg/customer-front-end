@@ -1,10 +1,12 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
+import { RouterProvider, createBrowserRouter } from 'react-router-dom'
 import { SiteProvider, configureSiteKit, installSound } from '@booqy/site-kit'
 import { installLiquidGlass } from '@booqy/brand'
 import { GLASS_REGISTRY } from './shared/glass'
 import { installGlide } from './shared/glide'
+import { installFlowMotion } from './shared/flowMotion'
+import { installRollNumbers } from './shared/rollNumbers'
 import { startUpdateNotice } from './shared/updateNotice'
 import sansUrl from './assets/fonts/plus-jakarta-sans-latin.woff2?url'
 import martianUrl from './assets/fonts/martian-mono.woff2?url'
@@ -13,6 +15,8 @@ import '@booqy/brand/styles.css'
 import '@booqy/site-kit/styles.css'
 import './index.css'
 import './site.css'
+// Rörelsens tokens och regler; före booqy-look.css, som ska vara sist (cursor.test.ts).
+import './motion.css'
 import './booqy-look.css'
 
 configureSiteKit({
@@ -25,17 +29,29 @@ configureSiteKit({
 
 installSound()
 installGlide()
+installFlowMotion()
+installRollNumbers()
 // Riktigt glas på sajtens ytor (ingen oskärpa): registret i shared/glass.ts.
 installLiquidGlass({ registry: GLASS_REGISTRY, watch: ['data-glide'] })
 // "Ny version finns" efter en deploy (bara i bygget, inte i npm run dev).
 if (import.meta.env.PROD) startUpdateNotice()
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <BrowserRouter>
+// En datarouter (inte BrowserRouter) så att länkarnas viewTransition gäller:
+// sidbytena går genom View Transitions (motion.css). Sidorna själva står
+// som förut i App (<Routes>) under en enda splat-route.
+const router = createBrowserRouter([
+  {
+    path: '*',
+    element: (
       <SiteProvider>
         <App />
       </SiteProvider>
-    </BrowserRouter>
+    ),
+  },
+])
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <RouterProvider router={router} />
   </StrictMode>,
 )

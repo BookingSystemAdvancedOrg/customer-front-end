@@ -6,6 +6,11 @@ CSS variable or class name a site styles) is a major version.
 
 ## Unreleased
 
+- (site-kit next) New export `todayHours(hours, specialDays, timeZone, now)`:
+  today's opening hours in the location's time zone, with the same rules as
+  `openStatus` (special days, fully booked days follow the schedule,
+  yesterday's overnight hours first as `00:00-02:00`). `openStatus` now uses
+  the same helpers.
 - (site-kit next) Catering BankID follows the API's signing rules: a sign answer
   `{status: 'complete', request}` (the guest's earlier order was signed in
   the app and is recorded now) shows the signed offer at once; 409

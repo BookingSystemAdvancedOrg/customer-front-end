@@ -351,12 +351,14 @@
   background: var(--scrim);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 220ms var(--ease);
+  /* stänger: snabbt ut */
+  transition: opacity 120ms var(--ease-in);
 }
 
 .mobile-drawer-backdrop--visible {
   opacity: 1;
   pointer-events: auto;
+  transition: opacity var(--m-ui) var(--ease-out);
 }
 
 .mobile-drawer {
@@ -371,7 +373,8 @@
   padding: 12px 16px 24px;
   transform: translateX(100%);
   visibility: hidden;
-  transition: transform 320ms var(--spring), visibility 0s linear 320ms;
+  /* stänger på halva tiden, med ease-in; synligheten släpps när arket är ute */
+  transition: transform 150ms var(--ease-in), visibility 0s linear 150ms;
 }
 
 html[dir='rtl'] .mobile-drawer:not(.mobile-drawer--open) {
@@ -381,7 +384,52 @@ html[dir='rtl'] .mobile-drawer:not(.mobile-drawer--open) {
 .mobile-drawer--open {
   transform: none;
   visibility: visible;
-  transition: transform 320ms var(--spring);
+  transition: transform var(--m-panel) var(--ease-out);
+}
+
+/* Länkarna glider in efter arket, 30 ms efter varandra (högst sex steg).
+   Bara övergångar: ett snabbt nytt tryck vänder från där de är. */
+.mobile-drawer-list > li {
+  opacity: 0;
+  transform: translateX(16px);
+  transition: opacity 120ms var(--ease-in), transform 120ms var(--ease-in);
+}
+
+html[dir='rtl'] .mobile-drawer:not(.mobile-drawer--open) .mobile-drawer-list > li {
+  transform: translateX(-16px);
+}
+
+.mobile-drawer--open .mobile-drawer-list > li {
+  opacity: 1;
+  transform: none;
+  transition: opacity var(--m-ui) var(--ease-out), transform var(--m-ui) var(--ease-out);
+}
+
+.mobile-drawer--open .mobile-drawer-list > li:nth-child(2) { transition-delay: 30ms; }
+.mobile-drawer--open .mobile-drawer-list > li:nth-child(3) { transition-delay: 60ms; }
+.mobile-drawer--open .mobile-drawer-list > li:nth-child(4) { transition-delay: 90ms; }
+.mobile-drawer--open .mobile-drawer-list > li:nth-child(5) { transition-delay: 120ms; }
+.mobile-drawer--open .mobile-drawer-list > li:nth-child(n + 6) { transition-delay: 150ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-drawer,
+  .mobile-drawer--open {
+    transform: none;
+    opacity: 0;
+    transition: opacity 120ms linear, visibility 0s linear 120ms;
+  }
+
+  .mobile-drawer--open {
+    opacity: 1;
+    transition: opacity 120ms linear;
+  }
+
+  .mobile-drawer-list > li,
+  .mobile-drawer--open .mobile-drawer-list > li {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
 }
 
 .mobile-drawer-list {
@@ -781,14 +829,11 @@ html[dir='rtl'] .mobile-drawer:not(.mobile-drawer--open) {
   font-variant-numeric: tabular-nums;
 }
 
-/* Sidorna trycks fram: ett kort fall från railen, kvittona faller efter.
+/* Sidorna matas fram (motion.css: View Transitions, annars .page page-in).
    `backwards`, inte `both`: med `both` ligger en transform kvar på .page
    när animationen är slut, och då hamnar fasta element inuti (brickans
    knapp på mobilen, position: fixed) längst ner på sidan i stället för
    längst ner i fönstret. */
-.page {
-  animation: page-in 520ms var(--ease) backwards;
-}
 
 /* --- Header: bandet i restaurangens färg -------------------------------- */
 
@@ -987,7 +1032,6 @@ html[dir='rtl'] .mobile-drawer:not(.mobile-drawer--open) {
   max-width: 34rem;
   margin: 0 auto clamp(28px, 4vw, 48px);
   padding: clamp(20px, 3vw, 28px) clamp(20px, 3vw, 28px) calc(24px + var(--tooth-h));
-  animation: drop 640ms var(--ease) backwards;
 }
 
 .contact-form-field label {
@@ -1046,12 +1090,6 @@ html[dir='rtl'] .mobile-drawer:not(.mobile-drawer--open) {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-
-.page {
-    animation: none !important;
-  }
-}
 
 .site-header :focus-visible,
 .home-hero :focus-visible {
@@ -1136,5 +1174,373 @@ html[dir='rtl'] .mobile-drawer:not(.mobile-drawer--open) {
     justify-content: center;
     padding-inline: 0;
     width: 44px;
+  }
+}
+
+/* ==========================================================================
+   Kvittona: laddningen, dagens kvitto i heron, formulärets fel och (i)
+   ========================================================================== */
+
+/* --- Laddningen: site-kit:s utskrift (.printing), samma kvitto som när
+   data laddas. Här bara fördröjningen (shared/PrintingReceipt.tsx): en snabb
+   sida blinkar inte. */
+.receipt-delay {
+  visibility: hidden;
+  animation: receipt-show 1ms linear var(--print-delay, 0ms) forwards;
+}
+
+@keyframes receipt-show {
+  to { visibility: visible; }
+}
+
+/* --- Startsidan: status och adress ------------------------------------------
+   Telefon: under varandra. Bredare: på en rad, med en punkt emellan. */
+.home-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 4px;
+  margin-top: 18px;
+}
+
+.home-hero-meta > p {
+  margin: 0;
+}
+
+@media (min-width: 561px) {
+  .home-hero-meta .home-hero-address::before {
+    content: '·';
+    content: '·' / '';
+    margin-inline-end: 8px;
+  }
+}
+
+@media (max-width: 560px) {
+  .home-hero-meta {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* --- Dagens kvitto i heron (utan foto) ---------------------------------- */
+.home-hero--today {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.today-receipt {
+  /* springan: kvittot matas ut under den övre kanten */
+  overflow: hidden;
+  padding: 0 24px 28px;
+  margin-inline-end: clamp(22px, 4vw, 56px);
+  rotate: -2deg;
+}
+
+.today-receipt-paper {
+  --receipt: var(--paper);
+  position: relative;
+  width: 260px;
+  padding: 18px 20px 16px;
+  background: var(--receipt);
+  color: var(--print, var(--ink));
+  box-shadow: var(--shadow), inset 0 0 0 1px var(--receipt-line, rgb(58 36 24 / 0.08));
+  font: 500 0.8125rem/1.5 var(--mono);
+  font-stretch: 87.5%;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme='dark'] .today-receipt-paper {
+  --receipt: #2a211c;
+  color: var(--ink);
+}
+
+.today-receipt-paper::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  height: 6px;
+  background: var(--receipt);
+  -webkit-mask: conic-gradient(from -45deg at 50% 100%, #000 90deg, transparent 0) 0 0 / 10px 100% repeat-x;
+  mask: conic-gradient(from -45deg at 50% 100%, #000 90deg, transparent 0) 0 0 / 10px 100% repeat-x;
+}
+
+.today-receipt-paper.is-printing {
+  animation: today-feed 600ms steps(5, end) 200ms backwards;
+}
+
+@keyframes today-feed {
+  from { transform: translateY(-104%); }
+  to { transform: none; }
+}
+
+.today-receipt-head {
+  margin: 0 0 10px;
+  padding-bottom: 8px;
+  border-bottom: 1.5px dashed var(--paper-line);
+  font-weight: 700;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.today-receipt-hours {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.today-receipt-hours li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.today-receipt-paper .today-receipt-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0;
+  color: inherit;
+  font-size: 0.8125rem;
+}
+
+.today-receipt-address {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-family: var(--font);
+}
+
+@media (max-width: 820px) {
+  .home-hero--today {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .today-receipt {
+    rotate: none;
+    margin: calc(-1 * clamp(12px, 3vw, 28px)) 0 0;
+    padding: 0 clamp(22px, 4vw, 56px) clamp(28px, 5vw, 44px);
+  }
+
+  .today-receipt-paper {
+    width: min(100%, 320px);
+  }
+}
+
+/* --- Kontakt: (i) bredvid knappen och fel i fältet ------------------------ */
+.contact-form-submit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.contact-form-submit > :first-child {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  text-align: center;
+}
+
+.contact-form-error {
+  margin: 2px 0 0;
+  color: var(--danger-ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.contact-form-field.is-invalid :is(input, textarea, .combo) {
+  outline: 1.5px solid var(--danger);
+  outline-offset: 0;
+}
+
+.contact-form-field[data-shake='a'] {
+  animation: field-shake-a 280ms var(--ease-out);
+}
+
+.contact-form-field[data-shake='b'] {
+  animation: field-shake-b 280ms var(--ease-out);
+}
+
+@keyframes field-shake-a {
+  0%, 100% { transform: none; }
+  16%, 50%, 84% { transform: translateX(-4px); }
+  33%, 67% { transform: translateX(4px); }
+}
+
+@keyframes field-shake-b {
+  0%, 100% { transform: none; }
+  16%, 50%, 84% { transform: translateX(-4px); }
+  33%, 67% { transform: translateX(4px); }
+}
+
+/* "Adressen är kopierad": texten tonar in och bocken ritas */
+.copy-btn-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  animation: fade-in var(--m-fast) var(--ease-out);
+}
+
+.copy-check {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  /* bocken sätts på plats med fjädern: bara transform och opacity */
+  transform-origin: 30% 70%;
+  animation: check-pop 220ms var(--spring) 60ms backwards;
+}
+
+@keyframes check-pop {
+  from { opacity: 0; transform: scale(0.4) rotate(-12deg); }
+}
+
+/* --- (i): förklaringen bakom en knapp (shared/InfoTip.tsx) --------------- */
+.info-tip {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.info-tip-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--muted);
+}
+
+.info-tip-btn:hover,
+.info-tip-btn[aria-expanded='true'] {
+  background: var(--wall-tint);
+  color: var(--ink);
+}
+
+.info-tip-btn svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.info-tip-pop {
+  position: absolute;
+  z-index: 30;
+  bottom: calc(100% + 6px);
+  inset-inline-end: 0;
+  width: max-content;
+  max-width: min(18rem, calc(100vw - 48px));
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--ink);
+  color: var(--bg);
+  font: 500 0.875rem/1.4 var(--font);
+  letter-spacing: 0;
+  text-transform: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transform-origin: 100% 100%;
+  transition: opacity var(--m-exit) var(--ease-in), transform var(--m-exit) var(--ease-in), visibility 0s linear var(--m-exit);
+  pointer-events: none;
+}
+
+.info-tip-pop.is-open {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity var(--m-ui) var(--ease-out), transform var(--m-ui) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .info-tip-btn:hover + .info-tip-pop {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    transition: opacity var(--m-ui) var(--ease-out) 300ms, transform var(--m-ui) var(--ease-out) 300ms;
+  }
+}
+
+/* Sidan finns inte: rubriken och (i) på en rad */
+.notfound-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.notfound-head h1 {
+  margin: 0;
+}
+
+.notfound-head .info-tip-pop {
+  bottom: auto;
+  top: calc(100% + 6px);
+  transform-origin: 100% 0;
+}
+
+/* --- Sidhuvudet: en skugga växer fram när sidan rullar under det --------- */
+.site .site-header-inner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  box-shadow: 0 10px 24px -14px rgb(26 18 14 / 0.45);
+  pointer-events: none;
+}
+
+@supports (animation-timeline: scroll()) {
+  .site .site-header-inner::after {
+    animation: header-depth linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 80px;
+  }
+}
+
+@keyframes header-depth {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* --- Bordet bakom innehållssidorna: ränderna lägger sig bakåt (bara
+   startsidan har hela rummet att bryta i heron). Bara opacitet. --------- */
+.site:not(:has(.home-hero)) .site-main::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--page-scrim);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .today-receipt-paper.is-printing {
+    animation: none;
+    transform: none;
+  }
+
+  .contact-form-field[data-shake] {
+    animation: none;
+  }
+
+  .copy-check {
+    animation: fade-in 120ms linear backwards;
+  }
+
+  .info-tip-pop,
+  .info-tip-pop.is-open {
+    transform: none;
   }
 }
