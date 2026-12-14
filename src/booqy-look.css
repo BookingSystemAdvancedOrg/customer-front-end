@@ -1512,8 +1512,10 @@ html[data-lg='off'] [data-glide='track'] {
 
 /* --- Öppettiderna växer ur knappen som öppnade dem ---------------------
    --origin-x/-y sätts från knappen (CustomerLayout); panelen står mitt i
-   fönstret, så punkten räknas om till panelens egen ruta. Stängningen är
-   site-kit:s (panelen tas bort direkt). */
+   fönstret, så punkten räknas om till panelens egen ruta. Stängd krymper
+   panelen tillbaka mot knappen och tonas bort (spegling av `hours-in`);
+   site-kit tar bort rutan när animationen är klar. Kitets utgång har
+   `!important`, så den här har det också och en mer specifik väljare. */
 .opening-hours-modal-panel:not(.dish-sheet, .option-picker) {
   transform-origin:
     calc(var(--origin-x, 50vw) - 50vw + 50%)
@@ -1526,6 +1528,13 @@ html[data-lg='off'] [data-glide='track'] {
 @keyframes hours-in {
   from { opacity: 0; transform: scale(0.94) translateY(-6px); }
   to { opacity: 1; transform: none; }
+}
+.opening-hours-modal-root--closing .opening-hours-modal-panel:not(.dish-sheet, .option-picker) {
+  animation: hours-out 180ms var(--ease-in) both !important;
+}
+@keyframes hours-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: scale(0.94) translateY(-6px); }
 }
 
 /* --- Glidpillen: 280 ms med ease-in-out, och en liten tryckning medan den

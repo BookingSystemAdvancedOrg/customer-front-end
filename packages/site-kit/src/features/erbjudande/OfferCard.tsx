@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useSite } from '../../shared/SiteContext'
 import { OFFER_CARD_KEY } from '../../shared/storageRegistry'
+import { prefersReducedMotion, useExit } from '../../shared/useExit'
 import { trackOfferView } from '../../shared/visits'
 import { validEmail } from '../boka/bookingApi'
 import { kronor } from '../bestall/orderApi'
@@ -29,10 +30,6 @@ function remember(value: Exclude<Memory, null>): void {
   }
 }
 
-function reducedMotion(): boolean {
-  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-}
-
 function isPhone(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 640px)').matches
 }
@@ -44,6 +41,8 @@ function isPhone(): boolean {
  * och får koden i mejlet. Stängt eller taget kortet visas inte igen under
  * besöket. Inga cookies; bara gästens eget val (stängt/tagit) sparas i
  * fliken (sessionStorage, se registret). Att kortet visats sparas inte.
+ * Stängt (eller bytt mot fliken vid sidbyte) glider kortet kort ned och
+ * tonas bort (`offer-card--closing`) innan det tas bort.
  */
 export function OfferCard() {
   const { config, location } = useSite()
@@ -64,6 +63,7 @@ export function OfferCard() {
   const [nudge, setNudge] = useState(0)
   const emailRef = useRef<HTMLInputElement>(null)
   const consentRef = useRef<HTMLInputElement>(null)
+  const cardRef = useRef<HTMLElement>(null)
   const counted = useRef(false)
   const titleId = useId()
   const hintId = useId()
@@ -138,7 +138,10 @@ export function OfferCard() {
     return () => window.removeEventListener('keydown', onKey)
   }, [view, close, titleId])
 
-  if (!offer || view === 'hidden' || !offerAllowedOn(pathname, offer.pages)) return null
+  const allowed = offer !== null && offerAllowedOn(pathname, offer.pages)
+  const { mounted, closing, resumed } = useExit(allowed && view === 'open', cardRef)
+
+  if (!offer) return null
 
   const terms = [
     'Gäller en gång',
@@ -146,19 +149,20 @@ export function OfferCard() {
     `koden gäller i ${offer.validDays} dagar`,
   ].filter(Boolean).join(', ')
 
-  if (view === 'tab') {
-    return (
-      <button type="button" className="offer-tab"
-        onClick={() => {
-          setTouched(true)
-          setView('open')
-          setOpenedOn(pathname)
-        }}
-        aria-label={`Öppna erbjudandet: ${offer.percent} % rabatt`}>
-        <span aria-hidden="true">{offer.percent} %</span>
-      </button>
-    )
-  }
+  const tab = view === 'tab' && allowed ? (
+    <button type="button" className="offer-tab"
+      onClick={() => {
+        setTouched(true)
+        setView('open')
+        setOpenedOn(pathname)
+      }}
+      aria-label={`Öppna erbjudandet: ${offer.percent} % rabatt`}>
+      <span aria-hidden="true">{offer.percent} %</span>
+    </button>
+  ) : null
+
+  // Kortet och fliken på samma platser i trädet, så att fliken inte ritas om när kortet tas bort.
+  if (!mounted) return <>{null}{tab}</>
 
   const emailOk = validEmail(email)
   const ready = emailOk && consent
@@ -195,84 +199,90 @@ export function OfferCard() {
     }
   }
 
-  const motion = reducedMotion() ? ' offer-card--still' : ''
+  const motion = prefersReducedMotion() ? ' offer-card--still' : ''
 
   return (
-    <aside
-      className={`offer-card${expanded ? ' offer-card--open' : ''}${done ? ' offer-card--done' : ''}${motion}`}
-      role="region"
-      aria-labelledby={titleId}
-    >
-      {!expanded ? (
-        <div className="offer-peek">
-          <button type="button" className="offer-peek-open" onClick={() => setExpanded(true)} aria-expanded="false">
-            <span className="offer-peek-percent">{offer.percent} %</span>
-            <span className="offer-peek-text" id={titleId}>{offer.headline}</span>
-          </button>
-          <button type="button" className="offer-close offer-close--peek" onClick={close} aria-label="Stäng erbjudandet">
-            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-              <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
-      ) : (
-        <div className="offer-ticket">
-          <div className="offer-stub" aria-hidden="true">
-            <span className="offer-stub-percent">{offer.percent}<small>%</small></span>
-            <span className="offer-stub-label">rabatt</span>
-          </div>
-          <div className="offer-body">
-            <button type="button" className="offer-close" onClick={close} aria-label="Stäng erbjudandet">
+    <>
+      <aside
+        className={`offer-card${expanded ? ' offer-card--open' : ''}${done ? ' offer-card--done' : ''}${closing ? ' offer-card--closing' : ''}${resumed ? ' offer-card--resumed' : ''}${motion}`}
+        ref={cardRef}
+        role="region"
+        aria-labelledby={titleId}
+        // Under utgången går kortet inte att nå (inert) och tar inga tryck.
+        inert={closing}
+        >
+        {!expanded ? (
+          <div className="offer-peek">
+            <button type="button" className="offer-peek-open" onClick={() => setExpanded(true)} aria-expanded="false">
+              <span className="offer-peek-percent">{offer.percent} %</span>
+              <span className="offer-peek-text" id={titleId}>{offer.headline}</span>
+            </button>
+            <button type="button" className="offer-close offer-close--peek" onClick={close} aria-label="Stäng erbjudandet">
               <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
                 <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
               </svg>
             </button>
-            {offer.imageUrl && (
-              <img className="offer-dish" src={offer.imageUrl} alt={offer.dishName ?? ''} width={72} height={72} />
-            )}
-            {done ? (
-              <div className="offer-done" role="status">
-                <svg className="offer-check" viewBox="0 0 40 40" width="40" height="40" aria-hidden="true">
-                  <circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" strokeWidth="2.5" />
-                  <path d="M12 21l6 6 11-13" fill="none" stroke="currentColor" strokeWidth="3"
-                    strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                <h2 id={titleId}>Koden är på väg!</h2>
-                <p>
-                  Titta i din inkorg (och skräpposten). Bekräfta prenumerationen i mejlet och ange koden när du
-                  beställer med samma e-postadress.
-                </p>
-                <button type="button" className="offer-link-btn" onClick={close}>Stäng</button>
-              </div>
-            ) : (
-              <form className="offer-form" onSubmit={submit} noValidate onFocus={() => setTouched(true)}>
-                <h2 id={titleId}>{offer.headline}</h2>
-                <p className="offer-text">{offer.text}</p>
-                <label className={`offer-field${missingEmail ? ` offer-missing${shake}` : ''}`}>
-                  <span className="sr-only">E-post</span>
-                  <input ref={emailRef} type="email" autoComplete="email" inputMode="email" placeholder="din@epost.se"
-                    aria-invalid={missingEmail || undefined} aria-describedby={missingEmail ? hintId : undefined}
-                    value={email} onChange={(e) => setEmail(e.target.value)} />
-                </label>
-                <label className={`offer-consent${missingConsent ? ` offer-missing${shake}` : ''}`}>
-                  <input ref={consentRef} type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)}
-                    aria-invalid={missingConsent || undefined} aria-describedby={missingConsent ? hintId : undefined} />
-                  <span>
-                    {`Ja, skicka mig erbjudanden och nyheter från ${config.tenant.name} via e-post. Jag kan avsluta när jag vill.`}{' '}
-                    <Link to="/integritetspolicy">Integritetspolicy</Link>
-                  </span>
-                </label>
-                {(hint ?? error) && <p className="offer-error" id={hintId} role="alert">{hint ?? error}</p>}
-                {/* aria-disabled i stället för disabled: ett tryck ska visa vad som saknas. */}
-                <button type="submit" className="offer-submit" disabled={busy} aria-disabled={!ready || undefined}>
-                  {busy ? 'Skickar…' : offer.buttonLabel}
-                </button>
-                <p className="offer-terms">{terms}.</p>
-              </form>
-            )}
           </div>
-        </div>
-      )}
-    </aside>
+        ) : (
+          <div className="offer-ticket">
+            <div className="offer-stub" aria-hidden="true">
+              <span className="offer-stub-percent">{offer.percent}<small>%</small></span>
+              <span className="offer-stub-label">rabatt</span>
+            </div>
+            <div className="offer-body">
+              <button type="button" className="offer-close" onClick={close} aria-label="Stäng erbjudandet">
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                </svg>
+              </button>
+              {offer.imageUrl && (
+                <img className="offer-dish" src={offer.imageUrl} alt={offer.dishName ?? ''} width={72} height={72} />
+              )}
+              {done ? (
+                <div className="offer-done" role="status">
+                  <svg className="offer-check" viewBox="0 0 40 40" width="40" height="40" aria-hidden="true">
+                    <circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" strokeWidth="2.5" />
+                    <path d="M12 21l6 6 11-13" fill="none" stroke="currentColor" strokeWidth="3"
+                      strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  <h2 id={titleId}>Koden är på väg!</h2>
+                  <p>
+                    Titta i din inkorg (och skräpposten). Bekräfta prenumerationen i mejlet och ange koden när du
+                    beställer med samma e-postadress.
+                  </p>
+                  <button type="button" className="offer-link-btn" onClick={close}>Stäng</button>
+                </div>
+              ) : (
+                <form className="offer-form" onSubmit={submit} noValidate onFocus={() => setTouched(true)}>
+                  <h2 id={titleId}>{offer.headline}</h2>
+                  <p className="offer-text">{offer.text}</p>
+                  <label className={`offer-field${missingEmail ? ` offer-missing${shake}` : ''}`}>
+                    <span className="sr-only">E-post</span>
+                    <input ref={emailRef} type="email" autoComplete="email" inputMode="email" placeholder="din@epost.se"
+                      aria-invalid={missingEmail || undefined} aria-describedby={missingEmail ? hintId : undefined}
+                      value={email} onChange={(e) => setEmail(e.target.value)} />
+                  </label>
+                  <label className={`offer-consent${missingConsent ? ` offer-missing${shake}` : ''}`}>
+                    <input ref={consentRef} type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)}
+                      aria-invalid={missingConsent || undefined} aria-describedby={missingConsent ? hintId : undefined} />
+                    <span>
+                      {`Ja, skicka mig erbjudanden och nyheter från ${config.tenant.name} via e-post. Jag kan avsluta när jag vill.`}{' '}
+                      <Link to="/integritetspolicy">Integritetspolicy</Link>
+                    </span>
+                  </label>
+                  {(hint ?? error) && <p className="offer-error" id={hintId} role="alert">{hint ?? error}</p>}
+                  {/* aria-disabled i stället för disabled: ett tryck ska visa vad som saknas. */}
+                  <button type="submit" className="offer-submit" disabled={busy} aria-disabled={!ready || undefined}>
+                    {busy ? 'Skickar…' : offer.buttonLabel}
+                  </button>
+                  <p className="offer-terms">{terms}.</p>
+                </form>
+              )}
+            </div>
+          </div>
+        )}
+      </aside>
+      {tab}
+    </>
   )
 }

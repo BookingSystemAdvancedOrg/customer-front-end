@@ -19,6 +19,39 @@
   filter: none;
 }
 
+/* Stängt: kortet sjunker en bit och tonas bort (spegling av `offer-in`,
+   men snabbare och ease-in). Kortet tas bort när animationen är klar
+   (OfferCard). Filtret (skuggan) följer med i tonen. `!important` eftersom
+   en sajts egen animation på kortet (inglidning, eller `animation: none` på
+   ett hopfällt kort) annars vinner och kortet står still tills reservtiden
+   gått; en sajt med egen utgång skriver den med `!important` och en mer
+   specifik väljare. */
+.offer-card--closing {
+  animation: offer-out 200ms cubic-bezier(0.4, 0, 1, 1) both !important;
+  pointer-events: none;
+}
+
+/* Öppnat igen under utgången: står kvar i stället för att glida in från
+   början (det hoppade annars till osynligt och gled in igen). */
+.offer-card--resumed {
+  animation: none !important;
+}
+
+.offer-card--closing * {
+  pointer-events: none;
+}
+
+@keyframes offer-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(16px) rotate(2deg) scale(0.97);
+  }
+}
+
 @keyframes offer-in {
   0% {
     opacity: 0;

@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { Link } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { OfferCard } from './OfferCard'
@@ -102,12 +103,62 @@ describe('OfferCard', () => {
     const user = userEvent.setup()
     const { unmount } = render(<WithSite config={config()} path="/"><OfferCard /></WithSite>)
     await user.click(await screen.findByRole('button', { name: 'Stäng erbjudandet' }, { timeout: 2500 }))
-    expect(screen.queryByRole('region')).not.toBeInTheDocument()
     expect(sessionStorage.getItem(OFFER_CARD_KEY)).toBe('closed')
+    await waitFor(() => expect(screen.queryByRole('region')).not.toBeInTheDocument())
     unmount()
     render(<WithSite config={config()} path="/"><OfferCard /></WithSite>)
     await new Promise((r) => setTimeout(r, 1300))
     expect(screen.queryByRole('region')).not.toBeInTheDocument()
+  })
+
+  it('slides out before it unmounts when closed', async () => {
+    const user = userEvent.setup()
+    render(<WithSite config={config()} path="/"><OfferCard /></WithSite>)
+    await user.click(await screen.findByRole('button', { name: 'Stäng erbjudandet' }, { timeout: 2500 }))
+    const card = document.querySelector('aside.offer-card')!
+    expect(card).toHaveClass('offer-card--closing')
+    expect(card).toHaveAttribute('inert')
+    // En animation inne i kortet (knappens ljus) avslutar inte utgången.
+    fireEvent.animationEnd(card.querySelector('.offer-submit')!)
+    expect(document.querySelector('aside.offer-card')).not.toBeNull()
+    fireEvent.animationEnd(card)
+    expect(document.querySelector('aside.offer-card')).toBeNull()
+  })
+
+  it('closes at once with reduced motion', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('prefers-reduced-motion: reduce'),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    }))
+    const user = userEvent.setup()
+    render(<WithSite config={config()} path="/"><OfferCard /></WithSite>)
+    const card = await screen.findByRole('region', {}, { timeout: 2500 })
+    expect(card).toHaveClass('offer-card--still')
+    await user.click(screen.getByRole('button', { name: 'Stäng erbjudandet' }))
+    expect(document.querySelector('aside.offer-card')).toBeNull()
+  })
+
+  it('opens again from the tab while it is still sliding out after a page change', async () => {
+    const user = userEvent.setup()
+    render(
+      <WithSite config={config()} path="/">
+        <Link to="/meny">Meny</Link>
+        <OfferCard />
+      </WithSite>,
+    )
+    await screen.findByRole('region', {}, { timeout: 2500 })
+    await user.click(screen.getByRole('link', { name: 'Meny' }))
+    expect(document.querySelector('aside.offer-card')).toHaveClass('offer-card--closing')
+    await user.click(screen.getByRole('button', { name: 'Öppna erbjudandet: 10 % rabatt' }))
+    const card = document.querySelector('aside.offer-card')!
+    expect(card).not.toHaveClass('offer-card--closing')
+    expect(card).not.toHaveAttribute('inert')
+    // Glider inte in från början igen.
+    expect(card).toHaveClass('offer-card--resumed')
+    await new Promise((r) => setTimeout(r, 400))
+    expect(screen.getByRole('region')).toBe(card)
   })
 
   it('shows nothing without a live offer', async () => {
