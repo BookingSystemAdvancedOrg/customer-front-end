@@ -6,12 +6,40 @@ CSS variable or class name a site styles) is a major version.
 
 ## Unreleased
 
-- (site-kit next) New export `todayHours(hours, specialDays, timeZone, now)`:
+Nothing yet.
+
+## 0.11.0 (2026-12-14)
+
+- New export `todayHours(hours, specialDays, timeZone, now)`:
   today's opening hours in the location's time zone, with the same rules as
   `openStatus` (special days, fully booked days follow the schedule,
   yesterday's overnight hours first as `00:00-02:00`). `openStatus` now uses
   the same helpers.
-- (site-kit next) Catering BankID follows the API's signing rules: a sign answer
+- The opening hours dialog and the welcome offer card close with a short
+  exit instead of vanishing: the dialog's receipt lifts and fades together
+  with its backdrop (180 ms, ease-in, `.opening-hours-modal-root--closing`),
+  the card sinks and fades (200 ms, `.offer-card--closing`, also when it
+  turns into the tab after a page change). While leaving they are `inert`
+  and take no taps; they are removed when the animation ends, at the latest
+  after 320 ms. The exit rules are `!important`, so a site's own entry
+  `animation` on the panel, the backdrop or the card (or `animation: none`
+  on a folded card) no longer stops the exit. A site that wants its own exit
+  writes it with `!important` and a more specific selector, for example
+  `.opening-hours-modal-root--closing .opening-hours-modal-panel.my-panel`
+  or `.offer-card.offer-card--closing`; a site rule that ends no animation
+  leaves the element still until the 320 ms fallback. Reopening during the
+  exit keeps them open where they are, without replaying the entry
+  (`.opening-hours-modal-root--resumed`, `.offer-card--resumed`), focus
+  returns to the opener at once, and with `prefers-reduced-motion: reduce`
+  they close at once. `DishSheet` is unchanged (its parents unmount it, so
+  an exit needs a new prop; later).
+
+## Before 0.11.0
+
+Shipped in the standalone site-kit 0.10.0 and earlier (its CHANGELOG has
+the versions); kept here as the workspace history.
+
+- (site-kit 0.10.0) Catering BankID follows the API's signing rules: a sign answer
   `{status: 'complete', request}` (the guest's earlier order was signed in
   the app and is recorded now) shows the signed offer at once; 409
   `signing_in_progress` (another tab started an order at the same moment)
@@ -19,14 +47,14 @@ CSS variable or class name a site styles) is a major version.
   `signing_invalidParameters` says it is Booqy's fault and gives the
   restaurant's phone. New exports `isSigningInProgress`,
   `isRetryablePollError`; `GuestRequest.signingOpen`.
-- (site-kit next) The offer page picks up an open BankID order on load when the server
+- (site-kit 0.10.0) The offer page picks up an open BankID order on load when the server
   says `signingOpen` (the tab's `sessionStorage` entry stays as a
   fallback), and asks at once when the tab becomes visible again. After
   Avbryt the tab remembers it, so `signingOpen` does not bring the box back.
-- (site-kit next) A status poll that fails on the network, with 5xx or 429 is retried after
+- (site-kit 0.10.0) A status poll that fails on the network, with 5xx or 429 is retried after
   1, 2, 4, 8, 8 ... seconds; another 4xx stops at once, and after about
   30 s (`POLL_GIVE_UP_MS`) the page shows the error.
-- (site-kit next) Catering BankID: the QR code still changes every second, but every other
+- (site-kit 0.10.0) Catering BankID: the QR code still changes every second, but every other
   status question asks only for a new QR code (`/sign/status?qr=1`), so
   BankID collect runs every two seconds as BankID requires. `signingStatus`
   takes an optional `qrOnly`; an API without the flag answers as before.

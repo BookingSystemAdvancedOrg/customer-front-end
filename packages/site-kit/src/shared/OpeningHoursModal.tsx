@@ -1,10 +1,13 @@
 import { useEffect, useId, useRef } from 'react'
 import { createPortal } from 'react-dom'
+import { useExit } from './useExit'
 import { useLocationInfo } from './useLocationInfo'
 
 /**
  * Öppettider som modal: den valda platsens öppettider per veckodag
- * (intilliggande dagar med samma tider ihopslagna).
+ * (intilliggande dagar med samma tider ihopslagna). Stängd glider rutan
+ * kort uppåt och tonas bort med bakgrunden (`--closing`) innan den tas bort;
+ * fokus går tillbaka till knappen som öppnade den med en gång.
  */
 export function OpeningHoursModal({
   open,
@@ -61,10 +64,15 @@ export function OpeningHoursModal({
     }
   }, [open])
 
-  if (!open) return null
+  const { mounted, closing, resumed } = useExit(open, panelRef)
+  if (!mounted) return null
 
   return createPortal(
-    <div className="opening-hours-modal-root">
+    // Under utgången går rutan inte att nå (inert) och tar inga tryck.
+    <div
+      className={`opening-hours-modal-root${closing ? ' opening-hours-modal-root--closing' : ''}${resumed ? ' opening-hours-modal-root--resumed' : ''}`}
+      inert={closing}
+    >
       <button
         type="button"
         className="opening-hours-modal-backdrop"

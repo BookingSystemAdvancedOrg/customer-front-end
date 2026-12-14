@@ -269,6 +269,18 @@ html :is(.action, .btn, .bq-btn, .date-tile, .booking-times .filter-pill, .chip,
   animation: m-offer-in 360ms var(--spring) both;
 }
 
+/* Ut: kort ned och bort, utan vridning (spegling av `m-offer-in`). Kitets
+   `offer-card--closing` har `!important`, så den här har det också och en
+   mer specifik väljare; kitet tar bort kortet när animationen är klar. */
+@keyframes m-offer-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(16px); }
+}
+
+.offer-card.offer-card--closing {
+  animation: m-offer-out 200ms var(--ease-in) both !important;
+}
+
 .offer-submit::after {
   animation: none;
   display: none;
