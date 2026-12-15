@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider, createBrowserRouter } from 'react-router-dom'
+import { ScrollToTop } from './shared/ScrollToTop'
 import { SiteProvider, configureSiteKit, installSound } from '@booqy/site-kit'
 import { installLiquidGlass } from '@booqy/brand'
 import { GLASS_REGISTRY } from './shared/glass'
@@ -44,6 +45,7 @@ const router = createBrowserRouter([
     path: '*',
     element: (
       <SiteProvider>
+        <ScrollToTop />
         <App />
       </SiteProvider>
     ),
