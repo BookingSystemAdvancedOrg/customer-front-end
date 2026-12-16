@@ -50,6 +50,21 @@ function tokenFromHash(): string {
   }
 }
 
+/**
+ * SMS-länken ("Avboka: ...?steg=avboka#token") öppnar sidan direkt på
+ * avbokningsfrågan. Frågan ställs ändå: inget avbokas utan "Ja, avboka".
+ */
+function opensOnCancel(): boolean {
+  return new URLSearchParams(window.location.search).get('steg') === 'avboka'
+}
+
+/** Adressen utan `steg` (restaurang och #token behålls). */
+function withoutStep(href: string): string {
+  const url = new URL(href)
+  url.searchParams.delete('steg')
+  return url.toString()
+}
+
 /** Felet när banken nekade eller gästen avbröt 3-D Secure (Stripe skickar tillbaka hit). */
 export const CARD_REDIRECT_FAILED = 'Kortet kunde inte verifieras av banken. Försök igen eller använd ett annat kort.'
 
@@ -131,7 +146,8 @@ async function resumeChange(
 
 /**
  * Gästens egen bokning via länken från bekräftelsen (eller sms:et efter en
- * telefonbokning): /bokning/<plats>/<boknings-id>#<token>. Visar bokningen
+ * telefonbokning): /bokning/<plats>/<boknings-id>#<token>
+ * (sms:et lägger till ?steg=avboka). Visar bokningen
  * och låter gästen avboka fram till starttiden. Kräver bokningen kort och
  * är den inte klar (pending med setup) visas samma kortsteg som i
  * bokningsflödet; Stripe skickar tillbaka hit och sidan slutför bokningen.
@@ -143,7 +159,17 @@ export default function ManageBookingPage() {
   const [error, setError] = useState<string | null>(
     token ? null : 'Länken är ofullständig. Använd länken från din bokningsbekräftelse.',
   )
-  const [confirming, setConfirming] = useState(false)
+  const [confirming, setConfirming] = useState(opensOnCancel)
+  // Flaggan läses en gång och tas sedan bort ur adressen: omladdning, bokmärke,
+  // vidarebefordrad länk och kalenderlänken ska inte öppna avbokningsfrågan igen.
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has('steg')) return
+    try {
+      window.history.replaceState(window.history.state, '', withoutStep(window.location.href))
+    } catch {
+      // Adressen behålls; frågan visas ändå bara en gång.
+    }
+  }, [])
   const [acceptFee, setAcceptFee] = useState(false)
   const [busy, setBusy] = useState(false)
   /** Kortet sparades just här: visa bekräftelsen av kortgarantin. */
@@ -178,6 +204,9 @@ export default function ManageBookingPage() {
       )
       .then(({ b, saved, note }) => {
         if (cancelled) return
+        // Avbokningsfrågan öppnas bara för en bokning som går att avboka direkt
+        // (inte efter kortsteget eller för en redan avbokad bokning).
+        if (saved || b.status !== 'reserved' || !b.cancellable) setConfirming(false)
         setBooking(b)
         setCardSaved(saved)
         setChangeNotice(note)
@@ -311,7 +340,7 @@ export default function ManageBookingPage() {
               event={bookingEvent(booking, {
                 restaurant: restaurantName(tenantName, booking.location?.name),
                 address: booking.location?.address,
-                link: window.location.href,
+                link: withoutStep(window.location.href),
               })}
             />
           )}
