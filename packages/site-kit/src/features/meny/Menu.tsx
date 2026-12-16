@@ -26,6 +26,10 @@ export function Menu({ hideHeading = false }: {
   const [active, setActive] = useState<MenuCategory | null>(null)
   const sectionRefs = useRef(new Map<MenuCategory, HTMLElement>())
   const [open, setOpen] = useState<PublicMenuItem | null>(null)
+  // Rutan behåller sin rätt medan den spelar utgången.
+  const [held, setHeld] = useState<PublicMenuItem | null>(null)
+  if (open && open !== held) setHeld(open)
+  const shown = open ?? held
 
   // Kategoriraden markerar den kategori man scrollat till.
   useEffect(() => {
@@ -135,15 +139,16 @@ export function Menu({ hideHeading = false }: {
         )
       })}
 
-      {open && (
+      {shown && (
         <DishSheet
-          key={open.menuItemId}
-          name={open.name}
-          description={open.description}
-          imageKey={open.imageKey}
-          imageFocus={open.imageFocus}
-          allergens={open.allergens}
-          priceText={formatPrice(open.price)}
+          key={shown.menuItemId}
+          open={open !== null}
+          name={shown.name}
+          description={shown.description}
+          imageKey={shown.imageKey}
+          imageFocus={shown.imageFocus}
+          allergens={shown.allergens}
+          priceText={formatPrice(shown.price)}
           onClose={() => setOpen(null)}
         />
       )}

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -465,8 +465,9 @@ describe('CateringPage dishes like the menu', () => {
     expect(within(sheet).getByRole('img', { name: 'Kycklingspett' })).toBeInTheDocument()
     await user.type(within(sheet).getByLabelText('Portioner'), '20')
     await user.click(within(sheet).getByRole('button', { name: 'Klar' }))
-    expect(screen.queryByRole('dialog')).toBeNull()
     expect(open).toHaveFocus()
+    fireEvent.animationEnd(screen.getByRole('dialog', { hidden: true }))
+    expect(document.querySelector('.dish-sheet-root')).toBeNull()
     expect(screen.getByLabelText('Portioner Kycklingspett')).toHaveValue(20)
     await waitFor(() => expect(api.getQuote).toHaveBeenLastCalledWith('loc-1', expect.objectContaining({
       guests: 20, dishes: [{ dishId: 'd1', quantity: 20 }],

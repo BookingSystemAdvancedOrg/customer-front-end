@@ -6,7 +6,12 @@ CSS variable or class name a site styles) is a major version.
 
 ## Unreleased
 
-Nothing yet.
+- `DishSheet` closes with an exit instead of vanishing: new optional `open` prop (default true). Closed,
+  the sheet stays as an `inert` `.dish-sheet-root.opening-hours-modal-root--closing` for 200 ms
+  (ease-in) and is then removed; on phones it slides down (`dish-sheet-down`, the mirror of
+  `dish-sheet-up`), on wider screens it fades with its backdrop. Focus goes back to the opener when
+  the exit starts, reduced motion closes at once, and reopening during the exit keeps the sheet
+  still (`--resumed`). `Menu` and the catering page keep the last dish while the sheet leaves.
 
 ## 0.11.0 (2026-12-14)
 

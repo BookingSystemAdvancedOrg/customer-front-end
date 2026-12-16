@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Plate } from './Plate'
+import { useExit } from './useExit'
 import { useModalFocus } from './useModalFocus'
 import { allergenText, menuImagePosition, menuImageUrl } from '../features/meny/menuApi'
 import { DIETARY_LABEL } from '../features/catering/cateringApi'
@@ -12,12 +13,17 @@ import { DIETARY_LABEL } from '../features/catering/cateringApi'
  * för menyn och cateringen; priset kommer som färdig text och är valfritt:
  * cateringen visar aldrig ett pris per rätt (bara offertens summor), så där
  * saknas det. `children` blir rutans fot, till exempel cateringens antal.
- * På telefon glider rutan upp nerifrån.
+ * På telefon glider rutan upp nerifrån och ner igen när den stängs; på bredare
+ * skärmar tonas den bort. Stängd (`open` false) spelar rutan sin utgång
+ * (`--closing`, ungefär 200 ms) innan den tas bort, så anroparen ska hålla
+ * kvar rätens uppgifter medan den lämnar. Under utgången är rutan `inert`
+ * och fokus har redan gått tillbaka till det som öppnade den.
  *
  * Fokus flyttas in när rutan öppnas, Tab stannar i den, Escape stänger och
  * fokus går tillbaka dit den kom ifrån. Sidan bakom scrollar inte.
  */
 export function DishSheet({
+  open = true,
   name,
   description,
   imageKey,
@@ -28,6 +34,8 @@ export function DishSheet({
   onClose,
   children,
 }: {
+  /** False: rutan spelar sin utgång och tas sedan bort (standard true). */
+  open?: boolean
   name: string
   description?: string | null
   /** Menybildens nyckel (menu-images/...); utan den visas tallriken. */
@@ -45,13 +53,19 @@ export function DishSheet({
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
-  useModalFocus({ panelRef, initialRef: closeRef, onClose })
+  useModalFocus({ active: open, panelRef, initialRef: closeRef, onClose })
   const src = menuImageUrl(imageKey)
   const [failed, setFailed] = useState(false)
   const allergenLine = allergenText(allergens)
+  const { mounted, closing, resumed } = useExit(open, panelRef)
+  if (!mounted) return null
 
   return createPortal(
-    <div className="opening-hours-modal-root dish-sheet-root">
+    // Under utgången går rutan inte att nå (inert) och tar inga tryck.
+    <div
+      className={`opening-hours-modal-root dish-sheet-root${closing ? ' opening-hours-modal-root--closing' : ''}${resumed ? ' opening-hours-modal-root--resumed' : ''}`}
+      inert={closing}
+    >
       <button type="button" className="opening-hours-modal-backdrop" aria-hidden="true" tabIndex={-1} onClick={onClose} />
       <div
         ref={panelRef}
