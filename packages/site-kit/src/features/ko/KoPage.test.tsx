@@ -99,7 +99,7 @@ describe('KoPage', () => {
     expect(await screen.findByRole('button', { name: 'Ställ mig i kö' })).toBeInTheDocument()
   })
 
-  it('asks twice before the guest leaves the queue', async () => {
+  it('asks before the guest leaves the queue', async () => {
     window.location.hash = '#tok.mac'
     vi.mocked(api.queueStatus).mockResolvedValue({ status: 'waiting', position: 2, locationName: 'Bistro' })
     vi.mocked(api.leaveQueue).mockResolvedValue(undefined as never)

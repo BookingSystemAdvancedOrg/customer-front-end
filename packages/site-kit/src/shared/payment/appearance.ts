@@ -7,7 +7,7 @@ import type { Theme } from '../theme'
  * tryckfärg, sajtens accent och fältens hörn, bakgrund, kant och fokusring
  * (--field-radius, --field-bg, --field-border, --focus; utan dem kvittots
  * 3 px hörn), sajtens sans i fälten (paymentFonts.sansFamily, annars
- * Plus Jakarta Sans) och Martian Mono i etiketterna som på kvittona. Formuläret
+ * Archivo) och Martian Mono i etiketterna som på kvittona. Formuläret
  * ligger i Stripes iframes, så värdena läses ur sajtens CSS-variabler här
  * och skickas färdiga - och läses om när ljust/mörkt läge byts (theme).
  *
@@ -81,7 +81,7 @@ function absolute(url: string): string {
 
 /** Sajtens egna typsnitt för Stripes iframes (variabla filer, en vikt per post). */
 export function paymentFonts(): CustomFontSource[] {
-  const { sans, sansFamily = 'Plus Jakarta Sans', mono } = siteKitConfig().paymentFonts ?? {}
+  const { sans, sansFamily = 'Archivo', mono } = siteKitConfig().paymentFonts ?? {}
   const sansSrc = sans && `url(${absolute(sans)}) format('woff2')`
   const martian = mono && `url(${absolute(mono)}) format('woff2')`
   return [
@@ -100,7 +100,7 @@ export function paymentAppearance(theme: Theme): Appearance {
   const danger = read('--danger')
   const ownFocus = read('--focus')
   const focus = ownFocus && PLAIN.test(ownFocus) ? ownFocus : withAlpha(theme === 'dark' ? read('--accent') : read('--ink-red'), 0.35)
-  const sansFamily = siteKitConfig().paymentFonts?.sansFamily ?? 'Plus Jakarta Sans'
+  const sansFamily = siteKitConfig().paymentFonts?.sansFamily ?? 'Archivo'
   const fieldBg = read('--field-bg') ?? fill
   const fieldRadius = length('--field-radius', '3px')
   const fieldBorder = length('--field-border', '1.5px')

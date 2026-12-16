@@ -224,12 +224,12 @@ export function groupByCategory(
   ].filter((group) => group.items.length > 0)
 }
 
-/** Tillvalens pristillägg i öre för gästens val (servern räknar likadant). */
 /** Pris i öre från menyns kronor (servern räknar likadant). */
 export function ore(price: number): number {
   return Math.round(price * 100)
 }
 
+/** Tillvalens pristillägg i öre för gästens val (servern räknar likadant). */
 export function optionsOre(item: PublicMenuItem, picks: { group: string; choice: string }[]): number {
   let sum = 0
   for (const pick of picks) {

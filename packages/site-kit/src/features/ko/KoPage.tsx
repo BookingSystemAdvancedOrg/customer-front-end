@@ -10,6 +10,7 @@ import { PhoneInput } from '../../shared/PhoneInput'
 import { Select } from '../../shared/Select'
 import { toE164 } from '../../shared/phone'
 import { useSite } from '../../shared/SiteContext'
+import { useLocationInfo } from '../../shared/useLocationInfo'
 import {
   ERRORS,
   acceptTable,
@@ -38,7 +39,7 @@ function message(err: unknown, fallback: string): string {
 /** /ko och /ko#<token>: ställ dig i kö, se din plats, ta bordet eller lämna kön. */
 export default function KoPage() {
   const { config, location } = useSite()
-  const phone = location.phoneNumber ?? config.legal.contactPhone ?? ''
+  const { phone } = useLocationInfo()
   const [leaving, setLeaving] = useState(false)
   const fromHash = typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : ''
   const [token, setToken] = useState<string | null>(fromHash || storedToken(location.locationId))
@@ -118,7 +119,7 @@ export default function KoPage() {
                 Ta bordet
               </Button>
             ) : null}
-            {leaving ? (
+            {leaving && !offered ? (
               <>
                 <Button variant="secondary" busy={busy} busyLabel="Skickar…"
                   onClick={() => void act(async () => { await leaveQueue(token); setLeaving(false); await refresh() }, 'Det gick inte att lämna kön.')}>

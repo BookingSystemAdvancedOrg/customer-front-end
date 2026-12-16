@@ -1119,7 +1119,7 @@ svg {
 /* =========================================================================
    Booqy: bongrailen. Det här blocket skriver över skalet ovanför med
    booqy.se:s formspråk: papper med riven underkant som hänger från en
-   stålrail, Bricolage Grotesque (bred, tung) för rubriker, Martian Mono för allt
+   stålrail, Archivo (bred, tung) för rubriker, Martian Mono för allt
    skrivaren skriver (tider, priser, bord, statusar), 3 px hörn på allt
    tryckt, och djup bara från papper som hänger. Restaurangens färg
    (--accent) behåller headerbandet, heron, huvudknapparna och valda
@@ -1140,16 +1140,6 @@ body {
 html {
   scrollbar-color: color-mix(in srgb, var(--ink) 28%, transparent) transparent;
   caret-color: var(--ink);
-}
-
-:focus-visible {
-  outline: 3px solid var(--ink-red);
-  outline-offset: 3px;
-  box-shadow: none;
-}
-
-.order-mobile-bar:focus-visible {
-  outline-color: var(--on-accent);
 }
 
 a {
@@ -2905,10 +2895,6 @@ h1, h2, h3, h4 {
   font-stretch: 112%;
 }
 
-.offer-field input {
-  min-height: 44px;
-}
-
 @media (max-width: 760px) {
   .menu {
     padding-inline-start: 18px;
@@ -3593,11 +3579,6 @@ a,
 
 .booking-status.stamp-ok {
   color: var(--ok);
-}
-
-.confirmation-lede {
-  margin-top: 6px;
-  font-size: 1.05rem;
 }
 
 .order-next {

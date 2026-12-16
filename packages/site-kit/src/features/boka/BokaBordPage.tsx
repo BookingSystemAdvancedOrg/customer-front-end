@@ -162,6 +162,7 @@ export default function BokaBordPage() {
   const [copied, setCopied] = useState(false)
   const [copyFailed, setCopyFailed] = useState(false)
   const copiedTimer = useRef<number | undefined>(undefined)
+  const manageLinkRef = useRef<HTMLAnchorElement>(null)
   useEffect(() => () => window.clearTimeout(copiedTimer.current), [])
   const secondsLeft = deadline === null ? null : Math.max(0, Math.ceil((deadline - now) / 1000))
   const headRef = useRef<HTMLElement>(null)
@@ -501,7 +502,7 @@ export default function BokaBordPage() {
       // Ingen Clipboard API (http, äldre webbvyer) eller nekad: gästen kopierar själv.
       setCopied(false)
       setCopyFailed(true)
-      const el = document.querySelector<HTMLElement>('.booking-manage-link a')
+      const el = manageLinkRef.current
       const selection = window.getSelection()
       if (el && selection) {
         const range = document.createRange()
@@ -613,6 +614,7 @@ export default function BokaBordPage() {
 
   if (booked) {
     const bookedLabels = booked.tableIds.map((id, i) => booked.tableLabels?.[i]?.trim() || nameOf(id))
+    const guestName = booked.customerName || guest.name.trim()
     const link = booked.manageToken
       ? manageLink(window.location.origin, booked, location.locationId, booked.manageToken)
       : null
@@ -624,7 +626,7 @@ export default function BokaBordPage() {
       <section className="booking-confirmation is-success">
         <Celebrate />
         <p className="booking-status stamp-ok" aria-live="polite">Bokat</p>
-        <h1>Välkommen, <span translate="no">{booked.customerName}</span></h1>
+        <h1>{guestName ? <>Välkommen, <span translate="no">{guestName}</span></> : 'Välkommen'}</h1>
         <dl className="booking-summary">
           <div><dt>Restaurang</dt><dd translate="no">{booked.location?.name ?? info.name}</dd></div>
           <div><dt>Datum</dt><dd>{formatDate(booked.date)}</dd></div>
@@ -660,12 +662,12 @@ export default function BokaBordPage() {
               Du kan också spara länken här:
             </p>
             <p className="booking-manage-link">
-              <a href={link}>{link}</a>
+              <a ref={manageLinkRef} href={link}>{link}</a>
             </p>
             <button type="button" className="btn-secondary" onClick={() => void copyLink(link)}>
               {copied ? 'Länken är kopierad' : 'Kopiera länken'}
             </button>
-            {copyFailed && <p className="cell-muted" role="status">Markera länken och kopiera den.</p>}
+            <p className="cell-muted" role="status">{copyFailed ? 'Markera länken och kopiera den.' : ''}</p>
           </div>
         )}
         <p className="cell-muted">
