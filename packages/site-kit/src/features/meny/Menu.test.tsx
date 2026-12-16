@@ -1,4 +1,4 @@
-import { render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SiteContext } from '../../shared/SiteContext'
@@ -165,6 +165,26 @@ describe('Menu dish sheet', () => {
     expect(open).toHaveFocus()
     // Rutan spelar sin utgång (inert) och tas sedan bort.
     expect(document.querySelector('.dish-sheet-root')).toHaveAttribute('inert')
-    await waitFor(() => expect(document.querySelector('.dish-sheet-root')).toBeNull())
+    fireEvent.animationEnd(screen.getByRole('dialog', { hidden: true }))
+    expect(document.querySelector('.dish-sheet-root')).toBeNull()
+  })
+
+  it('opening the same dish again after its exit has finished is a normal open', async () => {
+    const user = userEvent.setup()
+    getMenu.mockResolvedValue({ items: [dish], categories: [{ categoryId: 'mains', name: 'Varmrätter' }] })
+    render(site(<Menu />))
+    const open = await screen.findByRole('button', { name: 'Pasta' })
+    await user.click(open)
+    await user.keyboard('{Escape}')
+    fireEvent.animationEnd(screen.getByRole('dialog', { hidden: true }))
+    expect(document.querySelector('.dish-sheet-root')).toBeNull()
+    await user.click(open)
+    const root = document.querySelector('.dish-sheet-root')!
+    expect(root).not.toHaveClass('opening-hours-modal-root--resumed')
+    expect(root).not.toHaveAttribute('inert')
+    expect(screen.getByRole('button', { name: 'Stäng' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(open).toHaveFocus()
+    expect(document.querySelector('.dish-sheet-root')).toHaveClass('opening-hours-modal-root--closing')
   })
 })

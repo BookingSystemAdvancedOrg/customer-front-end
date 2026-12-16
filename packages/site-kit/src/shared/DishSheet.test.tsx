@@ -158,6 +158,24 @@ describe('DishSheet exit', () => {
     expect(root).not.toHaveAttribute('inert')
   })
 
+  it('opening again after the exit has finished plays a normal open: not resumed, focus in, Escape closes', () => {
+    render(<Exiting />)
+    const toggle = screen.getByRole('button', { name: 'Växla' })
+    fireEvent.click(screen.getByRole('button', { name: 'Stäng' }))
+    fireEvent.animationEnd(screen.getByRole('dialog', { hidden: true }))
+    expect(document.querySelector('.dish-sheet-root')).toBeNull()
+    toggle.focus()
+    fireEvent.click(toggle)
+    const root = document.querySelector('.dish-sheet-root')!
+    expect(root).not.toHaveClass('opening-hours-modal-root--resumed')
+    expect(root).not.toHaveClass('opening-hours-modal-root--closing')
+    expect(root).not.toHaveAttribute('inert')
+    expect(screen.getByRole('button', { name: 'Stäng' })).toHaveFocus()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(toggle).toHaveFocus()
+    expect(document.querySelector('.dish-sheet-root')).toHaveClass('opening-hours-modal-root--closing')
+  })
+
   it('closes at once with reduced motion', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query.includes('prefers-reduced-motion: reduce'),
