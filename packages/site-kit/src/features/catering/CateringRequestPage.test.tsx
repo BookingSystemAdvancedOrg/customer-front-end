@@ -120,6 +120,23 @@ describe('CateringRequestPage and the page translator', () => {
   })
 })
 
+describe('CateringRequestPage with an ended offer', () => {
+  it.each(['declined', 'rejected', 'cancelled', 'expired'])('%s: no Datum block with a sign-by deadline', async (status) => {
+    api.getRequest.mockResolvedValue(guest({ status: status as GuestRequest['status'], canSign: false }))
+    renderGuest()
+    expect(await screen.findByText('Anna Andersson')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Datum' })).toBeNull()
+    expect(screen.queryByText('Sista dag att signera')).toBeNull()
+  })
+
+  it('an open offer still shows its dates', async () => {
+    api.getRequest.mockResolvedValue(guest())
+    renderGuest()
+    expect(await screen.findByRole('region', { name: 'Datum' })).toBeInTheDocument()
+    expect(screen.getByText('Sista dag att signera')).toBeInTheDocument()
+  })
+})
+
 describe('CateringRequestPage after payment', () => {
   it('a paid private request shows how it was paid, and no longer asks for payment', async () => {
     api.getRequest.mockResolvedValue(guest({ status: 'confirmed', canSign: false, paid: true, paidWith: { method: 'klarna' } }))
