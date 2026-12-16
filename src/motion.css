@@ -281,11 +281,6 @@ html :is(.action, .btn, .bq-btn, .date-tile, .booking-times .filter-pill, .chip,
   animation: m-offer-out 200ms var(--ease-in) both !important;
 }
 
-.offer-submit::after {
-  animation: none;
-  display: none;
-}
-
 /* --- Mindre rörelse: bara toningar, eller inget ---------------------------
    Ett block för hela src: varje rörelse ovan blir en kort toning (120 ms
    linjär) eller ingenting. */

@@ -96,7 +96,7 @@ describe('BokaBordPage', () => {
     await user.click(screen.getByRole('checkbox', { name: /bokningsvillkoren/ }))
     await user.click(screen.getByRole('button', { name: 'Boka bordet' }))
 
-    expect(await screen.findByRole('heading', { name: 'Ditt bord är bokat' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /^Välkommen, / })).toBeInTheDocument()
     const [hold] = posts('/holds')
     expect(JSON.parse(hold[1].body)).toEqual({ date: expect.any(String), startTime: '18:00', tableIds: ['table-b'], partySize: 3 })
     const [post] = posts('/reservations')
@@ -112,6 +112,25 @@ describe('BokaBordPage', () => {
     const ics = decodeURIComponent(screen.getByRole('link', { name: 'Lägg till i kalendern' }).getAttribute('href')!.split(',')[1])
     expect(ics).toContain('UID:r1@booqy.se')
     expect(ics.replace(/\r\n /g, '')).toContain('/bokning/loc-1/r1#tok123')
+  })
+
+  it('says the link is copied only when the clipboard took it', async () => {
+    const user = userEvent.setup()
+    render(<WithSite><BokaBordPage /></WithSite>)
+    await chooseAndFill(user)
+    await user.click(screen.getByRole('checkbox', { name: /bokningsvillkoren/ }))
+    await user.click(screen.getByRole('button', { name: 'Boka bordet' }))
+    await screen.findByRole('heading', { name: /^Välkommen, / })
+
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'))
+    await user.click(screen.getByRole('button', { name: 'Kopiera länken' }))
+    expect(await screen.findByText('Markera länken och kopiera den.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Länken är kopierad' })).toBeNull()
+
+    write.mockResolvedValueOnce(undefined)
+    await user.click(screen.getByRole('button', { name: 'Kopiera länken' }))
+    expect(await screen.findByRole('button', { name: 'Länken är kopierad' })).toBeInTheDocument()
+    expect(screen.queryByText('Markera länken och kopiera den.')).toBeNull()
   })
 
   it('shows the booking length and extendability before and after confirming', async () => {
@@ -180,7 +199,7 @@ describe('BokaBordPage', () => {
     await user.click(screen.getByRole('checkbox', { name: /bokningsvillkoren/ }))
     await user.click(screen.getByRole('button', { name: 'Boka bordet' }))
 
-    await screen.findByRole('heading', { name: 'Ditt bord är bokat' })
+    await screen.findByRole('heading', { name: /^Välkommen, / })
     expect(JSON.parse(posts('/holds')[0][1].body).tableIds).toEqual(['table-a', 'table-b'])
   })
 
@@ -357,7 +376,7 @@ describe('BokaBordPage', () => {
     await chooseAndFill(user)
     await user.click(screen.getByRole('checkbox', { name: /bokningsvillkoren/ }))
     await user.click(screen.getByRole('button', { name: 'Boka bordet' }))
-    await screen.findByRole('heading', { name: 'Ditt bord är bokat' })
+    await screen.findByRole('heading', { name: /^Välkommen, / })
     const before = availabilityCalls()
 
     await act(async () => {
@@ -747,7 +766,7 @@ describe('BokaBordPage - a table id is never shown', () => {
     expect(screen.getByRole('timer')).toHaveTextContent('Bord 2 hålls åt dig: 15:00')
     expect(screen.getByText(/personer · bord 2$/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Boka bordet' }))
-    await screen.findByRole('heading', { name: 'Ditt bord är bokat' })
+    await screen.findByRole('heading', { name: /^Välkommen, / })
     expect(screen.getByText('Bord', { selector: 'dt' }).nextElementSibling).toHaveTextContent(/^2$/)
     noIds()
   })
@@ -770,7 +789,7 @@ describe('BokaBordPage - a table id is never shown', () => {
     expect(screen.getByText(/personer · ett bord$/)).toBeInTheDocument()
     noIds()
     await user.click(screen.getByRole('button', { name: 'Boka bordet' }))
-    await screen.findByRole('heading', { name: 'Ditt bord är bokat' })
+    await screen.findByRole('heading', { name: /^Välkommen, / })
     expect(screen.queryByText('Bord', { selector: 'dt' })).toBeNull()
     noIds()
   })
@@ -789,7 +808,7 @@ describe('BokaBordPage - a table id is never shown', () => {
     expect(screen.getByRole('timer')).toHaveTextContent('Bord 2 hålls åt dig: 15:00')
     expect(screen.getByText(/personer · bord 2$/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Boka bordet' }))
-    await screen.findByRole('heading', { name: 'Ditt bord är bokat' })
+    await screen.findByRole('heading', { name: /^Välkommen, / })
     expect(screen.getByText('Bord', { selector: 'dt' }).nextElementSibling).toHaveTextContent(/^2$/)
     noIds()
   })
@@ -845,7 +864,7 @@ describe('BokaBordPage - a table id is never shown', () => {
     expect(screen.getByRole('timer')).toHaveTextContent('Bord 2 hålls åt dig: 15:00')
     expect(screen.getByText(/personer · bord 2$/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Boka bordet' }))
-    await screen.findByRole('heading', { name: 'Ditt bord är bokat' })
+    await screen.findByRole('heading', { name: /^Välkommen, / })
     expect(screen.getByText('Bord', { selector: 'dt' }).nextElementSibling).toHaveTextContent(/^2$/)
     noIds()
   })

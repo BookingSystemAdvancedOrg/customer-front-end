@@ -165,7 +165,7 @@ export default function OrderStatusPage() {
           )}
           {order.mode === 'pickup' && ['confirmed', 'preparing'].includes(order.status) && order.readyEstimate && (
             <p className="order-hint">
-              Beräknat klar ca <strong>{clock(order.readyEstimate)}</strong>. Du får ett sms när den är klar.
+              Beräknat klar ca <strong>{clock(order.readyEstimate)}</strong>.
             </p>
           )}
           {order.status === 'ready' && order.mode === 'pickup' && order.location?.address && (

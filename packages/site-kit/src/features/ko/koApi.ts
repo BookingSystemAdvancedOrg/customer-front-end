@@ -54,9 +54,6 @@ export function newEntryId(): string {
   return crypto.randomUUID().replace(/-/g, '')
 }
 
-export function clock(iso: string): string {
-  return new Date(iso).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })
-}
 
 export const ERRORS: Record<string, string> = {
   queue_full: 'Kön är full just nu. Försök igen om en stund eller ring restaurangen.',

@@ -23,6 +23,7 @@ import { PhoneLink } from '../../shared/PhoneLink'
 import { formatPhoneNational } from '../../shared/phone'
 import { bookedTables } from '../boka/tableNames'
 import { persons } from '../../shared/bookingTerms'
+import { clock } from '../../shared/clock'
 import { onlineMaxParty } from '../boka/pickerState'
 import { ChangeBooking, CHANGE_LET_GO_TEXT } from './ChangeBooking'
 
@@ -74,18 +75,6 @@ function stripeRedirect(): { returned: boolean; error: string | null } {
 
 /** Ändringen gick igenom (gästen och restaurangen får en bekräftelse). */
 const CHANGED_NOTE = { ok: true, text: 'Bokningen är ändrad. En bekräftelse är på väg till dig.' }
-
-/** "kl 18:32" i restaurangens tidszon. */
-function clockTime(iso: string, timeZone?: string | null): string {
-  const format = (tz: string) =>
-    new Intl.DateTimeFormat('sv-SE', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-      .format(new Date(iso))
-  try {
-    return format(timeZone || 'Europe/Stockholm')
-  } catch {
-    return format('Europe/Stockholm')
-  }
-}
 
 /** Bokningens uppgifter (datum, tid, antal, adress). */
 function BookingSummary({ booking }: { booking: GuestReservation }) {
@@ -329,7 +318,7 @@ export default function ManageBookingPage() {
           {held && (
             <div className="notice" role="status">
               <p>
-                {`Kortformuläret kunde inte hämtas just nu. Bordet hålls åt dig till kl ${clockTime(booking.pendingExpiresAt!, booking.timezone)}.`}
+                {`Kortformuläret kunde inte hämtas just nu. Bordet hålls åt dig till kl ${clock(booking.pendingExpiresAt!, booking.timezone)}.`}
               </p>
               <button type="button" className="btn-primary" onClick={() => {
                 setBooking(null)

@@ -1,5 +1,6 @@
 import { ApiError, apiGet, apiPost } from '../../shared/api'
-import { botCheckMessage } from '../../shared/botCheckMessage'
+import { guestErrorPrelude, UNKNOWN_TEXT } from '../../shared/guestError'
+import { formatOre } from '../../shared/money'
 import { GIFT_CARD_PURCHASE_KEY } from '../../shared/storageRegistry'
 
 /** Presentkort på restaurangens sajt (CONTRACTS.md 6.E E1-E3). */
@@ -51,8 +52,10 @@ const ERRORS: Record<string, string> = {
 }
 
 export function giftErrorMessage(err: unknown, fallback: string): string {
-  const botCheck = botCheckMessage(err)
-  if (botCheck) return botCheck
+  // Tidsgräns, uppkoppling och säkerhetskontroll låter likadant i alla flöden;
+  // övriga fel får flödets egen reservtext.
+  const prelude = guestErrorPrelude(err)
+  if (prelude && prelude !== UNKNOWN_TEXT) return prelude
   if (err instanceof ApiError) {
     const code = String(err.body.code ?? err.body.error ?? '')
     if (ERRORS[code]) return ERRORS[code]
@@ -60,6 +63,7 @@ export function giftErrorMessage(err: unknown, fallback: string): string {
   return fallback
 }
 
+/** Belopp i kronor (inte öre) som text. */
 export function kr(sek: number): string {
-  return `${sek.toLocaleString('sv-SE')} kr`
+  return formatOre(Math.round(sek * 100))
 }

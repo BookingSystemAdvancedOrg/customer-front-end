@@ -24,6 +24,17 @@ export function SkelPage({ label, children }: { label: string; children: ReactNo
   )
 }
 
+/** Tidsknappar som i bokningens "Välj tid". */
+export function SkelTimes({ n = 5, label = 'Hämtar lediga tider…' }: { n?: number; label?: string }) {
+  return (
+    <SkelPage label={label}>
+      <div className="skel-times">
+        {Array.from({ length: n }, (_, i) => <SkelBlock key={i} h={44} />)}
+      </div>
+    </SkelPage>
+  )
+}
+
 /** Några textrader, den sista kortare. */
 export function SkelLines({ n = 3 }: { n?: number }) {
   return (

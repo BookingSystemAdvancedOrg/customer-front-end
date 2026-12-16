@@ -923,7 +923,7 @@ describe('CateringRequestPage', () => {
     renderGuest()
     await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
     for (let t = 0; t < POLL_GIVE_UP_MS + 10_000; t += 1_000) await act(async () => { vi.advanceTimersByTime(1_000) })
-    expect(await screen.findByRole('alert')).toHaveTextContent('Något gick fel. Försök igen.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ingen kontakt med restaurangen. Kontrollera din anslutning och försök igen.')
     const calls = api.signingStatus.mock.calls.length
     expect(calls).toBeGreaterThanOrEqual(5)
     expect(calls).toBeLessThanOrEqual(9)

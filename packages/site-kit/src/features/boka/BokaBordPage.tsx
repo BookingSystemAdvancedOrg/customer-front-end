@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useSite } from '../../shared/SiteContext'
+import { SkelTimes } from '../../shared/Skeleton'
 import { Slot } from '../../shared/slots'
 import { PhoneInput } from '../../shared/PhoneInput'
 import { useLocationInfo } from '../../shared/useLocationInfo'
@@ -159,6 +160,10 @@ export default function BokaBordPage() {
   const [holding, setHolding] = useState(false)
   const [restartNotice, setRestartNotice] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [copyFailed, setCopyFailed] = useState(false)
+  const copiedTimer = useRef<number | undefined>(undefined)
+  const manageLinkRef = useRef<HTMLAnchorElement>(null)
+  useEffect(() => () => window.clearTimeout(copiedTimer.current), [])
   const secondsLeft = deadline === null ? null : Math.max(0, Math.ceil((deadline - now) / 1000))
   const headRef = useRef<HTMLElement>(null)
   const confirmRef = useRef<HTMLDivElement>(null)
@@ -486,10 +491,26 @@ export default function BokaBordPage() {
     if (badField && badField in patch) setBadField(null)
   }
 
-  function copyLink(link: string) {
-    void navigator.clipboard?.writeText(link)
-    setCopied(true)
-    window.setTimeout(() => setCopied(false), 2000)
+  async function copyLink(link: string) {
+    window.clearTimeout(copiedTimer.current)
+    try {
+      await navigator.clipboard.writeText(link)
+      setCopyFailed(false)
+      setCopied(true)
+      copiedTimer.current = window.setTimeout(() => setCopied(false), 2000)
+    } catch {
+      // Ingen Clipboard API (http, äldre webbvyer) eller nekad: gästen kopierar själv.
+      setCopied(false)
+      setCopyFailed(true)
+      const el = manageLinkRef.current
+      const selection = window.getSelection()
+      if (el && selection) {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        selection.removeAllRanges()
+        selection.addRange(range)
+      }
+    }
   }
 
   async function submit(e: FormEvent) {
@@ -593,6 +614,7 @@ export default function BokaBordPage() {
 
   if (booked) {
     const bookedLabels = booked.tableIds.map((id, i) => booked.tableLabels?.[i]?.trim() || nameOf(id))
+    const guestName = booked.customerName || guest.name.trim()
     const link = booked.manageToken
       ? manageLink(window.location.origin, booked, location.locationId, booked.manageToken)
       : null
@@ -601,12 +623,10 @@ export default function BokaBordPage() {
       <section className="page-head page-head--rail">
         <FlowSteps steps={steps} current={steps.length} done label="Bokning" />
       </section>
-      <section className="booking-confirmation is-success" aria-live="polite">
+      <section className="booking-confirmation is-success">
         <Celebrate />
-        <p className="booking-status stamp-ok">Bokat</p>
-        <p className="hero-kicker">Tack, <span translate="no">{booked.customerName}</span>!</p>
-        <h1>Ditt bord är bokat</h1>
-        <p className="confirmation-lede">{`Vi ses ${formatDate(booked.date)} kl ${booked.startTime}. Välkommen!`}</p>
+        <p className="booking-status stamp-ok" aria-live="polite">Bokat</p>
+        <h1>{guestName ? <>Välkommen, <span translate="no">{guestName}</span></> : 'Välkommen'}</h1>
         <dl className="booking-summary">
           <div><dt>Restaurang</dt><dd translate="no">{booked.location?.name ?? info.name}</dd></div>
           <div><dt>Datum</dt><dd>{formatDate(booked.date)}</dd></div>
@@ -634,7 +654,6 @@ export default function BokaBordPage() {
           <ol>
             <li>Vi mejlar en bekräftelse till <strong>{guest.email.trim()}</strong> inom några minuter.</li>
             <li>I mejlet finns en länk där du kan se eller avboka bokningen.</li>
-            <li>{`Kom ${formatDate(booked.date)} kl ${booked.startTime}, så står bordet klart.`}</li>
           </ol>
         </div>
         {link && (
@@ -643,11 +662,12 @@ export default function BokaBordPage() {
               Du kan också spara länken här:
             </p>
             <p className="booking-manage-link">
-              <a href={link}>{link}</a>
+              <a ref={manageLinkRef} href={link}>{link}</a>
             </p>
-            <button type="button" className="btn-secondary" onClick={() => copyLink(link)}>
+            <button type="button" className="btn-secondary" onClick={() => void copyLink(link)}>
               {copied ? 'Länken är kopierad' : 'Kopiera länken'}
             </button>
+            <p className="cell-muted" role="status">{copyFailed ? 'Markera länken och kopiera den.' : ''}</p>
           </div>
         )}
         <p className="cell-muted">
@@ -680,10 +700,7 @@ export default function BokaBordPage() {
 
         <BookingStep no={2} title="Välj tid" disabled={holding}>
           {loadingSlots && (
-            <div className="skeleton-pills" role="status" aria-live="polite">
-              <span className="sr-only">Hämtar lediga tider…</span>
-              {Array.from({ length: 5 }, (_, i) => <i key={i} aria-hidden="true" />)}
-            </div>
+            <SkelTimes />
           )}
           {slotsError && (
             <div className="notice error notice--stack" role="alert">

@@ -20,6 +20,7 @@ import {
   menuImagePosition,
   menuImageUrl,
   optionsOre,
+  ore,
   validPicks,
 } from '../meny/menuApi'
 import type { MenuCategoryEntry, PublicMenuItem } from '../meny/menuApi'
@@ -116,11 +117,6 @@ function stepError(step: Step, g: Guest): { field: Field; message: string } | nu
 /** Första steget med något som saknas. */
 function firstGap(g: Guest): Step | null {
   return STEP_ORDER.find((step) => stepError(step, g)) ?? null
-}
-
-/** Pris i öre från menyns kronor (servern räknar likadant). */
-function ore(price: number): number {
-  return Math.round(price * 100)
 }
 
 /**
@@ -241,7 +237,7 @@ function PickupOrder() {
       return { key, dish, picks, quantity, unit: dish ? ore(dish.price) + optionsOre(dish, picks) : 0 }
     })
     .filter((l): l is { key: string; dish: PublicMenuItem; picks: OptionPick[]; quantity: number; unit: number } =>
-      Boolean(l.dish) && !l.dish!.alcohol && validPicks(l.dish!, l.picks))
+      l.dish !== undefined && !l.dish.alcohol && validPicks(l.dish, l.picks))
   const subtotal = lines.reduce((sum, l) => sum + l.unit * l.quantity, 0)
   const belowMin = Boolean(code && subtotal < code.minOrderOre)
   const applied = code && !belowMin ? code : null
