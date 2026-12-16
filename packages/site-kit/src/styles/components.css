@@ -2038,6 +2038,29 @@
   }
 }
 
+/* Ut: 200 ms ease-in. Telefon glider rutan ner igen (spegling av
+   `dish-sheet-up`), bredare skärmar tonar bort den med bakgrunden. `!important`
+   och en mer specifik väljare än kitets allmänna utgång för modalerna. */
+.dish-sheet-root.opening-hours-modal-root--closing .opening-hours-modal-backdrop {
+  animation: modal-fade-out 200ms cubic-bezier(0.4, 0, 1, 1) both !important;
+}
+
+.dish-sheet-root.opening-hours-modal-root--closing .opening-hours-modal-panel.dish-sheet {
+  animation: modal-fade-out 200ms cubic-bezier(0.4, 0, 1, 1) both !important;
+}
+
+@media (max-width: 600px) {
+  .dish-sheet-root.opening-hours-modal-root--closing .opening-hours-modal-panel.dish-sheet {
+    animation: dish-sheet-down 200ms cubic-bezier(0.4, 0, 1, 1) both !important;
+  }
+}
+
+@keyframes dish-sheet-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .opening-hours-modal-panel.dish-sheet {
     animation: none !important;

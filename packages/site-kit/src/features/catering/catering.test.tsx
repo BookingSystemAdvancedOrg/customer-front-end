@@ -465,8 +465,8 @@ describe('CateringPage dishes like the menu', () => {
     expect(within(sheet).getByRole('img', { name: 'Kycklingspett' })).toBeInTheDocument()
     await user.type(within(sheet).getByLabelText('Portioner'), '20')
     await user.click(within(sheet).getByRole('button', { name: 'Klar' }))
-    expect(screen.queryByRole('dialog')).toBeNull()
     expect(open).toHaveFocus()
+    await waitFor(() => expect(document.querySelector('.dish-sheet-root')).toBeNull())
     expect(screen.getByLabelText('Portioner Kycklingspett')).toHaveValue(20)
     await waitFor(() => expect(api.getQuote).toHaveBeenLastCalledWith('loc-1', expect.objectContaining({
       guests: 20, dishes: [{ dishId: 'd1', quantity: 20 }],

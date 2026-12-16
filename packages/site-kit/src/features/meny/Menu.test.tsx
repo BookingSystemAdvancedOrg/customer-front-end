@@ -162,7 +162,9 @@ describe('Menu dish sheet', () => {
     expect(within(sheet).getByText('Innehåller: Gluten')).toBeInTheDocument()
     expect(within(sheet).getByText(formatPrice(120))).toBeInTheDocument()
     await user.keyboard('{Escape}')
-    expect(screen.queryByRole('dialog')).toBeNull()
     expect(open).toHaveFocus()
+    // Rutan spelar sin utgång (inert) och tas sedan bort.
+    expect(document.querySelector('.dish-sheet-root')).toHaveAttribute('inert')
+    await waitFor(() => expect(document.querySelector('.dish-sheet-root')).toBeNull())
   })
 })
