@@ -1,5 +1,6 @@
 import { ApiError, apiBaseUrl, apiDelete, apiGet, apiPost } from '../../shared/api'
-import { botCheckMessage } from '../../shared/botCheckMessage'
+import { guestErrorPrelude, UNKNOWN_TEXT } from '../../shared/guestError'
+import { formatOre } from '../../shared/money'
 import { TICKET_PURCHASE_KEY } from '../../shared/storageRegistry'
 import { menuImageUrl } from '../meny/menuApi'
 
@@ -228,16 +229,19 @@ export function codeOf(err: unknown): string | null {
 
 /** API:ts felkod som en svensk mening; annars `fallback`. */
 export function eventsErrorMessage(err: unknown, fallback: string): string {
-  const botCheck = botCheckMessage(err)
-  if (botCheck) return botCheck
+  // Tidsgräns, uppkoppling och säkerhetskontroll låter likadant i alla flöden;
+  // övriga fel får flödets egen reservtext.
+  const prelude = guestErrorPrelude(err)
+  if (prelude && prelude !== UNKNOWN_TEXT) return prelude
   const code = codeOf(err)
   return (code && ERRORS[code]) || fallback
 }
 
 export const isNotFound = (err: unknown) => err instanceof ApiError && err.status === 404
 
+/** Belopp i kronor (inte öre) som text. */
 export function kr(sek: number): string {
-  return `${sek.toLocaleString('sv-SE')} kr`
+  return formatOre(Math.round(sek * 100))
 }
 
 const TZ = 'Europe/Stockholm'

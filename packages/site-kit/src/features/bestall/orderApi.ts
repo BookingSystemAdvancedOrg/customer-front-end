@@ -1,5 +1,7 @@
 import { apiGet, apiPost, ApiError } from '../../shared/api'
-import { botCheckMessage } from '../../shared/botCheckMessage'
+import { guestErrorPrelude, UNKNOWN_TEXT } from '../../shared/guestError'
+import { clock } from '../../shared/clock'
+import { formatOre } from '../../shared/money'
 import { withAttribution } from '../../shared/visits'
 import { CART_KEY_PREFIX, ORDER_TOKEN_PREFIX } from '../../shared/storageRegistry'
 import type { PaidWith } from '../../shared/payment/paidWith'
@@ -296,19 +298,8 @@ export function vatBreakdown(lines: { rate: number; total: number }[]): { rate: 
     .map(([rate, gross]) => ({ rate, vat: Math.round((gross * rate) / (100 + rate)) }))
 }
 
-export function kronor(ore: number): string {
-  const [whole, decimals] = (ore / 100).toFixed(2).split('.')
-  // Svensk tusengruppering med hårt mellanslag: 3 500 000 kr.
-  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')
-  return `${decimals === '00' ? grouped : `${grouped},${decimals}`} kr`
-}
-
-export function clock(iso: string | undefined): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  return new Intl.DateTimeFormat('sv-SE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Stockholm' }).format(d)
-}
+export const kronor = formatOre
+export { clock }
 
 export function closedMessage(state: OrderingState, phone: string): string {
   switch (state.reason) {
@@ -332,7 +323,6 @@ const ORDER_ERRORS: Record<string, string> = {
   ordering_no_payments: 'Betalningen är inte tillgänglig just nu.',
   ordering_no_site: 'Det går inte att beställa online just nu.',
   ordering_pickup_off: 'Avhämtning går inte att beställa just nu.',
-  ordering_table_off: 'Beställ och betala i kassan i restaurangen.',
   table_ordering_off: 'Beställ och betala i kassan i restaurangen.',
   menu_item_unavailable: 'En rätt i varukorgen finns inte längre på menyn. Ta bort den och försök igen.',
   alcohol_not_for_pickup: 'Drycker med alkohol går inte att beställa för avhämtning. Ta bort dem och försök igen.',
@@ -380,12 +370,9 @@ export function knownOrderError(err: unknown): string | null {
 }
 
 export function orderErrorMessage(err: unknown): string {
-  if (err instanceof DOMException && err.name === 'TimeoutError') {
-    return 'Det tog för lång tid att svara. Försök igen.'
-  }
-  if (!(err instanceof ApiError)) return 'Något gick fel. Försök igen.'
-  const botCheck = botCheckMessage(err)
-  if (botCheck) return botCheck
+  const prelude = guestErrorPrelude(err)
+  if (prelude) return prelude
+  if (!(err instanceof ApiError)) return UNKNOWN_TEXT
   if (ORDER_ERRORS[err.message]) return ORDER_ERRORS[err.message]
   if (/^phone/.test(err.message)) return 'Fyll i ett giltigt mobilnummer, t.ex. 070-123 45 67.'
   if (/^email/.test(err.message)) return 'Fyll i en giltig e-postadress.'

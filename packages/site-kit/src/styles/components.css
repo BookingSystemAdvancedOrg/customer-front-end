@@ -1121,26 +1121,6 @@
   grid-column: 1 / -1;
 }
 
-.booking-field input,
-.booking-field .combo,
-.booking-field textarea {
-  min-height: 44px;
-  padding: 10px 16px;
-  border: 0;
-  border-radius: var(--r-md);
-  background: var(--fill);
-  color: var(--ink);
-  font: 17px/1.4 var(--font);
-  transition: box-shadow 200ms var(--ease);
-}
-
-.booking-field input:focus,
-.booking-field .combo:focus,
-.booking-field textarea:focus {
-  outline: none;
-  box-shadow: 0 0 0 4px var(--focus);
-}
-
 /* Kort väljare bara i bokningens steg; i övriga formulär (t.ex. Kö) fyller den kolumnen. */
 .booking-step .booking-field .combo {
   max-width: 240px;
@@ -2058,6 +2038,29 @@
   }
 }
 
+/* Ut: 200 ms ease-in. Telefon glider rutan ner igen (spegling av
+   `dish-sheet-up`), bredare skärmar tonar bort den med bakgrunden. `!important`
+   och en mer specifik väljare än kitets allmänna utgång för modalerna. */
+.dish-sheet-root.opening-hours-modal-root--closing .opening-hours-modal-backdrop {
+  animation: modal-fade-out 200ms cubic-bezier(0.4, 0, 1, 1) both !important;
+}
+
+.dish-sheet-root.opening-hours-modal-root--closing .opening-hours-modal-panel.dish-sheet {
+  animation: modal-fade-out 200ms cubic-bezier(0.4, 0, 1, 1) both !important;
+}
+
+@media (max-width: 600px) {
+  .dish-sheet-root.opening-hours-modal-root--closing .opening-hours-modal-panel.dish-sheet {
+    animation: dish-sheet-down 200ms cubic-bezier(0.4, 0, 1, 1) both !important;
+  }
+}
+
+@keyframes dish-sheet-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .opening-hours-modal-panel.dish-sheet {
     animation: none !important;
@@ -2345,6 +2348,11 @@
   gap: 14px;
   padding-bottom: 14px;
   border-bottom: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.skel-times {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
 }
 .skel-card {
   display: flex;

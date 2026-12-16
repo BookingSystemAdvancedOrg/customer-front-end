@@ -1,5 +1,5 @@
 import { apiDelete, apiGet, apiPost, ApiError } from '../../shared/api'
-import { botCheckMessage } from '../../shared/botCheckMessage'
+import { guestErrorPrelude, UNKNOWN_TEXT } from '../../shared/guestError'
 import { withAttribution } from '../../shared/visits'
 import { normalizePhone } from '../../shared/phone'
 import { tableTitle } from './tableNames'
@@ -331,14 +331,9 @@ export function staleSelection(err: unknown): 'time' | 'tables' | null {
 /** Svenska felmeddelanden för API:ts felkoder. `phone` är restaurangens
  * nummer, som gästen kan ringa när felet inte går att peka ut. */
 export function bookingErrorMessage(err: unknown, phone?: string): string {
-  if (err instanceof DOMException && err.name === 'TimeoutError') {
-    return 'Det tog för lång tid att svara. Försök igen.'
-  }
-  if (!(err instanceof ApiError)) {
-    return 'Något gick fel. Försök igen.'
-  }
-  const botCheck = botCheckMessage(err)
-  if (botCheck) return botCheck
+  const prelude = guestErrorPrelude(err)
+  if (prelude) return prelude
+  if (!(err instanceof ApiError)) return UNKNOWN_TEXT
   switch (err.message) {
     case 'hold_expired':
       return 'Tiden för att slutföra bokningen gick ut och bordet släpptes. Börja om.'

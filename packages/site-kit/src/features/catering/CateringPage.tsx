@@ -209,6 +209,9 @@ export default function CateringPage() {
   const [quoting, setQuoting] = useState(false)
   /** Rätten eller paketet som visas i rutan (samma id som i quantities). */
   const [sheet, setSheet] = useState<string | null>(null)
+  // Rutan behåller sin rad medan den spelar utgången.
+  const [heldSheet, setHeldSheet] = useState<string | null>(null)
+  if (sheet && sheet !== heldSheet) setHeldSheet(sheet)
 
   useEffect(() => {
     if (!isApiConfigured()) return
@@ -519,8 +522,10 @@ export default function CateringPage() {
 
   /** Rutan för den valda raden: samma antal (eller andel) som raden, inget pris. */
   function renderSheet() {
-    if (!sheet) return null
-    const [kind, key] = [sheet.slice(0, 1), sheet.slice(2)]
+    const shown = sheet ?? heldSheet
+    if (!shown) return null
+    const sheetOpen = sheet !== null
+    const [kind, key] = [shown.slice(0, 1), shown.slice(2)]
     const close = () => setSheet(null)
     const done = <button type="button" className="btn-primary dish-sheet-done" onClick={close}>Klar</button>
     if (kind === 'p') {
@@ -531,11 +536,11 @@ export default function CateringPage() {
       const contents = [p.description, inside.length ? inside.map((d) => d.name).join(', ') : '',
         p.minGuests ? `Från ${p.minGuests} gäster` : ''].filter(Boolean).join('\n')
       return (
-        <DishSheet key={sheet} name={p.name} description={contents} imageKey={photo?.imageKey} imageFocus={photo?.imageFocus}
+        <DishSheet key={shown} open={sheetOpen} name={p.name} description={contents} imageKey={photo?.imageKey} imageFocus={photo?.imageFocus}
           allergens={[...new Set(inside.flatMap((d) => d.allergens ?? []))]} onClose={close}>
           <div className="dish-sheet-qty">
             <label htmlFor={SHEET_QTY_ID}>Gäster</label>
-            <span className="catering-qty">{packageQty(sheet, p.name, SHEET_QTY_ID)}</span>
+            <span className="catering-qty">{packageQty(shown, p.name, SHEET_QTY_ID)}</span>
           </div>
           {done}
         </DishSheet>
@@ -546,11 +551,11 @@ export default function CateringPage() {
     const item = d ?? m
     if (!item) return null
     return (
-      <DishSheet key={sheet} name={item.name} description={item.description} imageKey={item.imageKey}
+      <DishSheet key={shown} open={sheetOpen} name={item.name} description={item.description} imageKey={item.imageKey}
         imageFocus={item.imageFocus} allergens={item.allergens} dietary={d?.dietary} onClose={close}>
         <div className="dish-sheet-qty">
           <label htmlFor={SHEET_QTY_ID}>{split ? 'Andel (%)' : 'Portioner'}</label>
-          <span className="catering-qty">{dishInput(sheet, item.name, SHEET_QTY_ID)}</span>
+          <span className="catering-qty">{dishInput(shown, item.name, SHEET_QTY_ID)}</span>
         </div>
         {done}
       </DishSheet>

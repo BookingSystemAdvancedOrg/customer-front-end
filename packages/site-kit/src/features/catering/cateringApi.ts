@@ -1,5 +1,6 @@
 import { apiGet, apiPost, ApiError } from '../../shared/api'
-import { botCheckMessage } from '../../shared/botCheckMessage'
+import { guestErrorPrelude, UNKNOWN_TEXT } from '../../shared/guestError'
+import { formatOre } from '../../shared/money'
 import { prefetchTexts } from '../../shared/lang/loads'
 import { withAttribution } from '../../shared/visits'
 import { CATERING_RETURN_PREFIX, CATERING_TOKEN_PREFIX } from '../../shared/storageRegistry'
@@ -553,11 +554,7 @@ export function cleaningLabel(t: Totals, estimate = false): string {
     + `${t.cleaningTrays} bleck x ${kronor(t.cleaningFeePerTray)}`
 }
 
-export function kronor(ore: number | undefined | null): string {
-  const value = Number(ore ?? 0) / 100
-  const digits = value % 1 ? 2 : 0
-  return `${new Intl.NumberFormat('sv-SE', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value)} kr`
-}
+export const kronor = formatOre
 
 /** Tidigaste datum som går att beställa (YYYY-MM-DD, svensk tid). */
 export function firstDate(advanceDays: number, now: Date = new Date()): string {
@@ -743,10 +740,9 @@ export function isSigningNotConfigured(err: unknown): boolean {
 
 /** `phone` är restaurangens nummer, som gästen kan ringa när felet inte går att peka ut. */
 export function errorMessage(err: unknown, phone?: string): string {
-  if (err instanceof DOMException && err.name === 'TimeoutError') return 'Det tog för lång tid. Försök igen.'
-  if (!(err instanceof ApiError)) return 'Något gick fel. Försök igen.'
-  const botCheck = botCheckMessage(err)
-  if (botCheck) return botCheck
+  const prelude = guestErrorPrelude(err)
+  if (prelude) return prelude
+  if (!(err instanceof ApiError)) return UNKNOWN_TEXT
   if (err.message === 'catering_too_soon' && err.body?.field === 'deliveryTime') {
     return 'Välj en tid som är minst en timme fram i tiden.'
   }

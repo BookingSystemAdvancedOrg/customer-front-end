@@ -706,7 +706,10 @@ export default function CateringRequestPage() {
               Du har signerat. Nu väntar vi på att restaurangen signerar. Du får ett mejl när avtalet är klart. Vill du ändra något nu? Ring restaurangen.
             </p>
           )}
-          {showOffer && request.offer && <OfferDates request={request} offer={request.offer} />}
+          {/* Inga datum att passa när erbjudandet har tagit slut (nekat, avböjt, avbokat, utgånget). */}
+          {showOffer && request.offer && !['rejected', 'cancelled'].includes(request.status) && (
+            <OfferDates request={request} offer={request.offer} />
+          )}
           <dl className="booking-summary">
             {request.location?.name && <div><dt>Restaurang</dt><dd translate="no">{request.location.name}</dd></div>}
             {!showOffer && (

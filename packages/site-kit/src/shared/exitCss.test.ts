@@ -15,11 +15,20 @@ function rule(source: string, selector: string): string {
   return source.slice(start, source.indexOf('}', start))
 }
 
+it('the phone dish sheet slides down on exit with !important', () => {
+  const source = css('components.css')
+  const start = source.indexOf('@media (max-width: 600px) {\n  .dish-sheet-root.opening-hours-modal-root--closing')
+  expect(start).toBeGreaterThan(-1)
+  expect(source.slice(start, source.indexOf('}', start + 100))).toMatch(/animation: dish-sheet-down 200ms [^;]*!important;/)
+})
+
 describe('exit animations win over site CSS', () => {
   it.each([
     ['world.css', '.opening-hours-modal-root--closing .opening-hours-modal-backdrop', 'modal-fade-out'],
     ['world.css', '.opening-hours-modal-root--closing .opening-hours-modal-panel', 'drop-out'],
     ['offer.css', '.offer-card--closing', 'offer-out'],
+    ['components.css', '.dish-sheet-root.opening-hours-modal-root--closing .opening-hours-modal-backdrop', 'modal-fade-out'],
+    ['components.css', '.dish-sheet-root.opening-hours-modal-root--closing .opening-hours-modal-panel.dish-sheet', 'modal-fade-out'],
   ])('%s %s plays %s with !important', (file, selector, name) => {
     expect(rule(css(file), selector)).toMatch(new RegExp(`animation: ${name} [^;]*!important;`))
   })

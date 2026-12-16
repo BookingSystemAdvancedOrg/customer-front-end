@@ -497,7 +497,6 @@ body::before {
 .btn-primary,
 .btn-secondary,
 .btn,
-.offer-submit,
 .add-btn,
 .link-button {
   border-radius: var(--r-pill);
@@ -507,20 +506,17 @@ body::before {
   letter-spacing: 0;
 }
 .btn-primary,
-.btn.primary,
-.offer-submit {
+.btn.primary {
   background: var(--pill-bg);
   color: var(--on-accent);
 }
 .btn-primary:hover:not(:disabled),
-.btn.primary:hover:not(:disabled),
-.offer-submit:hover:not(:disabled) {
+.btn.primary:hover:not(:disabled) {
   background: var(--pill-bg-hover);
   transform: none;
 }
 .btn-primary:disabled,
-.btn.primary:disabled,
-.offer-submit:disabled {
+.btn.primary:disabled {
   background: var(--wall-tint);
   color: var(--muted);
   box-shadow: none;

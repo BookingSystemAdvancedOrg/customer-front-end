@@ -51,6 +51,80 @@ it('no calendar button for a cancelled booking', async () => {
   expect(screen.queryByRole('link', { name: 'Lägg till i kalendern' })).not.toBeInTheDocument()
 })
 
+describe('SMS cancel link (?steg=avboka)', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  it('opens on the cancel question, asks first and keeps the token in the hash', async () => {
+    window.history.replaceState(null, '', '/?steg=avboka')
+    const fetchMock = vi.fn(async (_url: string) => json(BOOKING))
+    vi.stubGlobal('fetch', fetchMock)
+    renderAt('#tok')
+    expect(await screen.findByRole('group', { name: 'Bekräfta avbokning' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ja, avboka' })).toBeEnabled()
+    expect(window.location.hash).toBe('#tok')
+    // Nothing is cancelled until the guest confirms: only the booking was fetched.
+    expect(fetchMock.mock.calls.every(([url]) => !url.includes('cancel'))).toBe(true)
+    expect(screen.queryByText('Avbokad')).not.toBeInTheDocument()
+  })
+
+  it('"Nej, behåll" returns to the booking', async () => {
+    window.history.replaceState(null, '', '/?steg=avboka')
+    vi.stubGlobal('fetch', vi.fn(async () => json(BOOKING)))
+    const user = userEvent.setup()
+    renderAt('#tok')
+    await user.click(await screen.findByRole('button', { name: 'Nej, behåll' }))
+    expect(screen.getByRole('button', { name: 'Avboka' })).toBeInTheDocument()
+  })
+
+  it('removes steg from the address but keeps restaurang and the token', async () => {
+    window.history.replaceState(null, '', '/?restaurang=krogen&steg=avboka')
+    vi.stubGlobal('fetch', vi.fn(async () => json(BOOKING)))
+    renderAt('#tok')
+    await screen.findByRole('group', { name: 'Bekräfta avbokning' })
+    await waitFor(() => expect(window.location.search).toBe('?restaurang=krogen'))
+    expect(window.location.hash).toBe('#tok')
+  })
+
+  it('the calendar link has no steg', async () => {
+    window.history.replaceState(null, '', '/?steg=avboka')
+    vi.stubGlobal('fetch', vi.fn(async () => json(BOOKING)))
+    const user = userEvent.setup()
+    renderAt('#tok')
+    await user.click(await screen.findByRole('button', { name: 'Nej, behåll' }))
+    const add = await screen.findByRole('link', { name: 'Lägg till i kalendern' })
+    const ics = decodeURIComponent(add.getAttribute('href')!.split(',')[1]).replace(/\r?\n /g, '')
+    expect(ics).toMatch(/Se eller avboka: http\S*#tok/)
+    expect(ics).not.toContain('steg')
+  })
+
+  it('a reload after "Nej, behåll" shows the normal page', async () => {
+    window.history.replaceState(null, '', '/?steg=avboka')
+    vi.stubGlobal('fetch', vi.fn(async () => json(BOOKING)))
+    const user = userEvent.setup()
+    const first = renderAt('#tok')
+    await user.click(await screen.findByRole('button', { name: 'Nej, behåll' }))
+    first.unmount()
+    renderAt('#tok')
+    expect(await screen.findByRole('button', { name: 'Avboka' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Bekräfta avbokning' })).not.toBeInTheDocument()
+  })
+
+  it('without the query the page opens as before', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(BOOKING)))
+    renderAt('#tok')
+    expect(await screen.findByRole('button', { name: 'Avboka' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Bekräfta avbokning' })).not.toBeInTheDocument()
+  })
+
+  it('a booking that cannot be cancelled just shows its status', async () => {
+    window.history.replaceState(null, '', '/?steg=avboka')
+    vi.stubGlobal('fetch', vi.fn(async () => json({ ...BOOKING, status: 'cancelled_no_charge', cancellable: false })))
+    renderAt('#tok')
+    expect(await screen.findByText('Avbokad')).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Bekräfta avbokning' })).not.toBeInTheDocument()
+  })
+})
+
 function renderAt(hash: string) {
   window.location.hash = hash
   const config = siteConfig()

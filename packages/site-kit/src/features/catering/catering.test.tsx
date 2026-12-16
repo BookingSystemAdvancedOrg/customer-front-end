@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -465,8 +465,9 @@ describe('CateringPage dishes like the menu', () => {
     expect(within(sheet).getByRole('img', { name: 'Kycklingspett' })).toBeInTheDocument()
     await user.type(within(sheet).getByLabelText('Portioner'), '20')
     await user.click(within(sheet).getByRole('button', { name: 'Klar' }))
-    expect(screen.queryByRole('dialog')).toBeNull()
     expect(open).toHaveFocus()
+    fireEvent.animationEnd(screen.getByRole('dialog', { hidden: true }))
+    expect(document.querySelector('.dish-sheet-root')).toBeNull()
     expect(screen.getByLabelText('Portioner Kycklingspett')).toHaveValue(20)
     await waitFor(() => expect(api.getQuote).toHaveBeenLastCalledWith('loc-1', expect.objectContaining({
       guests: 20, dishes: [{ dishId: 'd1', quantity: 20 }],
@@ -923,7 +924,7 @@ describe('CateringRequestPage', () => {
     renderGuest()
     await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
     for (let t = 0; t < POLL_GIVE_UP_MS + 10_000; t += 1_000) await act(async () => { vi.advanceTimersByTime(1_000) })
-    expect(await screen.findByRole('alert')).toHaveTextContent('Något gick fel. Försök igen.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ingen kontakt med restaurangen. Kontrollera din anslutning och försök igen.')
     const calls = api.signingStatus.mock.calls.length
     expect(calls).toBeGreaterThanOrEqual(5)
     expect(calls).toBeLessThanOrEqual(9)

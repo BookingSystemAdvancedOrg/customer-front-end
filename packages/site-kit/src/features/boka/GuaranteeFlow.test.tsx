@@ -112,7 +112,7 @@ describe('card guarantee', () => {
     expect(screen.getByText('Kostnadsfri avbokning senast lördag 19 september kl 18:00.')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Spara kortet och boka' }))
 
-    expect(await screen.findByRole('heading', { name: 'Ditt bord är bokat' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /^Välkommen, / })).toBeInTheDocument()
     expect(screen.getByText(/Kortgarantin är sparad/)).toBeInTheDocument()
     expect(screen.getByText('Avbokning senare än 24 timmar före: 100 kr/person (300 kr för 3 personer).')).toBeInTheDocument()
     expect(screen.getByText('Kostnadsfri avbokning senast lördag 19 september kl 18:00.')).toBeInTheDocument()
@@ -173,7 +173,7 @@ describe('card guarantee', () => {
       expect(screen.getByRole('timer')).toHaveTextContent('Bord 5 hålls åt dig:')
       noId()
       await user.click(screen.getByRole('button', { name: 'Spara kortet och boka' }))
-      expect(await screen.findByRole('heading', { name: 'Ditt bord är bokat' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: /^Välkommen, / })).toBeInTheDocument()
       expect(screen.getByText('Bord', { selector: 'dt' }).nextElementSibling).toHaveTextContent(/^5$/)
       noId()
     }
