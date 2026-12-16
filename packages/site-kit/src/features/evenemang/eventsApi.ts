@@ -1,5 +1,6 @@
 import { ApiError, apiBaseUrl, apiDelete, apiGet, apiPost } from '../../shared/api'
 import { botCheckMessage } from '../../shared/botCheckMessage'
+import { formatOre } from '../../shared/money'
 import { TICKET_PURCHASE_KEY } from '../../shared/storageRegistry'
 import { menuImageUrl } from '../meny/menuApi'
 
@@ -236,8 +237,9 @@ export function eventsErrorMessage(err: unknown, fallback: string): string {
 
 export const isNotFound = (err: unknown) => err instanceof ApiError && err.status === 404
 
+/** Belopp i kronor (inte öre) som text. */
 export function kr(sek: number): string {
-  return `${sek.toLocaleString('sv-SE')} kr`
+  return formatOre(Math.round(sek * 100))
 }
 
 const TZ = 'Europe/Stockholm'

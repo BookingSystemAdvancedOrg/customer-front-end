@@ -13,7 +13,7 @@ export interface SiteKitConfig {
   /** CDN för menybilder; API:t ger bara S3-nyckeln. */
   menuImageBaseUrl?: string
   /** Sajtens typsnittsfiler (woff2-URL:er) för Stripes iframes; sansFamily
-   *  är namnet fälten sätts i (Archivo om inget ges). */
+   *  är namnet fälten sätts i (Plus Jakarta Sans om inget ges). */
   paymentFonts?: { sans?: string; sansFamily?: string; mono?: string }
 }
 

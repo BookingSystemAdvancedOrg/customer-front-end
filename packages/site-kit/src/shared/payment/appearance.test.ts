@@ -16,7 +16,7 @@ describe('paymentAppearance', () => {
       colorPrimary: '#1a120e',
       borderRadius: '3px',
     })
-    expect(a.variables?.fontFamily).toMatch(/^Archivo/)
+    expect(a.variables?.fontFamily).toMatch(/^'?Plus Jakarta Sans/)
     expect(a.rules?.['.Label']).toMatchObject({ textTransform: 'uppercase', fontFamily: expect.stringMatching(/Martian Mono/) })
   })
 
@@ -57,9 +57,9 @@ describe('helpers', () => {
   })
 
   it("loads the site's own font files, absolute", () => {
-    configureSiteKit({ paymentFonts: { sans: '/assets/archivo.woff2', mono: '/assets/martian-mono.woff2' } })
+    configureSiteKit({ paymentFonts: { sans: '/assets/jakarta.woff2', mono: '/assets/martian-mono.woff2' } })
     const fonts = paymentFonts()
-    expect(new Set(fonts.map((f) => f.family))).toEqual(new Set(['Archivo', 'Martian Mono']))
+    expect(new Set(fonts.map((f) => f.family))).toEqual(new Set(['Plus Jakarta Sans', 'Martian Mono']))
     for (const f of fonts) expect(f.src).toMatch(/^url\(http/)
   })
 })

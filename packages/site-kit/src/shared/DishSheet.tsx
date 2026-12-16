@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Plate } from './Plate'
+import { useModalFocus } from './useModalFocus'
 import { allergenText, menuImagePosition, menuImageUrl } from '../features/meny/menuApi'
 import { DIETARY_LABEL } from '../features/catering/cateringApi'
 
@@ -44,49 +45,10 @@ export function DishSheet({
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
-  const onCloseRef = useRef(onClose)
-  useEffect(() => {
-    onCloseRef.current = onClose
-  }, [onClose])
+  useModalFocus({ panelRef, initialRef: closeRef, onClose })
   const src = menuImageUrl(imageKey)
   const [failed, setFailed] = useState(false)
   const allergenLine = allergenText(allergens)
-
-  useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    closeRef.current?.focus()
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        onCloseRef.current()
-        return
-      }
-      if (e.key !== 'Tab' || !panelRef.current) return
-      const focusable = [...panelRef.current.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])',
-      )]
-      if (focusable.length === 0) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      const active = document.activeElement
-      const inside = active instanceof Node && panelRef.current.contains(active)
-      if (e.shiftKey && (active === first || !inside)) {
-        e.preventDefault()
-        last.focus()
-      } else if (!e.shiftKey && (active === last || !inside)) {
-        e.preventDefault()
-        first.focus()
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    const prev = document.documentElement.style.overflow
-    document.documentElement.style.overflow = 'hidden'
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      document.documentElement.style.overflow = prev
-      if (opener?.isConnected) opener.focus()
-    }
-  }, [])
 
   return createPortal(
     <div className="opening-hours-modal-root dish-sheet-root">

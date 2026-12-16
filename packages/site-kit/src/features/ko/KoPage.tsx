@@ -4,6 +4,8 @@ import { Bar, Button, Printing } from '@booqy/brand'
 import './ko.css'
 import { ApiError } from '../../shared/api'
 import { botCheckMessage } from '../../shared/botCheckMessage'
+import { clock } from '../../shared/clock'
+import { PhoneLink } from '../../shared/PhoneLink'
 import { PhoneInput } from '../../shared/PhoneInput'
 import { Select } from '../../shared/Select'
 import { toE164 } from '../../shared/phone'
@@ -11,7 +13,6 @@ import { useSite } from '../../shared/SiteContext'
 import {
   ERRORS,
   acceptTable,
-  clock,
   joinQueue,
   leaveQueue,
   newEntryId,
@@ -37,6 +38,8 @@ function message(err: unknown, fallback: string): string {
 /** /ko och /ko#<token>: ställ dig i kö, se din plats, ta bordet eller lämna kön. */
 export default function KoPage() {
   const { config, location } = useSite()
+  const phone = location.phoneNumber ?? config.legal.contactPhone ?? ''
+  const [leaving, setLeaving] = useState(false)
   const fromHash = typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : ''
   const [token, setToken] = useState<string | null>(fromHash || storedToken(location.locationId))
   const [status, setStatus] = useState<QueueStatus | null>(null)
@@ -74,7 +77,7 @@ export default function KoPage() {
     return (
       <section className="page-hero page-prose ko-page" data-bq-theme="restaurant">
         <h1>Kö</h1>
-        <p>{`${location.name} har ingen kö via hemsidan just nu.`} <Link to="/boka-bord">Boka bord</Link> eller ring oss.</p>
+        <p>{`${location.name} har ingen kö via hemsidan just nu.`} <Link to="/boka-bord">Boka bord</Link>{phone ? <> eller ring <PhoneLink phone={phone} />.</> : '.'}</p>
       </section>
     )
   }
@@ -115,10 +118,17 @@ export default function KoPage() {
                 Ta bordet
               </Button>
             ) : null}
-            <Button variant="secondary" disabled={busy}
-              onClick={() => void act(async () => { await leaveQueue(token); await refresh() }, 'Det gick inte att lämna kön.')}>
-              Lämna kön
-            </Button>
+            {leaving ? (
+              <>
+                <Button variant="secondary" busy={busy} busyLabel="Skickar…"
+                  onClick={() => void act(async () => { await leaveQueue(token); setLeaving(false); await refresh() }, 'Det gick inte att lämna kön.')}>
+                  Ja, lämna kön
+                </Button>
+                <Button variant="secondary" disabled={busy} onClick={() => setLeaving(false)}>Avbryt</Button>
+              </>
+            ) : (
+              <Button variant="secondary" disabled={busy} onClick={() => setLeaving(true)}>Lämna kön</Button>
+            )}
           </Bar>
         ) : null}
       </section>

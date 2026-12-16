@@ -272,7 +272,7 @@ export function OfferCard() {
                   </label>
                   {(hint ?? error) && <p className="offer-error" id={hintId} role="alert">{hint ?? error}</p>}
                   {/* aria-disabled i stället för disabled: ett tryck ska visa vad som saknas. */}
-                  <button type="submit" className="offer-submit" disabled={busy} aria-disabled={!ready || undefined}>
+                  <button type="submit" className="btn-primary offer-submit" disabled={busy} aria-disabled={!ready || undefined}>
                     {busy ? 'Skickar…' : offer.buttonLabel}
                   </button>
                   <p className="offer-terms">{terms}.</p>

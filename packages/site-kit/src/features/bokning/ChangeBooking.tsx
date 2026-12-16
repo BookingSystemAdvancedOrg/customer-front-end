@@ -3,6 +3,7 @@ import { ApiError } from '../../shared/api'
 import { BackButton } from '../../shared/BackButton'
 import { FlowSteps } from '../../shared/FlowSteps'
 import { SiteContext } from '../../shared/SiteContext'
+import { SkelTimes } from '../../shared/Skeleton'
 import { glideTo, prefersReducedMotion } from '../../shared/glide'
 import { useLanguage } from '../../shared/lang/LanguageContext'
 import { feeLines, fromSnapshot, NOTHING_CHARGED, persons, WAIVER } from '../../shared/bookingTerms'
@@ -570,10 +571,7 @@ export function ChangeBooking({
 
           <BookingStep no={2} title="Välj tid" disabled={holding}>
             {loadingSlots && (
-              <div className="skeleton-pills" role="status" aria-live="polite">
-                <span className="sr-only">Hämtar lediga tider…</span>
-                {Array.from({ length: 5 }, (_, i) => <i key={i} aria-hidden="true" />)}
-              </div>
+              <SkelTimes />
             )}
             {current?.error && (
               <div className="notice error notice--stack" role="alert">

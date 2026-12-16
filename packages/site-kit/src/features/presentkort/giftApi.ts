@@ -1,5 +1,6 @@
 import { ApiError, apiGet, apiPost } from '../../shared/api'
 import { botCheckMessage } from '../../shared/botCheckMessage'
+import { formatOre } from '../../shared/money'
 import { GIFT_CARD_PURCHASE_KEY } from '../../shared/storageRegistry'
 
 /** Presentkort på restaurangens sajt (CONTRACTS.md 6.E E1-E3). */
@@ -60,6 +61,7 @@ export function giftErrorMessage(err: unknown, fallback: string): string {
   return fallback
 }
 
+/** Belopp i kronor (inte öre) som text. */
 export function kr(sek: number): string {
-  return `${sek.toLocaleString('sv-SE')} kr`
+  return formatOre(Math.round(sek * 100))
 }

@@ -98,4 +98,23 @@ describe('KoPage', () => {
     page()
     expect(await screen.findByRole('button', { name: 'Ställ mig i kö' })).toBeInTheDocument()
   })
+
+  it('asks twice before the guest leaves the queue', async () => {
+    window.location.hash = '#tok.mac'
+    vi.mocked(api.queueStatus).mockResolvedValue({ status: 'waiting', position: 2, locationName: 'Bistro' })
+    vi.mocked(api.leaveQueue).mockResolvedValue(undefined as never)
+    page()
+    fireEvent.click(await screen.findByRole('button', { name: 'Lämna kön' }))
+    expect(api.leaveQueue).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Avbryt' }))
+    expect(screen.getByRole('button', { name: 'Lämna kön' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Lämna kön' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ja, lämna kön' }))
+    await waitFor(() => expect(api.leaveQueue).toHaveBeenCalledWith('tok.mac'))
+  })
+
+  it('shows the restaurant number when there is no queue', () => {
+    page(false)
+    expect(screen.getByRole('link', { name: /08-123 456 78/ })).toHaveAttribute('href', expect.stringContaining('tel:'))
+  })
 })

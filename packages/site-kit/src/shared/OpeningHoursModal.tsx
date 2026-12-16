@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef } from 'react'
+import { useId, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useExit } from './useExit'
 import { useLocationInfo } from './useLocationInfo'
+import { useModalFocus } from './useModalFocus'
 
 /**
  * Öppettider som modal: den valda platsens öppettider per veckodag
@@ -20,49 +21,7 @@ export function OpeningHoursModal({
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
-  // Senaste onClose utan att effekten körs om (och flyttar fokus) vid varje render.
-  const onCloseRef = useRef(onClose)
-  useEffect(() => {
-    onCloseRef.current = onClose
-  }, [onClose])
-
-  // Fokus in i dialogen när den öppnas, Tab stannar i panelen, och fokus
-  // tillbaka till knappen som öppnade den när den stängs.
-  useEffect(() => {
-    if (!open) return
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    closeRef.current?.focus()
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onCloseRef.current()
-        return
-      }
-      if (e.key !== 'Tab' || !panelRef.current) return
-      const focusable = panelRef.current.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input, textarea, [tabindex]:not([tabindex="-1"])',
-      )
-      if (focusable.length === 0) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      const active = document.activeElement
-      const inside = active instanceof Node && panelRef.current.contains(active)
-      if (e.shiftKey && (active === first || !inside)) {
-        e.preventDefault()
-        last.focus()
-      } else if (!e.shiftKey && (active === last || !inside)) {
-        e.preventDefault()
-        first.focus()
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    const prev = document.documentElement.style.overflow
-    document.documentElement.style.overflow = 'hidden'
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      document.documentElement.style.overflow = prev
-      if (opener?.isConnected) opener.focus()
-    }
-  }, [open])
+  useModalFocus({ active: open, panelRef, initialRef: closeRef, onClose })
 
   const { mounted, closing, resumed } = useExit(open, panelRef)
   if (!mounted) return null
