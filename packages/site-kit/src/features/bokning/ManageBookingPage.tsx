@@ -50,6 +50,14 @@ function tokenFromHash(): string {
   }
 }
 
+/**
+ * SMS-länken ("Avboka: ...?steg=avboka#token") öppnar sidan direkt på
+ * avbokningsfrågan. Frågan ställs ändå: inget avbokas utan "Ja, avboka".
+ */
+function opensOnCancel(): boolean {
+  return new URLSearchParams(window.location.search).get('steg') === 'avboka'
+}
+
 /** Felet när banken nekade eller gästen avbröt 3-D Secure (Stripe skickar tillbaka hit). */
 export const CARD_REDIRECT_FAILED = 'Kortet kunde inte verifieras av banken. Försök igen eller använd ett annat kort.'
 
@@ -131,7 +139,8 @@ async function resumeChange(
 
 /**
  * Gästens egen bokning via länken från bekräftelsen (eller sms:et efter en
- * telefonbokning): /bokning/<plats>/<boknings-id>#<token>. Visar bokningen
+ * telefonbokning): /bokning/<plats>/<boknings-id>#<token>
+ * (sms:et lägger till ?steg=avboka). Visar bokningen
  * och låter gästen avboka fram till starttiden. Kräver bokningen kort och
  * är den inte klar (pending med setup) visas samma kortsteg som i
  * bokningsflödet; Stripe skickar tillbaka hit och sidan slutför bokningen.
@@ -143,7 +152,7 @@ export default function ManageBookingPage() {
   const [error, setError] = useState<string | null>(
     token ? null : 'Länken är ofullständig. Använd länken från din bokningsbekräftelse.',
   )
-  const [confirming, setConfirming] = useState(false)
+  const [confirming, setConfirming] = useState(opensOnCancel)
   const [acceptFee, setAcceptFee] = useState(false)
   const [busy, setBusy] = useState(false)
   /** Kortet sparades just här: visa bekräftelsen av kortgarantin. */
