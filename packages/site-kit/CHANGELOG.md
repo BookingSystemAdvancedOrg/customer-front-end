@@ -6,6 +6,10 @@ CSS variable or class name a site styles) is a major version.
 
 ## Unreleased
 
+- Catering offers are accepted with BankID only (via Booqy): the "Godkänn utan BankID" button, its form,
+  `acceptOffer`, `AcceptInput`, `canAccept` and `allowSimpleAcceptance` are gone. Offers already
+  accepted without BankID still show "Godkänd av" and their signed copy. The sign text says
+  "Du signerar med BankID via Booqy".
 - `DishSheet` closes with an exit instead of vanishing: new optional `open` prop (default true). Closed,
   the sheet stays as an `inert` `.dish-sheet-root.opening-hours-modal-root--closing` for 200 ms
   (ease-in) and is then removed; on phones it slides down (`dish-sheet-down`, the mirror of
