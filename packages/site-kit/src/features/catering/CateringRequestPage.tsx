@@ -14,7 +14,6 @@ import {
   isOfferChanged,
   isRetryablePollError,
   isSigningInProgress,
-  isSigningNotConfigured,
   kronor,
   rejectOffer,
   rememberReturnToken,
@@ -557,9 +556,7 @@ export default function CateringRequestPage() {
         // Starta om från en upptagen signering: rutan stängs och felet visas.
         restartFocus.current = false
         setSigning(null)
-        if (isSigningNotConfigured(err)) {
-          setError(errorMessage(err, request?.location?.phoneNumber))
-        } else setError(errorMessage(err, request?.location?.phoneNumber))
+        setError(errorMessage(err, request?.location?.phoneNumber))
       }
     } finally {
       setBusy(false)
