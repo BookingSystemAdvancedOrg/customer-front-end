@@ -20,7 +20,7 @@ import { configureSiteKit } from '../../config'
 
 const api = vi.hoisted(() => ({
   getSettings: vi.fn(), getTiers: vi.fn(), createRequest: vi.fn(), getRequest: vi.fn(), getQuote: vi.fn(),
-  getCateringMenu: vi.fn(), acceptOffer: vi.fn(), documentLink: vi.fn(),
+  getCateringMenu: vi.fn(), documentLink: vi.fn(),
   startSigning: vi.fn(), signingStatus: vi.fn(), startCheckout: vi.fn(), requestChange: vi.fn(), rejectOffer: vi.fn(),
 }))
 vi.mock('./cateringApi', async (orig) => {
@@ -630,14 +630,14 @@ describe('CateringRequestPage', () => {
   it('Avbryt stops asking BankID and brings back the offer actions', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    api.getRequest.mockResolvedValue(guest({ canAccept: true }))
+    api.getRequest.mockResolvedValue(guest())
     api.startSigning.mockResolvedValue({ status: 'pending', qrData: 'bankid.a.0.b', autoStartToken: 'ast' })
     api.signingStatus.mockResolvedValue({ status: 'pending', hintCode: 'outstandingTransaction', qrData: 'bankid.a.1.c' })
     renderGuest()
     await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
     expect(screen.queryByRole('button', { name: 'Avböj offerten' })).toBeNull()
     await user.click(await screen.findByRole('button', { name: 'Avbryt' }))
-    expect(screen.getByRole('button', { name: 'Godkänn utan BankID' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Godkänn utan BankID' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Avböj offerten' })).toBeInTheDocument()
     // Fliken minns Avbryt (inte en pågående signering), så signingOpen tar inte upp den igen.
     expect(JSON.parse(sessionStorage.getItem('catering-bankid:req-1') ?? '{}')).not.toHaveProperty('startedAt')
@@ -1033,25 +1033,20 @@ describe('CateringRequestPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Tiden för att signera har gått ut.')
   })
 
-  it('a company accepts without BankID and downloads the signed copy', async () => {
+  it('shows no accept-without-BankID route and says signing goes through Booqy', async () => {
+    api.getRequest.mockResolvedValue(guest())
+    renderGuest()
+    expect(await screen.findByRole('button', { name: 'Signera med BankID' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /utan BankID/ })).toBeNull()
+    expect(screen.getByText(/Du signerar med BankID via Booqy/)).toBeInTheDocument()
+  })
+
+  it('an old simple acceptance stays readable and the signed copy downloads', async () => {
     const user = userEvent.setup()
-    api.getRequest.mockResolvedValue(guest({ customerType: 'company', companyName: 'Acme AB', canAccept: true,
-      documents: ['offer'] }))
-    api.acceptOffer.mockResolvedValue(guest({ status: 'signed', canSign: false, canAccept: false, customerType: 'company',
+    api.getRequest.mockResolvedValue(guest({ status: 'signed', canSign: false, customerType: 'company', companyName: 'Acme AB',
       signedBy: 'Karl Ek', signedMethod: 'simple_acceptance', documents: ['offer', 'signed'] }))
     api.documentLink.mockResolvedValue({ url: 'https://s3.example/signed.pdf' })
     renderGuest()
-    await user.click(await screen.findByRole('button', { name: 'Godkänn utan BankID' }))
-    const box = screen.getByRole('group', { name: 'Godkänn utan BankID' })
-    await user.type(within(box).getByLabelText('Ditt namn'), 'Karl Ek')
-    await user.click(within(box).getByRole('button', { name: 'Godkänn offerten' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Fyll i din roll i företaget.')
-    await user.type(within(box).getByLabelText('Din roll i företaget'), 'VD')
-    await user.click(within(box).getByRole('checkbox', { name: /teckna avtal för Acme AB/ }))
-    await user.click(within(box).getByRole('checkbox', { name: /Jag godkänner offerten/ }))
-    await user.click(within(box).getByRole('button', { name: 'Godkänn offerten' }))
-    expect(api.acceptOffer).toHaveBeenCalledWith('loc-1', 'req-1', 'tok-1',
-      { offerVersion: 1, name: 'Karl Ek', role: 'VD', confirmAuthority: true, acceptTerms: true })
     expect(await screen.findByText(/Godkänd av Karl Ek/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Signerad offert (PDF)' }))
     expect(api.documentLink).toHaveBeenCalledWith('loc-1', 'req-1', 'tok-1', 'signed')

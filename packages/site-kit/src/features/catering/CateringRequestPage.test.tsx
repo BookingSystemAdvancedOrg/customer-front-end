@@ -9,7 +9,7 @@ import { ApiError } from '../../shared/api'
 import { SiteContext } from '../../shared/SiteContext'
 import { siteConfig } from '../../test/siteData'
 
-const api = vi.hoisted(() => ({ acceptOffer: vi.fn(), getRequest: vi.fn(), signingStatus: vi.fn(), startSigning: vi.fn() }))
+const api = vi.hoisted(() => ({ getRequest: vi.fn(), signingStatus: vi.fn(), startSigning: vi.fn() }))
 vi.mock('./cateringApi', async (orig) => {
   const real = await orig<typeof import('./cateringApi')>()
   return Object.fromEntries(Object.entries(real).map(([k, v]) =>
@@ -305,23 +305,14 @@ describe('CateringRequestPage offer versions', () => {
     expect(screen.queryByText(/Restaurangen har ändrat offerten/)).toBeNull()
   })
 
-  it('sends the shown offerVersion when signing and accepting', async () => {
+  it('sends the shown offerVersion when signing', async () => {
     const user = userEvent.setup()
-    const g = guest({ canAccept: true })
+    const g = guest()
     api.getRequest.mockResolvedValue({ ...g, offer: { ...g.offer!, version: 2 } })
     api.startSigning.mockResolvedValue({ status: 'pending', kind: 'redirect', url: undefined })
-    api.acceptOffer.mockResolvedValue(guest({ status: 'signed', canSign: false }))
     renderGuest()
     await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
     expect(api.startSigning).toHaveBeenCalledWith('loc-1', 'req-1', 'tok-1', 2)
-    cleanup()
-    sessionStorage.clear() // en ny flik: ingen påbörjad BankID-signering att ta upp igen
-    renderGuest()
-    await user.click(await screen.findByRole('button', { name: 'Godkänn utan BankID' }))
-    await user.type(screen.getByLabelText('Ditt namn'), 'Anna Andersson')
-    await user.click(screen.getByRole('checkbox'))
-    await user.click(screen.getByRole('button', { name: 'Godkänn offerten' }))
-    expect(api.acceptOffer).toHaveBeenCalledWith('loc-1', 'req-1', 'tok-1', expect.objectContaining({ offerVersion: 2, acceptTerms: true }))
   })
 
   it('on 409 offer_changed it reloads the request and asks the guest to read the new version', async () => {
@@ -340,25 +331,15 @@ describe('CateringRequestPage offer versions', () => {
 describe('CateringRequestPage when BankID signing is not open', () => {
   beforeEach(() => sessionStorage.clear())
 
-  it('names Booqy, gives the restaurant phone and points to Godkänn utan BankID when allowed', async () => {
+  it('names Booqy and gives the restaurant phone, with no BankID-free route', async () => {
     const user = userEvent.setup()
-    api.getRequest.mockResolvedValue(guest({ canAccept: true, location: { name: 'E2E Krogen', phoneNumber: '070-174 06 05' } }))
-    api.startSigning.mockRejectedValue(new ApiError(503, 'signing_not_configured'))
-    renderGuest()
-    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
-    expect(await screen.findByText(
-      'Signering med BankID är inte öppen än. Det är Booqys fel, inte ditt. Ring restaurangen på 070-174 06 05 så hjälper de dig, eller välj Godkänn utan BankID.',
-    )).toBeInTheDocument()
-  })
-
-  it('leaves out the BankID-free route when the restaurant only takes BankID', async () => {
-    const user = userEvent.setup()
-    api.getRequest.mockResolvedValue(guest({ canAccept: false, location: { name: 'E2E Krogen', phoneNumber: '070-174 06 05' } }))
+    api.getRequest.mockResolvedValue(guest({ location: { name: 'E2E Krogen', phoneNumber: '070-174 06 05' } }))
     api.startSigning.mockRejectedValue(new ApiError(503, 'signing_not_configured'))
     renderGuest()
     await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
     expect(await screen.findByText(
       'Signering med BankID är inte öppen än. Det är Booqys fel, inte ditt. Ring restaurangen på 070-174 06 05 så hjälper de dig.',
     )).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /utan BankID/ })).toBeNull()
   })
 })

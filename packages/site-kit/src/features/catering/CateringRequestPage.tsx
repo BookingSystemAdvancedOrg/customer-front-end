@@ -3,7 +3,6 @@ import { Link, useLocation, useParams } from 'react-router-dom'
 import QRCode from 'qrcode'
 import { Printing } from '@booqy/brand'
 import {
-  acceptOffer,
   bankIdMessage,
   dayText,
   deliveryText,
@@ -222,8 +221,7 @@ export default function CateringRequestPage() {
   const [error, setError] = useState<string | null>(token ? null : 'Länken är ofullständig. Använd länken i ditt mejl eller sms.')
   const [busy, setBusy] = useState(false)
   const [signing, setSigning] = useState<{ hint?: string; qr?: string; autoStartToken?: string } | null>(null)
-  const [mode, setMode] = useState<'change' | 'reject' | 'accept' | null>(null)
-  const [acceptForm, setAcceptForm] = useState({ name: '', role: '', authority: false, terms: false })
+  const [mode, setMode] = useState<'change' | 'reject' | null>(null)
   const [message, setMessage] = useState('')
   const timer = useRef<number | undefined>(undefined)
   // Varje start (och Avbryt) får ett nytt nummer: ett svar från en äldre signering ignoreras.
@@ -559,8 +557,8 @@ export default function CateringRequestPage() {
         // Starta om från en upptagen signering: rutan stängs och felet visas.
         restartFocus.current = false
         setSigning(null)
-        if (isSigningNotConfigured(err) && request?.canAccept) {
-          setError(`${errorMessage(err, request.location?.phoneNumber).replace(/\.$/, '')}, eller välj Godkänn utan BankID.`)
+        if (isSigningNotConfigured(err)) {
+          setError(errorMessage(err, request?.location?.phoneNumber))
         } else setError(errorMessage(err, request?.location?.phoneNumber))
       }
     } finally {
@@ -645,24 +643,11 @@ export default function CateringRequestPage() {
   async function send() {
     setError(null)
     setSignPending(false)
-    const company = request?.customerType === 'company'
-    if (mode === 'accept') {
-      if (!acceptForm.name.trim()) return setError('Fyll i ditt namn.')
-      if (company && !acceptForm.role.trim()) return setError('Fyll i din roll i företaget.')
-      if (company && !acceptForm.authority) return setError('Bekräfta att du får teckna avtal för företaget.')
-      if (!acceptForm.terms) return setError('Kryssa i att du godkänner offerten och villkoren.')
-    }
     setBusy(true)
     try {
-      setRequest(mode === 'accept'
-        ? await acceptOffer(locationId, requestId, token, {
-          name: acceptForm.name.trim(), acceptTerms: true,
-          ...(request?.offer ? { offerVersion: request.offer.version } : {}),
-          ...(company ? { role: acceptForm.role.trim(), confirmAuthority: true as const } : {}),
-        })
-        : mode === 'change'
-          ? await requestChange(locationId, requestId, token, message.trim())
-          : await rejectOffer(locationId, requestId, token, message.trim()))
+      setRequest(mode === 'change'
+        ? await requestChange(locationId, requestId, token, message.trim())
+        : await rejectOffer(locationId, requestId, token, message.trim()))
       setMode(null)
       setMessage('')
     } catch (err) {
@@ -779,18 +764,13 @@ export default function CateringRequestPage() {
             <div className="catering-actions">
               <p>
                 {legacy
-                  ? 'Restaurangen har signerat. Genom att signera godkänner du offerten och villkoren och avtalet blir bindande. Beställningen kan sedan bara avbokas av restaurangen.'
-                  : 'Genom att signera godkänner du offerten. Restaurangen signerar sedan. Avtalet blir bindande när båda har signerat.'}
+                  ? 'Restaurangen har signerat. Genom att signera godkänner du offerten och villkoren och avtalet blir bindande. Beställningen kan sedan bara avbokas av restaurangen. Du signerar med BankID via Booqy.'
+                  : 'Genom att signera godkänner du offerten. Restaurangen signerar sedan. Avtalet blir bindande när båda har signerat. Du signerar med BankID via Booqy.'}
               </p>
               <button type="button" ref={signBtnRef} className={`btn-primary${busy ? ' is-busy' : ''}`} disabled={busy}
                 onClick={() => void sign()}>
                 Signera med BankID
               </button>
-              {request.canAccept && (
-                <button type="button" className="btn-secondary" disabled={busy} onClick={() => setMode('accept')}>
-                  Godkänn utan BankID
-                </button>
-              )}
               <button type="button" className="btn-secondary" disabled={busy} onClick={() => setMode('change')}>
                 Be om ändringar
               </button>
@@ -846,47 +826,6 @@ export default function CateringRequestPage() {
               </>
             )}
           </div>
-
-          {mode === 'accept' && (
-            <div className="catering-actions" role="group" aria-label="Godkänn utan BankID">
-              <p>
-                Har du inte svenskt BankID kan du godkänna offerten här. Vi sparar ditt namn, tidpunkten och vilken
-                version du godkände.
-              </p>
-              <label className="booking-field booking-field--wide">
-                Ditt namn
-                <input autoComplete="name" value={acceptForm.name}
-                  onChange={(e) => setAcceptForm({ ...acceptForm, name: e.target.value })} />
-              </label>
-              {request.customerType === 'company' && (
-                <>
-                  <label className="booking-field booking-field--wide">
-                    Din roll i företaget
-                    <input autoComplete="organization-title" value={acceptForm.role}
-                      onChange={(e) => setAcceptForm({ ...acceptForm, role: e.target.value })} />
-                  </label>
-                  <label className="booking-check">
-                    <input type="checkbox" checked={acceptForm.authority}
-                      onChange={(e) => setAcceptForm({ ...acceptForm, authority: e.target.checked })} />
-                    <span>Jag har rätt att teckna avtal för {request.companyName ? <span translate="no">{request.companyName}</span> : 'företaget'}.</span>
-                  </label>
-                </>
-              )}
-              <label className="booking-check">
-                <input type="checkbox" checked={acceptForm.terms}
-                  onChange={(e) => setAcceptForm({ ...acceptForm, terms: e.target.checked })} />
-                <span>
-                  {legacy
-                    ? 'Jag godkänner offerten och villkoren. Avtalet blir bindande.'
-                    : 'Jag godkänner offerten och villkoren. Avtalet blir bindande när restaurangen också har signerat.'}
-                </span>
-              </label>
-              <button type="button" className={`btn-primary${busy ? ' is-busy' : ''}`} disabled={busy} onClick={() => void send()}>
-                Godkänn offerten
-              </button>
-              <BackButton onClick={() => setMode(null)} />
-            </div>
-          )}
 
           {(mode === 'change' || mode === 'reject') && (
             <div className="catering-actions" role="group" aria-label={mode === 'change' ? 'Be om ändringar' : 'Avböj offerten'}>

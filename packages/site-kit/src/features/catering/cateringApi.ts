@@ -47,7 +47,6 @@ export interface CateringSettings {
   paymentTermsDays: number
   /** Saknas hos äldre API. */
   minGuests?: number
-  allowSimpleAcceptance?: boolean
 }
 
 export interface CateringDish {
@@ -221,8 +220,6 @@ export interface GuestRequest {
   /** Privatperson: sista dag att betala, när båda har signerat. */
   payBy?: string
   canSign: boolean
-  /** Godkänna utan BankID (om restaurangen tillåter det). */
-  canAccept?: boolean
   /**
    * En BankID-order som gästen startade för under 3 minuter sedan är fortfarande
    * öppen (kanske signerad i appen utan att någon sida frågat): sidan frågar
@@ -273,15 +270,6 @@ export interface SignState {
   qrData?: string
   autoStartToken?: string
   request?: GuestRequest
-}
-
-export interface AcceptInput {
-  /** Versionen gästen ser (409 offer_changed om en nyare finns). */
-  offerVersion?: number
-  name: string
-  role?: string
-  confirmAuthority?: true
-  acceptTerms: true
 }
 
 const loc = (locationId: string) => `/locations/${encodeURIComponent(locationId)}/catering`
@@ -374,14 +362,6 @@ export function isOfferChanged(err: unknown): boolean {
  */
 export function signingStatus(locationId: string, requestId: string, token: string, qrOnly = false): Promise<SignState> {
   return apiPost(`${cust(locationId, requestId)}/sign/status${qrOnly ? '?qr=1' : ''}`, undefined, auth(token))
-}
-
-export function acceptOffer(locationId: string, requestId: string, token: string, input: AcceptInput): Promise<GuestRequest> {
-  return withoutOfferVersionOnOldApi((withVersion) => {
-    if (withVersion) return apiPost(`${cust(locationId, requestId)}/accept`, input, auth(token))
-    const { offerVersion: _dropped, ...rest } = input
-    return apiPost(`${cust(locationId, requestId)}/accept`, rest, auth(token))
-  })
 }
 
 /** En nedladdningslänk (5 minuter) till offerten eller den signerade kopian. */
@@ -733,7 +713,7 @@ const ERRORS: Record<string, string> = {
   changed_retry: 'Något ändrades just nu. Försök igen.',
 }
 
-/** BankID-signering är avstängd hos Booqy (inget certifikat än): gästen kan ringa eller godkänna utan BankID. */
+/** BankID-signering är avstängd hos Booqy (inget certifikat än): gästen kan ringa restaurangen. */
 export function isSigningNotConfigured(err: unknown): boolean {
   return err instanceof ApiError && err.message === 'signing_not_configured'
 }

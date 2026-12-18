@@ -59,7 +59,7 @@
   margin: 12px 0 0;
 }
 
-/* Godkänn utan BankID: kryssrutorna behåller sin storlek när texten radbryts. */
+/* Offertens rutor: kryssrutorna behåller sin storlek när texten radbryts. */
 .catering-actions .booking-check input {
   flex-shrink: 0;
 }
