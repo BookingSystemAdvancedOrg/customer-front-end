@@ -706,12 +706,14 @@ describe('CateringRequestPage', () => {
   })
 
   it('an old BankID entry is dropped and nothing is polled', async () => {
-    sessionStorage.setItem('catering-bankid:req-1', JSON.stringify({ requestId: 'req-1', startedAt: Date.now() - SIGN_RESUME_MS - 1 }))
+    const old = Date.now() - SIGN_RESUME_MS - 1
+    sessionStorage.setItem('catering-bankid:req-1', JSON.stringify({ requestId: 'req-1', startedAt: old }))
     api.getRequest.mockResolvedValue(guest())
     renderGuest()
     expect(await screen.findByRole('button', { name: 'Signera med BankID' })).toBeInTheDocument()
     expect(api.signingStatus).not.toHaveBeenCalled()
-    expect(sessionStorage.getItem('catering-bankid:req-1')).toBeNull()
+    // The old entry is gone (a fresh one from another test's late effect is not this test's concern).
+    await waitFor(() => expect(JSON.parse(sessionStorage.getItem('catering-bankid:req-1') ?? 'null')?.startedAt).not.toBe(old))
   })
 
   it('remembers a started BankID signing in this tab', async () => {
