@@ -22,6 +22,8 @@ refuses the new fields.
   `SiteProvider` inside a router. A site's own `<title>`, `document.title` or description wins.
 - Catering offer page: an answer that arrives after the page is closed no longer writes to the tab or
   starts BankID polling.
+- Cookie page: the `aws-waf-token` entry now says the cookie is set when the site loads and renewed
+  while the page is open, not only when a form is sent.
 
 ## 0.13.0 (2026-12-18)
 
