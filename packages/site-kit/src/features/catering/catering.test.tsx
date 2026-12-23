@@ -925,6 +925,8 @@ describe('CateringRequestPage', () => {
       api.getRequest.mockResolvedValue(guest())
       renderGuest()
       expect(await screen.findByRole('button', { name: 'Signera med BankID' })).toBeInTheDocument()
+      // The button can be in the DOM before the effect that listens for the tab has run (slow runner).
+      await act(async () => {})
       // Another device started an order: the server says so when the tab is shown again.
       api.getRequest.mockResolvedValue(guest({ signingOpen: true }))
       api.signingStatus.mockResolvedValue({ status: 'pending', hintCode: 'userSign' })
