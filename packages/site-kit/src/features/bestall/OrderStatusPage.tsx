@@ -203,7 +203,10 @@ export default function OrderStatusPage() {
             <p className="notice" role="status">
               {order.refundIssue
                 ? 'Återbetalningen gick inte fram. Restaurangen betalar tillbaka på annat sätt och hör av sig.'
-                : `Hela beloppet, ${kronor(order.totalAmount)}, betalas tillbaka${refundWay(order.paidWith)}.`}
+                : late
+                  // 'refunded' utan avbokning gäller bara det som drogs vid betalningen, aldrig ett presentkorts del.
+                  ? `Betalningen kom in efter beställningens dag, så maten lagas inte. Det som drogs vid betalningen betalas tillbaka${refundWay(order.paidWith)}. Betalade du en del med presentkort, kontakta restaurangen om den delen.`
+                  : `Hela beloppet, ${kronor(order.totalAmount)}, betalas tillbaka${refundWay(order.paidWith)}.`}
             </p>
           )}
           <ul className="cart-list order-status-lines">

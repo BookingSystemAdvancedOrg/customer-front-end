@@ -147,15 +147,27 @@ describe('OrderStatusPage', () => {
       expect(container.querySelector('.flow, .is-success, .stamp-ok, .celebrate')).toBeNull()
     })
 
-  it('a late payment that is refunded or cancelled says the money goes back', async () => {
+  it('a late payment that is cancelled says the whole amount goes back', async () => {
     sessionStorage.setItem(`order-token:${ID}`, 'tok')
-    for (const status of ['confirmed', 'cancelled']) {
-      statuses = [order({ status, paymentStatus: 'refunded', paidLate: true, paidWith: { method: 'swish' } })]
-      const view = renderAt()
-      expect(await screen.findByText(/betalas tillbaka/)).toHaveTextContent('Hela beloppet, 250 kr, betalas tillbaka via Swish')
-      expect(screen.queryByText(/Kontakta restaurangen/)).toBeNull()
-      view.unmount()
-    }
+    statuses = [order({ status: 'cancelled', paymentStatus: 'refunded', paidLate: true, paidWith: { method: 'swish' } })]
+    renderAt()
+    expect(await screen.findByText(/betalas tillbaka/)).toHaveTextContent('Hela beloppet, 250 kr, betalas tillbaka via Swish')
+    expect(screen.queryByText(/kontakta restaurangen/i)).toBeNull()
+  })
+
+  it('a late payment that is refunded but not cancelled never promises the order total: a gift card part is not back', async () => {
+    sessionStorage.setItem(`order-token:${ID}`, 'tok')
+    statuses = [order({ status: 'confirmed', paymentStatus: 'refunded', paidLate: true, paidWith: { method: 'swish' } })]
+    const view = renderAt()
+    const notice = await screen.findByText(/betalas tillbaka/)
+    expect(notice).toHaveTextContent(
+      'Betalningen kom in efter beställningens dag, så maten lagas inte. Det som drogs vid betalningen betalas tillbaka via Swish, oftast inom några minuter. Betalade du en del med presentkort, kontakta restaurangen om den delen.')
+    expect(notice).not.toHaveTextContent(/Hela beloppet|250/)
+    view.unmount()
+    statuses = [order({ status: 'confirmed', paymentStatus: 'refunded', paidLate: true, refundIssue: true })]
+    renderAt()
+    expect(await screen.findByText(/Återbetalningen gick inte fram/)).toBeInTheDocument()
+    expect(screen.queryByText(/betalas tillbaka/)).toBeNull()
   })
 
   it('a cancelled order: the refund goes back the way it was paid', async () => {

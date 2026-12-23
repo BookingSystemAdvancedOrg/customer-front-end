@@ -21,7 +21,9 @@ refuses the new fields.
   again. After 409 `changed_retry` the takeaway order is sent once more with a new `requestId`, never twice.
   An answer with nothing left to pay goes to the status page.
 - Order status page: an order paid after its day (`paidLate`) no longer promises food. It says that the food
-  is not being prepared and that the guest should contact the restaurant for a refund.
+  is not being prepared and that the guest should contact the restaurant for a refund. Once it is
+  refunded without being cancelled, the page says that the charged part goes back, never the order total: a
+  gift card's part returns only when the restaurant cancels.
 - New `ErrorBoundary` (inside a router): put it around each `Suspense`, so a page that cannot be fetched after
   a new version shows a message and "Ladda om" instead of a blank site. It clears when the guest opens
   another page and never reloads by itself. The kit's own slots (gift card field, queue link) use it with a
