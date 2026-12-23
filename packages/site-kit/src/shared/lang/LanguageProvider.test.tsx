@@ -8,6 +8,7 @@ import { LanguageContext, useLanguage } from './LanguageContext'
 import { LanguagePicker } from './LanguagePicker'
 import { LanguageProvider } from './LanguageProvider'
 import { PENDING_ATTR, PENDING_MAX_MS } from './document'
+import { whenLoadsSettled } from './loads'
 import { MachineTranslationNote } from './MachineTranslationNote'
 import { PARTIAL_NOTE, currentLang } from './languages'
 
@@ -17,6 +18,11 @@ function translateFetch() {
     return json({ lang: body.lang, texts: body.texts.map((t) => `[${body.lang}] ${t}`), partial: false })
   })
 }
+
+/** A request that hangs for the rest of its test. It is failed afterwards, so that it is not still
+ *  counted as a load in flight (loads.ts) when the next test waits for the page to show. */
+const hung: ((reason: Error) => void)[] = []
+const hangingFetch = () => vi.fn(() => new Promise<Response>((_resolve, reject) => hung.push(reject)))
 
 function renderSite() {
   return render(
@@ -36,8 +42,10 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/')
 })
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
+  hung.splice(0).forEach((reject) => reject(new Error('test over')))
+  await whenLoadsSettled()
   vi.unstubAllGlobals()
   vi.useRealTimers()
   localStorage.clear()
@@ -86,7 +94,7 @@ describe('LanguageProvider', () => {
 
   it('never hides the page longer than 2.5 s, even when the API hangs', async () => {
     vi.useFakeTimers()
-    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
+    vi.stubGlobal('fetch', hangingFetch())
     localStorage.setItem('booqy-lang', 'es')
     renderSite()
     expect(document.documentElement).toHaveAttribute(PENDING_ATTR)
@@ -115,7 +123,10 @@ describe('LanguageProvider: no text swapped in front of the guest', () => {
   function MenuPage() {
     const [desc, setDesc] = useState<string | null>(null)
     useEffect(() => {
-      void getPublicMenuWithCategories('loc-1').then((m) => setDesc(m.items[0]?.description ?? null))
+      void getPublicMenuWithCategories('loc-1').then(
+        (m) => setDesc(m.items[0]?.description ?? null),
+        () => undefined, // the hanging request is failed after its test
+      )
     }, [])
     return <main>{desc ? <p data-testid="desc">{desc}</p> : <p>Laddar</p>}</main>
   }
@@ -207,7 +218,7 @@ describe('LanguageProvider: no text swapped in front of the guest', () => {
   })
 
   it('shows a Swedish page normally without waiting for data', () => {
-    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
+    vi.stubGlobal('fetch', hangingFetch())
     render(
       <LanguageProvider>
         <MenuPage />

@@ -8,6 +8,7 @@ import { ApiError } from '../../shared/api'
 import { PhoneLink } from '../../shared/PhoneLink'
 import { useLocationInfo } from '../../shared/useLocationInfo'
 import { useSite } from '../../shared/SiteContext'
+import { useRequestId } from '../../shared/requestId'
 import { useTheme } from '../../shared/theme'
 import { paymentAppearance, paymentFonts } from '../../shared/payment/appearance'
 import { SecureNote } from '../../shared/payment/PaymentTicket'
@@ -17,7 +18,6 @@ import {
   getOffer,
   giftErrorMessage,
   kr,
-  newPurchaseId,
   rememberPurchase,
   rememberedPurchase,
   startCheckout,
@@ -116,7 +116,8 @@ export default function PresentkortPage() {
 
 function Details({ offer, onCheckout }: { offer: Offer; onCheckout: (c: Checkout) => void }) {
   const { config, location } = useSite()
-  const [purchaseId] = useState(newPurchaseId)
+  // Ett id per köp: samma belopp, adresser och hälsning får samma id (shared/requestId.ts).
+  const purchaseIds = useRequestId()
   // The chosen tab: one of the fixed amounts, or "custom" (the amount field below).
   const [choice, setChoice] = useState<string>(offer.amountsSek.length ? String(offer.amountsSek[0]) : CUSTOM)
   const [custom, setCustom] = useState('')
@@ -145,12 +146,27 @@ function Details({ offer, onCheckout }: { offer: Offer; onCheckout: (c: Checkout
     }
     setBusy(true)
     setError(null)
+    const purchase = {
+      amountSek: chosen, buyerEmail: buyerEmail.trim(),
+      ...(recipientName.trim() ? { recipientName: recipientName.trim() } : {}),
+      ...(recipientEmail.trim() ? { recipientEmail: recipientEmail.trim() } : {}),
+      ...(message.trim() ? { message: message.trim() } : {}),
+    }
+    const start = async () => {
+      const purchaseId = purchaseIds.for(purchase)
+      try {
+        const out = await startCheckout(location.locationId, { purchaseId, ...purchase })
+        return { purchaseId, out }
+      } catch (err) {
+        purchaseIds.failed(err)
+        throw err
+      }
+    }
     try {
-      const out = await startCheckout(location.locationId, {
-        purchaseId, amountSek: chosen, buyerEmail: buyerEmail.trim(),
-        ...(recipientName.trim() ? { recipientName: recipientName.trim() } : {}),
-        ...(recipientEmail.trim() ? { recipientEmail: recipientEmail.trim() } : {}),
-        ...(message.trim() ? { message: message.trim() } : {}),
+      // changed_retry: id:t hör till ett annat sparat köp. Ett nytt id, en gång.
+      const { purchaseId, out } = await start().catch((err: unknown) => {
+        if (err instanceof ApiError && err.message === 'changed_retry') return start()
+        throw err
       })
       rememberPurchase({ purchaseId, amountSek: out.amountSek, expiresAt: out.expiresAt })
       onCheckout(out)
@@ -262,19 +278,23 @@ function PayForm({ amountSek, onPaid }: { amountSek: number; onPaid: (status: Pa
     setBusy(true)
     setError(null)
     const returnUrl = `${window.location.origin}${window.location.pathname}?klart=1${window.location.hash}`
-    const result = await stripe.confirmPayment({ elements, redirect: 'if_required', confirmParams: { return_url: returnUrl } })
-    if (result.error) {
-      setError(result.error.message ?? 'Betalningen gick inte igenom. Försök igen.')
+    try {
+      const result = await stripe.confirmPayment({ elements, redirect: 'if_required', confirmParams: { return_url: returnUrl } })
+      if (result.error) {
+        setError(result.error.message ?? 'Betalningen gick inte igenom. Försök igen.')
+        return
+      }
+      const status = result.paymentIntent?.status
+      if (status === 'succeeded' || status === 'processing') {
+        onPaid(status)
+        return
+      }
+      setError('Betalningen gick inte igenom. Försök igen, gärna med ett annat betalsätt.')
+    } catch {
+      setError('Betalningen gick inte att slutföra. Kontrollera anslutningen och försök igen.')
+    } finally {
       setBusy(false)
-      return
     }
-    const status = result.paymentIntent?.status
-    if (status === 'succeeded' || status === 'processing') {
-      onPaid(status)
-      return
-    }
-    setError('Betalningen gick inte igenom. Försök igen, gärna med ett annat betalsätt.')
-    setBusy(false)
   }
 
   return (

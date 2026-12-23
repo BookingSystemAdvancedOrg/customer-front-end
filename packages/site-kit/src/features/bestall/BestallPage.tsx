@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '@booqy/brand'
-import { isApiConfigured } from '../../shared/api'
+import { ApiError, isApiConfigured } from '../../shared/api'
 import { useSite } from '../../shared/SiteContext'
 import { useKeepTerms } from '../../shared/lang/LanguageContext'
 import { Slot } from '../../shared/slots'
@@ -12,6 +12,7 @@ import { PhoneLink } from '../../shared/PhoneLink'
 import { FlowSteps } from '../../shared/FlowSteps'
 import { normalizePhone, validEmail } from '../boka/bookingApi'
 import { Plate } from '../../shared/Plate'
+import { useRequestId } from '../../shared/requestId'
 import {
   allergenText,
   DEFAULT_CATEGORIES,
@@ -166,6 +167,11 @@ function PickupOrder() {
   const [loadError, setLoadError] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
+  const requestIds = useRequestId()
+  // Senaste beställningen som väntar på betalning: ändrar gästen den släpper servern den gamla.
+  const unpaid = useRef<{ requestId: string; orderId: string; statusToken: string } | null>(null)
+  // Servern säger att den redan är betald: länken till den visas vid felet.
+  const [paidOrderId, setPaidOrderId] = useState<string | null>(null)
   // Beställningen är registrerad: betalningskvittot visas (steg 3).
   const [payment, setPayment] = useState<OrderCreated | null>(null)
   const [payStatus, setPayStatus] = useState<PayStatus>({ ready: false, busy: false, paid: false })
@@ -277,6 +283,7 @@ function PickupOrder() {
   /** Visa ett fel; med ett fält markeras det och får fokus. */
   function fail(message: string | null, field: Field | null = null) {
     setError(message)
+    setPaidOrderId(null)
     setErrorField(message ? field : null)
     if (message) setErrorTick((n) => n + 1)
   }
@@ -436,31 +443,55 @@ function PickupOrder() {
       return fail(problem.message, problem.field)
     }
     setBusy(true)
+    const request = {
+      locationId,
+      mode: 'pickup' as const,
+      items: lines.map((l) => ({
+        menuItemId: l.dish.menuItemId,
+        quantity: l.quantity,
+        ...(l.picks.length ? { options: l.picks } : {}),
+        ...lineExtras(lineNotes[l.key]),
+      })),
+      name: guest.name.trim(),
+      phone: guest.phone.trim(),
+      email: guest.email.trim(),
+      ...(guest.notes.trim() ? { notes: guest.notes.trim() } : {}),
+      language: 'sv' as const,
+      acceptTerms: true as const,
+      ...(applied ? { discountCode: applied.code } : {}),
+      ...(giftCardCode.trim() ? { giftCardCode: giftCardCode.trim() } : {}),
+      ...consentFields(guest.consent, config.privacy, marketing),
+      embedded: true as const,
+    }
+    const previous = unpaid.current
+    const send = async () => {
+      const requestId = requestIds.for(request)
+      try {
+        const created = await createOrder({
+          ...request,
+          requestId,
+          // Samma id = samma beställning, som då inte får ersätta sig själv.
+          ...(previous && previous.requestId !== requestId
+            ? { replacesOrderId: previous.orderId, replacesOrderToken: previous.statusToken } : {}),
+        })
+        return { requestId, created }
+      } catch (err) {
+        requestIds.failed(err)
+        throw err
+      }
+    }
     try {
-      const created = await createOrder({
-        locationId,
-        mode: 'pickup',
-        items: lines.map((l) => ({
-          menuItemId: l.dish.menuItemId,
-          quantity: l.quantity,
-          ...(l.picks.length ? { options: l.picks } : {}),
-          ...lineExtras(lineNotes[l.key]),
-        })),
-        name: guest.name.trim(),
-        phone: guest.phone.trim(),
-        email: guest.email.trim(),
-        ...(guest.notes.trim() ? { notes: guest.notes.trim() } : {}),
-        language: 'sv',
-        acceptTerms: true,
-        ...(applied ? { discountCode: applied.code } : {}),
-        ...(giftCardCode.trim() ? { giftCardCode: giftCardCode.trim() } : {}),
-        ...consentFields(guest.consent, config.privacy, marketing),
-        embedded: true,
+      // changed_retry: beställningen med det id:t har ändrats, misslyckats eller gått ut. Ett nytt id, en gång.
+      const { requestId, created } = await send().catch((err: unknown) => {
+        if (err instanceof ApiError && err.message === 'changed_retry') return send()
+        throw err
       })
       rememberToken(created.orderId, created.statusToken)
+      unpaid.current = { requestId, orderId: created.orderId, statusToken: created.statusToken }
       if (created.chargedAmount === 0) {
-        // Presentkortet täckte allt: beställningen är redan betald och går till köket.
-        done(created)
+        // Inget kvar att betala. Täckte inte presentkortet allt har ett tidigare försök betalats,
+        // kanske med Swish eller Klarna som inte svarat än: statussidan tömmer varukorgen när det är klart.
+        done(created, created.giftCard?.debitedOre === created.totalAmount ? 'paid' : 'processing')
         return
       }
       stepMoved.current = true
@@ -469,6 +500,10 @@ function PickupOrder() {
       setBusy(false)
     } catch (err) {
       fail(orderErrorMessage(err), isGiftCardError(err) ? 'giftCard' : null)
+      if (previous && err instanceof Error && err.message === 'previous_order_paid') {
+        unpaid.current = null
+        setPaidOrderId(previous.orderId)
+      }
       if (err instanceof Error && /^discount_/.test(err.message)) setCode(null)
       if (err instanceof Error && (err.message === 'menu_item_unavailable' || /^option_/.test(err.message))) {
         // En rätt har gått ut eller stängts av sedan menyn hämtades: hämta om
@@ -703,6 +738,14 @@ function PickupOrder() {
                 {error && !tooLarge && (
                   <p className="notice error" role="alert" id={ERROR_ID}>
                     {error}
+                    {paidOrderId && (
+                      <>
+                        {' '}
+                        <Link to={`/bestallning/${encodeURIComponent(locationId)}/${encodeURIComponent(paidOrderId)}`}>
+                          Se din förra beställning
+                        </Link>
+                      </>
+                    )}
                   </p>
                 )}
 

@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '@booqy/brand'
-import { isApiConfigured } from '../../shared/api'
+import { ApiError, isApiConfigured } from '../../shared/api'
 import { useSite } from '../../shared/SiteContext'
 import { useKeepTerms } from '../../shared/lang/LanguageContext'
+import { useRequestId } from '../../shared/requestId'
 import { useLocationInfo } from '../../shared/useLocationInfo'
 import { PhoneLink } from '../../shared/PhoneLink'
 import { PhoneInput } from '../../shared/PhoneInput'
@@ -41,6 +42,7 @@ import { Plate } from '../../shared/Plate'
 import { DishSheet } from '../../shared/DishSheet'
 import { CateringLines, CateringTotals } from './CateringTotals'
 
+const RESEND_TEXT = 'Förfrågan ändrades sedan förra försöket. Tryck på Skicka förfrågan igen.'
 const STEPS = [{ label: 'Meny' }, { label: 'Leverans' }, { label: 'Uppgifter' }, { label: 'Skicka' }]
 /** Väntetid efter senaste ändringen innan priset hämtas på nytt. */
 export const QUOTE_DEBOUNCE_MS = 350
@@ -204,6 +206,7 @@ export default function CateringPage() {
   const [error, setError] = useState<string | null>(null)
   const [badField, setBadField] = useState<FieldKey>(null)
   const [busy, setBusy] = useState(false)
+  const requestIds = useRequestId()
   const [quote, setQuote] = useState<Quote | null>(null)
   const [quoteError, setQuoteError] = useState<string | null>(null)
   const [quoting, setQuoting] = useState(false)
@@ -386,36 +389,40 @@ export default function CateringPage() {
     }
     if (!form.equipmentReturn || !quoteInput) return
     setBusy(true)
+    const request = {
+      ...quoteInput,
+      customerType: form.customerType,
+      name: form.name.trim(),
+      email: form.email.trim(),
+      phone: form.phone.trim(),
+      ...(form.customerType === 'company'
+        ? { companyName: form.companyName.trim(), orgNumber: form.orgNumber.trim(),
+            signatoryName: form.signatoryName.trim(), signatoryRole: form.signatoryRole.trim(),
+            signatoryAuthority: true as const,
+            ...(form.invoiceReference.trim() ? { invoiceReference: form.invoiceReference.trim() } : {}) }
+        : {}),
+      deliveryDate: form.deliveryDate,
+      deliveryTime: form.deliveryTime,
+      equipmentReturn: form.equipmentReturn,
+      ...(form.notes.trim() ? { notes: form.notes.trim() } : {}),
+      acceptTerms: true as const,
+      language: 'sv' as const,
+      ...consentFields(form.consent, config.privacy, Boolean(config.tenant.features.marketing)),
+    }
+    const requestId = requestIds.for(request)
     try {
-      const created = await createRequest(locationId, {
-        ...quoteInput,
-        customerType: form.customerType,
-        name: form.name.trim(),
-        email: form.email.trim(),
-        phone: form.phone.trim(),
-        ...(form.customerType === 'company'
-          ? { companyName: form.companyName.trim(), orgNumber: form.orgNumber.trim(),
-              signatoryName: form.signatoryName.trim(), signatoryRole: form.signatoryRole.trim(),
-              signatoryAuthority: true as const,
-              ...(form.invoiceReference.trim() ? { invoiceReference: form.invoiceReference.trim() } : {}) }
-          : {}),
-        deliveryDate: form.deliveryDate,
-        deliveryTime: form.deliveryTime,
-        equipmentReturn: form.equipmentReturn,
-        ...(form.notes.trim() ? { notes: form.notes.trim() } : {}),
-        acceptTerms: true,
-        language: 'sv',
-        ...consentFields(form.consent, config.privacy, Boolean(config.tenant.features.marketing)),
-      })
+      const created = await createRequest(locationId, { ...request, requestId })
       rememberToken(created.requestId, created.token)
       navigate(`/catering/${created.locationId}/${created.requestId}?skickad=1`)
     } catch (err) {
+      requestIds.failed(err)
       // Servern pekar ut fältet ({"field": "deliveryTime"}): felet visas där.
       const at = errorField(err)
       const key: FieldKey = at === 'split' || at === 'percent' ? (split ? 'percent' : null)
         : at === 'deliveryAddress' ? 'street'
           : at && at in EMPTY ? (at as keyof Form) : null
-      showAt(key && (key === 'percent' || document.getElementById(`catering-${key}`)) ? key : null, errorMessage(err, phone))
+      showAt(key && (key === 'percent' || document.getElementById(`catering-${key}`)) ? key : null,
+        err instanceof ApiError && err.message === 'changed_retry' ? RESEND_TEXT : errorMessage(err, phone))
     } finally {
       setBusy(false)
     }

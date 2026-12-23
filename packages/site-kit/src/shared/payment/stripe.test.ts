@@ -1,9 +1,15 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const loadStripe = vi.fn(async () => ({}))
 vi.mock('@stripe/stripe-js', () => ({ loadStripe }))
 
 describe('stripeFor', () => {
+  // A fresh module (and cache) and a clean call list, in whatever order the tests run.
+  beforeEach(() => {
+    vi.resetModules()
+    loadStripe.mockClear()
+  })
+
   it('does not load Stripe.js until a payment step asks for it', async () => {
     const { stripeFor } = await import('./stripe')
     expect(loadStripe).not.toHaveBeenCalled()
@@ -13,7 +19,6 @@ describe('stripeFor', () => {
 
   it('reuses one instance per key and account, and retries after a failure', async () => {
     const { stripeFor } = await import('./stripe')
-    loadStripe.mockClear()
     const a = stripeFor('pk_test_2', 'acct_2')
     expect(stripeFor('pk_test_2', 'acct_2')).toBe(a)
     await a

@@ -370,6 +370,40 @@ describe('CateringPage', () => {
     }))
   })
 
+  it('keeps the requestId for an identical resend and makes a new one after changed_retry or an edit', async () => {
+    const user = userEvent.setup()
+    api.getSettings.mockResolvedValue(SETTINGS)
+    api.getTiers.mockResolvedValue([])
+    api.getCateringMenu.mockResolvedValue({ dishes: [{ dishId: 'd1', name: 'Kycklingspett' }], packages: [] })
+    api.getQuote.mockResolvedValue(QUOTE)
+    api.createRequest.mockRejectedValue(new TypeError('Failed to fetch'))
+    renderCalculator()
+    await user.type(await screen.findByLabelText('Antal gäster'), '30')
+    await user.type(screen.getByLabelText('Portioner Kycklingspett'), '30')
+    await user.click(screen.getByRole('radio', { name: 'Rengjord utrustning (ingen extra kostnad)' }))
+    await user.type(screen.getByLabelText('Namn'), 'Anna Andersson')
+    await user.type(screen.getByLabelText('E-post'), 'anna@example.se')
+    await user.type(screen.getByLabelText('Mobilnummer'), '070-123 45 67')
+    const cart = screen.getByRole('complementary', { name: 'Kalkyl' })
+    await user.click(within(cart).getByRole('checkbox', { name: /kontaktar mig/ }))
+    const send = () => user.click(within(cart).getByRole('button', { name: 'Skicka förfrågan' }))
+    const ids = () => api.createRequest.mock.calls.map((call) => (call[1] as { requestId: string }).requestId)
+
+    await send()
+    api.createRequest.mockRejectedValue(new ApiError(409, 'changed_retry'))
+    await send()
+    expect(await within(cart).findByRole('alert'))
+      .toHaveTextContent('Förfrågan ändrades sedan förra försöket. Tryck på Skicka förfrågan igen.')
+    api.createRequest.mockRejectedValue(new TypeError('Failed to fetch'))
+    await send()
+    await user.type(screen.getByLabelText('Namn'), ' B')
+    await send()
+    expect(ids()[0]).toMatch(/^[0-9a-f]{32}$/)
+    expect(ids()[1]).toBe(ids()[0])
+    expect(ids()[2]).not.toBe(ids()[1])
+    expect(ids()[3]).not.toBe(ids()[2])
+  })
+
   it('shows the server error, for example outside the delivery area', async () => {
     const user = userEvent.setup()
     const { ApiError } = await import('../../shared/api')
@@ -712,8 +746,45 @@ describe('CateringRequestPage', () => {
     renderGuest()
     expect(await screen.findByRole('button', { name: 'Signera med BankID' })).toBeInTheDocument()
     expect(api.signingStatus).not.toHaveBeenCalled()
-    // The old entry is gone (a fresh one from another test's late effect is not this test's concern).
-    await waitFor(() => expect(JSON.parse(sessionStorage.getItem('catering-bankid:req-1') ?? 'null')?.startedAt).not.toBe(old))
+    // The page drops it in an effect, which may run after the button is on screen.
+    await waitFor(() => expect(sessionStorage.getItem('catering-bankid:req-1')).toBeNull())
+  })
+
+  it.each([
+    ['the start answers', (answer: { resolve: (v: unknown) => void }) =>
+      answer.resolve({ status: 'pending', qrData: 'bankid.a.0.b', autoStartToken: 'ast' })],
+    ['another tab got there first', (answer: { reject: (e: unknown) => void }) =>
+      answer.reject(new ApiError(409, 'signing_in_progress'))],
+  ])('closed while BankID is starting, then %s: nothing is written or polled', async (_case, finish) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    let answer!: { resolve: (v: unknown) => void; reject: (e: unknown) => void }
+    api.getRequest.mockResolvedValue(guest())
+    api.startSigning.mockReturnValue(new Promise((resolve, reject) => { answer = { resolve, reject } }))
+    api.signingStatus.mockReturnValue(new Promise(() => {}))
+    const page = renderGuest()
+    await user.click(await screen.findByRole('button', { name: 'Signera med BankID' }))
+    page.unmount()
+    await act(async () => { finish(answer) })
+    await act(async () => { vi.advanceTimersByTime(SIGN_POLL_MS * 3) })
+    expect(sessionStorage.getItem('catering-bankid:req-1')).toBeNull()
+    expect(api.signingStatus).not.toHaveBeenCalled()
+  })
+
+  it('closed while it asks about an order after returning to the tab: the late answer starts no polling', async () => {
+    let answer!: (r: GuestRequest) => void
+    api.getRequest.mockResolvedValueOnce(guest())
+    api.getRequest.mockReturnValueOnce(new Promise<GuestRequest>((resolve) => { answer = resolve }))
+    api.signingStatus.mockReturnValue(new Promise(() => {}))
+    const page = renderGuest()
+    await screen.findByRole('button', { name: 'Signera med BankID' })
+    await waitFor(() => {
+      fireEvent(document, new Event('visibilitychange'))
+      expect(api.getRequest).toHaveBeenCalledTimes(2)
+    })
+    page.unmount()
+    await act(async () => { answer(guest({ signingOpen: true })) })
+    expect(api.signingStatus).not.toHaveBeenCalled()
   })
 
   it('remembers a started BankID signing in this tab', async () => {
@@ -854,6 +925,8 @@ describe('CateringRequestPage', () => {
       api.getRequest.mockResolvedValue(guest())
       renderGuest()
       expect(await screen.findByRole('button', { name: 'Signera med BankID' })).toBeInTheDocument()
+      // The button can be in the DOM before the effect that listens for the tab has run (slow runner).
+      await act(async () => {})
       // Another device started an order: the server says so when the tab is shown again.
       api.getRequest.mockResolvedValue(guest({ signingOpen: true }))
       api.signingStatus.mockResolvedValue({ status: 'pending', hintCode: 'userSign' })

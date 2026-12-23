@@ -158,7 +158,7 @@ export const STORAGE_REGISTRY: readonly StorageEntry[] = [
     name: 'aws-waf-token',
     kind: 'cookie',
     setBy: 'Booqy (AWS)',
-    purpose: 'Säkerhetskontroll: visar att en bokning, beställning eller förfrågan skickas från en riktig webbläsare och inte av en robot. Sätts bara när ett formulär skickas.',
+    purpose: 'Säkerhetskontroll: visar att en bokning, beställning eller förfrågan skickas från en riktig webbläsare och inte av en robot. Sätts när webbplatsen laddas och förnyas medan sidan är öppen.',
     lifetime: 'Några minuter, förnyas medan sidan är öppen',
     category: 'nödvändig',
     where: 'Bokning, beställning, catering, presentkort, evenemang, kö och välkomsterbjudandet',

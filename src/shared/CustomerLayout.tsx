@@ -2,6 +2,7 @@ import { Suspense, useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
+  ErrorBoundary,
   LanguagePicker,
   OfferCard,
   OpeningHoursModal,
@@ -356,9 +357,11 @@ export function CustomerLayout() {
 
       <main className="site-main">
         <div className="page" key={`${current.locationId}:${pathname}`}>
-          <Suspense fallback={<PrintingReceipt label="Hämtar sidan" />}>
-            <Outlet />
-          </Suspense>
+          <ErrorBoundary>
+            <Suspense fallback={<PrintingReceipt label="Hämtar sidan" />}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
         </div>
       </main>
 

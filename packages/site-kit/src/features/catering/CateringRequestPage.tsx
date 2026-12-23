@@ -225,6 +225,8 @@ export default function CateringRequestPage() {
   const timer = useRef<number | undefined>(undefined)
   // Varje start (och Avbryt) får ett nytt nummer: ett svar från en äldre signering ignoreras.
   const signRun = useRef(0)
+  // Sidan är stängd: ett sent svar skriver inget i fliken och startar inga frågor.
+  const closed = useRef(false)
   // Gästen har tryckt Öppna BankID (appen startas på den här enheten).
   const [launched, setLaunched] = useState(false)
   // Telefon: gästen valde BankID på en annan enhet (QR-koden).
@@ -290,12 +292,14 @@ export default function CateringRequestPage() {
   useEffect(() => {
     if (!token) return
     let active = true
+    closed.current = false
     getRequest(locationId, requestId, token).then(
       (r) => active && setRequest(r),
       (err: unknown) => active && setError(errorMessage(err)),
     )
     return () => {
       active = false
+      closed.current = true
       // Ett svar som kommer efter att sidan stängts startar ingen ny fråga.
       signRun.current += 1
       window.clearTimeout(timer.current)
@@ -494,6 +498,7 @@ export default function CateringRequestPage() {
       checking = true
       getRequest(locationId, requestId, token).then(
         (r) => {
+          if (closed.current) return
           setRequest(r)
           if (r.status === 'offer_sent' && r.signingOpen && !signingNow.current && !recentlyCancelled(requestId)) {
             resumeSigning()
@@ -522,6 +527,8 @@ export default function CateringRequestPage() {
     setBusy(true)
     try {
       const start = await startSigning(locationId, requestId, token, request?.offer?.version)
+      // Stängd under tiden: servern vet om ordern (signingOpen) nästa gång sidan öppnas.
+      if (closed.current) return
       // Den förra ordern var redan signerad i appen: servern registrerade den nu.
       if (start.status === 'complete' && start.request) {
         forgetSigning(requestId)
@@ -542,9 +549,12 @@ export default function CateringRequestPage() {
       // Appen startas bara av gästens eget tryck på Öppna BankID: en navigering
       // efter ett await räknas inte som ett tryck, och iOS lämnar då inte över till appen.
       focusBox.current = true
-      setSigning({ hint: 'outstandingTransaction', qr: await showQr(start.qrData), autoStartToken: start.autoStartToken })
+      const qr = await showQr(start.qrData)
+      if (closed.current) return
+      setSigning({ hint: 'outstandingTransaction', qr, autoStartToken: start.autoStartToken })
       timer.current = window.setTimeout(() => void poll(run), SIGN_POLL_MS)
     } catch (err) {
+      if (closed.current) return
       if (isOfferChanged(err)) await offerChanged()
       else if (isSigningInProgress(err)) {
         // En annan flik startade en order i samma ögonblick: fråga om den i stället.
