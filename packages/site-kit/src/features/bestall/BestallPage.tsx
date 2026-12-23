@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '@booqy/brand'
-import { isApiConfigured } from '../../shared/api'
+import { ApiError, isApiConfigured } from '../../shared/api'
 import { useSite } from '../../shared/SiteContext'
 import { useKeepTerms } from '../../shared/lang/LanguageContext'
 import { Slot } from '../../shared/slots'
@@ -463,21 +463,35 @@ function PickupOrder() {
       ...consentFields(guest.consent, config.privacy, marketing),
       embedded: true as const,
     }
-    const requestId = requestIds.for(request)
     const previous = unpaid.current
+    const send = async () => {
+      const requestId = requestIds.for(request)
+      try {
+        const created = await createOrder({
+          ...request,
+          requestId,
+          // Samma id = samma beställning, som då inte får ersätta sig själv.
+          ...(previous && previous.requestId !== requestId
+            ? { replacesOrderId: previous.orderId, replacesOrderToken: previous.statusToken } : {}),
+        })
+        return { requestId, created }
+      } catch (err) {
+        requestIds.failed(err)
+        throw err
+      }
+    }
     try {
-      const created = await createOrder({
-        ...request,
-        requestId,
-        // Samma id = samma beställning, som då inte får ersätta sig själv.
-        ...(previous && previous.requestId !== requestId
-          ? { replacesOrderId: previous.orderId, replacesOrderToken: previous.statusToken } : {}),
+      // changed_retry: beställningen med det id:t har ändrats, misslyckats eller gått ut. Ett nytt id, en gång.
+      const { requestId, created } = await send().catch((err: unknown) => {
+        if (err instanceof ApiError && err.message === 'changed_retry') return send()
+        throw err
       })
       rememberToken(created.orderId, created.statusToken)
       unpaid.current = { requestId, orderId: created.orderId, statusToken: created.statusToken }
       if (created.chargedAmount === 0) {
-        // Presentkortet täckte allt: beställningen är redan betald och går till köket.
-        done(created)
+        // Inget kvar att betala. Täckte inte presentkortet allt har ett tidigare försök betalats,
+        // kanske med Swish eller Klarna som inte svarat än: statussidan tömmer varukorgen när det är klart.
+        done(created, created.giftCard?.debitedOre === created.totalAmount ? 'paid' : 'processing')
         return
       }
       stepMoved.current = true
@@ -485,7 +499,6 @@ function PickupOrder() {
       setPayment(created)
       setBusy(false)
     } catch (err) {
-      requestIds.failed(err)
       fail(orderErrorMessage(err), isGiftCardError(err) ? 'giftCard' : null)
       if (previous && err instanceof Error && err.message === 'previous_order_paid') {
         unpaid.current = null

@@ -765,7 +765,6 @@ describe('BestallPage: a resend never becomes a second order', () => {
 
   it.each([
     ['the server refused', () => json({ error: 'ordering_paused' }, 409), 'Köket har pausat beställningar en stund.'],
-    ['changed_retry', () => json({ error: 'changed_retry' }, 409), 'Något ändrades sedan förra försöket.'],
   ])('uses a new requestId after %s', async (_case, failure, text) => {
     orderResponse = failure
     const user = await toConfirm()
@@ -775,6 +774,85 @@ describe('BestallPage: a resend never becomes a second order', () => {
     await send(user)
     await screen.findByRole('heading', { name: 'Betala' })
     expect(posts()[1].requestId).not.toBe(posts()[0].requestId)
+  })
+
+  it('waits out order_in_progress with the same requestId, with no error shown', async () => {
+    let calls = 0
+    const alerts: (string | null)[] = []
+    orderResponse = () => {
+      alerts.push(document.querySelector('[role="alert"]')?.textContent ?? null)
+      calls += 1
+      return calls < 3 ? json({ error: 'order_in_progress' }, 503) : ok('a'.repeat(32))()
+    }
+    const user = await toConfirm()
+    await send(user)
+    await screen.findByRole('heading', { name: 'Betala' })
+    expect(posts()).toHaveLength(3)
+    expect(new Set(posts().map((p) => p.requestId)).size).toBe(1)
+    expect(alerts).toEqual([null, null, null])
+  })
+
+  it('gives up on order_in_progress after a few tries, says so and keeps the requestId for the next press', async () => {
+    orderResponse = () => json({ error: 'order_in_progress' }, 503)
+    const user = await toConfirm()
+    await send(user)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Din beställning behandlas fortfarande. Vänta några sekunder och tryck på knappen igen. Den skickas inte dubbelt.')
+    expect(posts()).toHaveLength(4)
+    expect(screen.getByRole('button', { name: /Till betalning/ })).toBeEnabled()
+    orderResponse = ok('a'.repeat(32))
+    await send(user)
+    await screen.findByRole('heading', { name: 'Betala' })
+    expect(new Set(posts().map((p) => p.requestId)).size).toBe(1)
+  })
+
+  it('on changed_retry sends once more with a new requestId, replacing the unpaid order that expired', async () => {
+    orderResponse = ok('a'.repeat(32))
+    const user = await toConfirm()
+    await send(user)
+    await back(user)
+    await forward(user)
+    await forward(user)
+    await forward(user)
+    let calls = 0
+    orderResponse = () => (++calls === 1 ? json({ error: 'changed_retry' }, 409) : ok('b'.repeat(32))())
+    await send(user)
+    await screen.findByRole('heading', { name: 'Betala' })
+    expect(posts()).toHaveLength(3)
+    expect(posts()[1].requestId).toBe(posts()[0].requestId)
+    expect(posts()[2].requestId).toMatch(/^[0-9a-f]{32}$/)
+    expect(posts()[2].requestId).not.toBe(posts()[1].requestId)
+    expect(posts()[2]).toMatchObject({ replacesOrderId: 'a'.repeat(32), replacesOrderToken: 'tok-a' })
+  })
+
+  it('stops after the second changed_retry and tells the guest', async () => {
+    orderResponse = () => json({ error: 'changed_retry' }, 409)
+    const user = await toConfirm()
+    await send(user)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Något ändrades sedan förra försöket.')
+    expect(posts()).toHaveLength(2)
+    expect(posts()[1].requestId).not.toBe(posts()[0].requestId)
+  })
+
+  it('an answer with nothing left to pay goes to the status page, which empties the cart once it is paid', async () => {
+    orderResponse = () => json({ orderId: 'a'.repeat(32), locationId: 'loc-1', statusToken: 'tok', totalAmount: 3550,
+      chargedAmount: 0 }, 201)
+    const user = userEvent.setup()
+    render(
+      <WithSite config={config()} path="/bestall">
+        <Routes>
+          <Route path="bestall" element={<BestallPage />} />
+          <Route path="bestallning/:locationId/:orderId" element={<p>Statussidan</p>} />
+        </Routes>
+      </WithSite>,
+    )
+    await user.click(await screen.findByRole('button', { name: 'Lägg till Cola' }))
+    await fill(user)
+    await send(user)
+    expect(await screen.findByText('Statussidan')).toBeInTheDocument()
+    expect(stripe.provider).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem(`order-token:${'a'.repeat(32)}`)).toBe('tok')
+    expect(loadCart('loc-1')).toEqual({ cola: 1 })
   })
 
   it('after Ändra beställningen: unchanged keeps the order, changed replaces it', async () => {

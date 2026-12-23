@@ -134,6 +134,30 @@ describe('OrderStatusPage', () => {
     expect(screen.queryByText(/Betald med/)).toBeNull()
   })
 
+  it.each(['confirmed', 'preparing', 'ready', 'completed'])(
+    'a payment after the order\'s day (%s): no promise of food, and how to get the money back', async (status) => {
+      sessionStorage.setItem(`order-token:${ID}`, 'tok')
+      statuses = [order({ status, paymentStatus: 'paid', paidLate: true })]
+      const { container } = renderAt()
+      expect(await screen.findByText('Betalningen kom för sent.')).toBeInTheDocument()
+      expect(screen.getByText(/efter beställningens dag/)).toHaveTextContent(
+        'Betalningen kom in efter beställningens dag, så maten lagas inte. Kontakta restaurangen för att få pengarna tillbaka.')
+      expect(screen.getByRole('link', { name: /08/ })).toHaveAttribute('href', expect.stringMatching(/^tel:/))
+      expect(container.textContent).not.toMatch(/Tack!|Köket|sms|klar|Hämta hos|smaklig|tillagas/i)
+      expect(container.querySelector('.flow, .is-success, .stamp-ok, .celebrate')).toBeNull()
+    })
+
+  it('a late payment that is refunded or cancelled says the money goes back', async () => {
+    sessionStorage.setItem(`order-token:${ID}`, 'tok')
+    for (const status of ['confirmed', 'cancelled']) {
+      statuses = [order({ status, paymentStatus: 'refunded', paidLate: true, paidWith: { method: 'swish' } })]
+      const view = renderAt()
+      expect(await screen.findByText(/betalas tillbaka/)).toHaveTextContent('Hela beloppet, 250 kr, betalas tillbaka via Swish')
+      expect(screen.queryByText(/Kontakta restaurangen/)).toBeNull()
+      view.unmount()
+    }
+  })
+
   it('a cancelled order: the refund goes back the way it was paid', async () => {
     sessionStorage.setItem(`order-token:${ID}`, 'tok')
     statuses = [order({ status: 'cancelled', paymentStatus: 'refunded', paidWith: { method: 'card', brand: 'visa', last4: '4242' } })]

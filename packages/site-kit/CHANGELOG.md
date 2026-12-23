@@ -16,6 +16,17 @@ refuses the new fields.
 - After "Ändra beställningen" the new order replaces the unpaid one (`replacesOrderId`,
   `replacesOrderToken`), which frees its gift card and discount code. If that order turns out to be
   paid, the guest is told so and gets a link to it.
+- `orderApi.createOrder` waits out 503 `order_in_progress` (an earlier attempt with the same `requestId` is
+  still running): the same call again after 2, 4 and 6 seconds, then a text that asks the guest to press
+  again. After 409 `changed_retry` the takeaway order is sent once more with a new `requestId`, never twice.
+  An answer with nothing left to pay goes to the status page.
+- Order status page: an order paid after its day (`paidLate`) no longer promises food. It says that the food
+  is not being prepared and that the guest should contact the restaurant for a refund.
+- New `ErrorBoundary` (inside a router): put it around each `Suspense`, so a page that cannot be fetched after
+  a new version shows a message and "Ladda om" instead of a blank site. It clears when the guest opens
+  another page and never reloads by itself. The kit's own slots (gift card field, queue link) use it with a
+  text of their own (`message`).
+- New export `useRequestId`, for a site with its own form that sends a `requestId`.
 - Gift card purchase: editing the amount, an address or the greeting makes a new purchase, and a payment
   that fails with an exception shows an error instead of a spinner.
 - Each page has its own title ("Boka bord - <name>") and the site a meta description, from

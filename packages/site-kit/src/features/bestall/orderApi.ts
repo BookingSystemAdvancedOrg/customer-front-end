@@ -81,7 +81,7 @@ export interface OrderCreated {
   totalAmount: number
   /** Presentkortet som drogs: sista fyra tecknen och beloppet i öre. */
   giftCard?: { last4: string; debitedOre: number }
-  /** Det som återstår att betala med kort (öre); 0 = presentkortet täckte allt och beställningen är betald. */
+  /** Det som återstår att betala med kort (öre); 0 = inget kvar: presentkortet täckte allt, eller ett tidigare försök är redan betalt. */
   chargedAmount?: number
 }
 
@@ -115,6 +115,8 @@ export interface GuestOrder {
   paidWith?: PaidWith
   /** En återbetalning kom tillbaka till restaurangen (Swish nekade): restaurangen betalar tillbaka på annat sätt. */
   refundIssue?: boolean
+  /** Betalningen kom in efter beställningens dag: maten lagas inte och restaurangen betalar tillbaka. */
+  paidLate?: boolean
 }
 
 const path = (locationId: string) => `/locations/${encodeURIComponent(locationId)}`
@@ -123,8 +125,24 @@ export function getOrdering(locationId: string): Promise<OrderingState> {
   return apiGet<OrderingState>(`${path(locationId)}/ordering`)
 }
 
-export function createOrder(request: OrderRequest): Promise<OrderCreated> {
-  return apiPost<OrderCreated>('/order', withAttribution(request))
+/** Väntan före varje omförsök medan servern lägger samma beställning (Retry-After: 2, och varje försök räknas i spärren per gäst). */
+const IN_PROGRESS_DELAYS_MS: readonly number[] = import.meta.env.MODE === 'test' ? [0, 0, 0] : [2_000, 4_000, 6_000]
+
+/**
+ * 503 order_in_progress: ett tidigare försök med samma requestId (svaret gick
+ * förlorat) körs fortfarande. Samma anrop skickas då om några gånger; när det
+ * första är klart svarar servern med den beställningen.
+ */
+export async function createOrder(request: OrderRequest): Promise<OrderCreated> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await apiPost<OrderCreated>('/order', withAttribution(request))
+    } catch (err) {
+      const running = err instanceof ApiError && err.message === 'order_in_progress'
+      if (!running || attempt >= IN_PROGRESS_DELAYS_MS.length) throw err
+      await new Promise((resolve) => setTimeout(resolve, IN_PROGRESS_DELAYS_MS[attempt]))
+    }
+  }
 }
 
 export function getOrder(locationId: string, orderId: string, token: string): Promise<GuestOrder> {
@@ -323,6 +341,8 @@ export const MENU_ITEM_REMOVED =
 
 const ORDER_ERRORS: Record<string, string> = {
   changed_retry: 'Något ändrades sedan förra försöket. Tryck på knappen igen för att skicka beställningen på nytt.',
+  order_in_progress:
+    'Din beställning behandlas fortfarande. Vänta några sekunder och tryck på knappen igen. Den skickas inte dubbelt.',
   previous_order_paid:
     'Din förra beställning är redan betald och har gått till köket, så den här skickades inte. Se den förra innan du beställer igen.',
   ordering_closed: 'Vi har precis slutat ta emot beställningar för idag.',

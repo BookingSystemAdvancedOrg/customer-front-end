@@ -41,7 +41,13 @@ function tableInText(order: GuestOrder): string {
   return /^\d/.test(label) ? `bord ${label}` : label
 }
 
+/** Betald efter beställningens dag: köket får den aldrig, så inget på sidan får lova mat. */
+function isLate(order: GuestOrder): boolean {
+  return Boolean(order.paidLate) && order.status !== 'cancelled'
+}
+
 function headline(order: GuestOrder): string {
+  if (isLate(order)) return 'Betalningen kom för sent.'
   const table = tableInText(order)
   switch (order.status) {
     case 'pending_payment':
@@ -70,6 +76,7 @@ const STEPS: { status: GuestOrder['status']; label: string }[] = [
 
 /** Vad som händer härnäst, under rubriken. */
 function nextUp(order: GuestOrder): string | null {
+  if (isLate(order)) return null
   const table = tableInText(order)
   switch (order.status) {
     case 'pending_payment':
@@ -120,7 +127,7 @@ export default function OrderStatusPage() {
         if (next.paymentStatus === 'paid') clearCart(locationId)
         const waitingTooLong = next.status === 'pending_payment' && Date.now() - startedAt > PAYMENT_WAIT_MS
         setGaveUp(waitingTooLong)
-        if (!FINAL.has(next.status) && !waitingTooLong) timer = window.setTimeout(poll, STATUS_POLL_MS)
+        if (!FINAL.has(next.status) && !isLate(next) && !waitingTooLong) timer = window.setTimeout(poll, STATUS_POLL_MS)
       } catch (err) {
         if (cancelled) return
         setError(orderErrorMessage(err))
@@ -138,10 +145,13 @@ export default function OrderStatusPage() {
   const reachedAll = order?.status === 'completed'
   const steps = order?.mode === 'table' ? STEPS.map((s) => (s.status === 'completed' ? { ...s, label: 'Serverad' } : s)) : STEPS
   const hint = order ? nextUp(order) : null
+  const late = order ? isLate(order) : false
+  const celebrate = order && !late && CELEBRATE.has(order.status)
+  const refunded = order?.status === 'cancelled' || (late && order?.paymentStatus === 'refunded')
 
   return (
-    <section className={`booking-confirmation order-status${order && CELEBRATE.has(order.status) ? ' is-success' : ''}`}>
-      {order && CELEBRATE.has(order.status) && <Celebrate key={order.status} />}
+    <section className={`booking-confirmation order-status${celebrate ? ' is-success' : ''}`}>
+      {celebrate && <Celebrate key={order.status} />}
       {/* the number is what the guest says at the counter: big and green, top right */}
       <h1 className="order-head">
         {order?.number ? <>Beställning <span className="order-code" translate="no">#{order.number}</span></> : 'Din beställning'}
@@ -156,19 +166,19 @@ export default function OrderStatusPage() {
       {order && (
         <>
           <p className="order-table-chip order-place">{placeTitle(order)}</p>
-          <p className={`booking-status${['ready', 'completed'].includes(order.status) ? ' stamp-ok' : ''}`} aria-live="polite" key={order.status}>
+          <p className={`booking-status${!late && ['ready', 'completed'].includes(order.status) ? ' stamp-ok' : ''}`} aria-live="polite" key={order.status}>
             {headline(order)}
           </p>
           {hint && <p className="order-next" aria-live="polite">{hint}</p>}
-          {!['pending_payment', 'failed', 'cancelled'].includes(order.status) && (
+          {!late && !['pending_payment', 'failed', 'cancelled'].includes(order.status) && (
             <FlowSteps steps={steps} current={stepIndex + 1} done={reachedAll} label="Beställning" />
           )}
-          {order.mode === 'pickup' && ['confirmed', 'preparing'].includes(order.status) && order.readyEstimate && (
+          {!late && order.mode === 'pickup' && ['confirmed', 'preparing'].includes(order.status) && order.readyEstimate && (
             <p className="order-hint">
               Beräknat klar ca <strong>{clock(order.readyEstimate)}</strong>.
             </p>
           )}
-          {order.status === 'ready' && order.mode === 'pickup' && order.location?.address && (
+          {!late && order.status === 'ready' && order.mode === 'pickup' && order.location?.address && (
             <p className="order-hint">{`Hämta hos ${order.location.name} - ${order.location.address}.`}</p>
           )}
           {order.status === 'pending_payment' && gaveUp && (
@@ -183,7 +193,13 @@ export default function OrderStatusPage() {
               <Link to="/bestall">Försök igen</Link>.
             </p>
           )}
-          {order.status === 'cancelled' && (
+          {late && !refunded && (
+            <p className="notice" role="status">
+              Betalningen kom in efter beställningens dag, så maten lagas inte. Kontakta restaurangen för att få
+              pengarna tillbaka.
+            </p>
+          )}
+          {refunded && (
             <p className="notice" role="status">
               {order.refundIssue
                 ? 'Återbetalningen gick inte fram. Restaurangen betalar tillbaka på annat sätt och hör av sig.'

@@ -39,6 +39,7 @@ export type { LocationWaitlist, SiteFeatureKey, SiteSlotId } from './shared/cont
 
 /* --- API --------------------------------------------------------------- */
 export { ApiError, apiBaseUrl, apiDelete, apiGet, apiPost, isApiConfigured } from './shared/api'
+export { useRequestId } from './shared/requestId'
 export * as bookingApi from './features/boka/bookingApi'
 export * as orderApi from './features/bestall/orderApi'
 export * as cateringApi from './features/catering/cateringApi'
@@ -108,6 +109,7 @@ export { stripeFor } from './shared/payment/stripe'
 export { default as AddToCalendar } from './shared/AddToCalendar'
 export { Celebrate } from './shared/Celebrate'
 export { DateInput, DateTimeInput, TimeInput, parseDate, parseTime } from './shared/DateInput'
+export { ErrorBoundary } from './shared/ErrorBoundary'
 export { FlowSteps } from './shared/FlowSteps'
 export { Select, SELECT_SHEET_QUERY } from './shared/Select'
 export type { SelectGroup, SelectItem, SelectOption, SelectProps } from './shared/Select'
