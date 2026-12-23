@@ -16,7 +16,7 @@ test.describe('Evenemangsbilder och Wallet', () => {
     const card = page.getByRole('img', { name: IMAGE_ALT })
     await expect(card).toBeVisible()
     expect(await card.getAttribute('src')).toBe(`${CDN}/${IMAGE_KEY}`)
-    expect(await card.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true)
+    await expect.poll(() => card.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true)
     // Bara evenemanget med bild har en bild; kortet går fortfarande att öppna.
     await expect(page.locator('.evenemang-item__img')).toHaveCount(1)
     // Tangentbord: fokusringen runt bildkortet klipps inte av kortet.
