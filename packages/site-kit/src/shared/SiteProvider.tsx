@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
+import { useInRouterContext } from 'react-router-dom'
 import { ApiError, isApiConfigured } from './api'
+import { claimTitle, PageMeta } from './PageMeta'
 import {
   getSiteConfig,
   pickLocation,
@@ -143,7 +145,7 @@ export function deepenForLight(hex: string, min: number): string {
 
 function applyBranding(config: SiteConfig): void {
   const { branding, name } = config.tenant
-  document.title = name
+  claimTitle(name)
   const root = document.documentElement.style
   // Restaurangens färg blir designsystemets enda accent (knappar, länkar,
   // valda bord); hover/fokus-nyanser räknas fram ur den i index.css. Mörkt
@@ -184,6 +186,7 @@ export function SiteProvider({ children }: { children: ReactNode }) {
     !isApiConfigured() || !query ? { status: 'unavailable' } : { status: 'loading' },
   )
   const [locationId, setLocationIdState] = useState<string | null>(null)
+  const routed = useInRouterContext()
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -274,6 +277,7 @@ export function SiteProvider({ children }: { children: ReactNode }) {
         },
       }}
     >
+      {routed && <PageMeta config={config} />}
       {children}
     </SiteContext.Provider>
   )

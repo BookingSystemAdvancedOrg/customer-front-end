@@ -170,6 +170,7 @@ describe('BestallPage', () => {
     await fill(user)
     await user.click(screen.getByRole('button', { name: 'Till betalning · 285,50 kr' }))
     expect(postedOrder()).toEqual({
+      requestId: expect.stringMatching(/^[0-9a-f]{32}$/),
       locationId: 'loc-1', mode: 'pickup', items: [{ menuItemId: 'pizza', quantity: 2 }, { menuItemId: 'cola', quantity: 1 }],
       name: 'Anna', phone: '+46701234567', email: 'anna@example.se', language: 'sv', acceptTerms: true,
       embedded: true,
@@ -717,5 +718,104 @@ describe('BestallPage gift card, field errors and loading', () => {
     expect(chips[0]).toHaveClass('is-active')
     expect(chips[0]).toHaveAttribute('aria-current', 'true')
     expect(chips[1]).not.toHaveClass('is-active')
+  })
+})
+
+describe('BestallPage: a resend never becomes a second order', () => {
+  const posts = () => fetchMock.mock.calls
+    .filter(([url, init]) => String(url).endsWith('/order') && init?.method === 'POST')
+    .map((call) => JSON.parse(String(call[1]!.body)) as Record<string, unknown>)
+  const send = (user: User) => user.click(screen.getByRole('button', { name: /Till betalning/ }))
+  const back = (user: User) => user.click(screen.getByRole('button', { name: 'Ändra beställningen' }))
+  const ok = (orderId: string) => () => json({ orderId, locationId: 'loc-1', clientSecret: 'cs_test_secret',
+    stripeAccount: 'acct_1', statusToken: `tok-${orderId[0]}`, totalAmount: 3550 }, 201)
+
+  async function toConfirm() {
+    const user = userEvent.setup()
+    render(<WithSite config={config()} path="/bestall"><BestallPage /></WithSite>)
+    await user.click(await screen.findByRole('button', { name: 'Lägg till Cola' }))
+    await fill(user)
+    return user
+  }
+
+  /** En Cola till från varukorgen och fram till sista steget igen. */
+  async function addOneAndReturn(user: User) {
+    await user.click(screen.getAllByRole('button', { name: 'En Cola till' })[0])
+    await forward(user)
+    await forward(user)
+    await forward(user)
+  }
+
+  it.each([
+    ['a 5xx', () => json({ error: 'payment_unavailable' }, 503)],
+    ['a lost connection', () => { throw new TypeError('Failed to fetch') }],
+    ['too many requests', () => json({ error: 'too_many_requests' }, 429)],
+  ])('keeps the requestId after %s, so the server can answer with the stored order', async (_case, failure) => {
+    orderResponse = failure as () => Response
+    const user = await toConfirm()
+    await send(user)
+    await screen.findByRole('alert')
+    const before = posts().length
+    orderResponse = ok('a'.repeat(32))
+    await send(user)
+    await screen.findByRole('heading', { name: 'Betala' })
+    expect(posts()[0].requestId).toMatch(/^[0-9a-f]{32}$/)
+    expect(posts()[before].requestId).toBe(posts()[0].requestId)
+  })
+
+  it.each([
+    ['the server refused', () => json({ error: 'ordering_paused' }, 409), 'Köket har pausat beställningar en stund.'],
+    ['changed_retry', () => json({ error: 'changed_retry' }, 409), 'Något ändrades sedan förra försöket.'],
+  ])('uses a new requestId after %s', async (_case, failure, text) => {
+    orderResponse = failure
+    const user = await toConfirm()
+    await send(user)
+    expect(await screen.findByRole('alert')).toHaveTextContent(text)
+    orderResponse = ok('a'.repeat(32))
+    await send(user)
+    await screen.findByRole('heading', { name: 'Betala' })
+    expect(posts()[1].requestId).not.toBe(posts()[0].requestId)
+  })
+
+  it('after Ändra beställningen: unchanged keeps the order, changed replaces it', async () => {
+    orderResponse = ok('a'.repeat(32))
+    const user = await toConfirm()
+    await send(user)
+    expect(posts()[0]).not.toHaveProperty('replacesOrderId')
+
+    await back(user)
+    await forward(user)
+    await forward(user)
+    await forward(user)
+    await send(user)
+    await screen.findByRole('heading', { name: 'Betala' })
+    expect(posts()[1].requestId).toBe(posts()[0].requestId)
+    expect(posts()[1]).not.toHaveProperty('replacesOrderId')
+
+    orderResponse = ok('b'.repeat(32))
+    await back(user)
+    await addOneAndReturn(user)
+    await send(user)
+    await screen.findByRole('heading', { name: 'Betala' })
+    expect(posts()[2].requestId).not.toBe(posts()[0].requestId)
+    expect(posts()[2]).toMatchObject({ replacesOrderId: 'a'.repeat(32), replacesOrderToken: 'tok-a' })
+  })
+
+  it('says the earlier order is already paid, links to it and stops replacing it', async () => {
+    orderResponse = ok('a'.repeat(32))
+    const user = await toConfirm()
+    await send(user)
+    await back(user)
+    orderResponse = () => json({ error: 'previous_order_paid' }, 409)
+    await addOneAndReturn(user)
+    await send(user)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Din förra beställning är redan betald')
+    expect(screen.getByRole('link', { name: 'Se din förra beställning' }))
+      .toHaveAttribute('href', `/bestallning/loc-1/${'a'.repeat(32)}`)
+
+    orderResponse = ok('b'.repeat(32))
+    await send(user)
+    await screen.findByRole('heading', { name: 'Betala' })
+    expect(posts()[2]).not.toHaveProperty('replacesOrderId')
   })
 })

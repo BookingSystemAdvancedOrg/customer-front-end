@@ -79,6 +79,75 @@ describe('PresentkortPage', () => {
     expect(screen.queryByLabelText(/^Belopp/)).not.toBeInTheDocument()
   })
 
+  const CHECKOUT = { clientSecret: 'pi_1_secret', amountSek: 250, expiresAt: '2028-11-04T12:00:00Z', stripeAccount: 'acct_1' }
+  const sentIds = () => vi.mocked(api.startCheckout).mock.calls.map(([, body]) => body.purchaseId)
+
+  it('keeps the purchaseId for an identical retry and makes a new one when anything is edited', async () => {
+    vi.mocked(api.startCheckout).mockRejectedValue(new TypeError('Failed to fetch'))
+    site(<PresentkortPage />)
+    const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    await screen.findByLabelText(/Din e-post/)
+    const press = async () => {
+      const calls = vi.mocked(api.startCheckout).mock.calls.length
+      fireEvent.click(screen.getByRole('button', { name: /^Till betalning/ }))
+      await waitFor(() => expect(api.startCheckout).toHaveBeenCalledTimes(calls + 1))
+      await screen.findByRole('button', { name: /^Till betalning/ })
+    }
+    type(/Din e-post/, 'kopare@example.se')
+    await press()
+    await press()
+    const edits = [
+      () => type(/Mottagarens e-post/, 'sara@example.se'),
+      () => type(/Mottagarens namn/, 'Sara'),
+      () => type(/Hälsning/, 'Grattis'),
+      () => type(/Din e-post/, 'annan@example.se'),
+      () => fireEvent.click(screen.getByRole('tab', { name: '500 kr' })),
+    ]
+    for (const edit of edits) {
+      edit()
+      await press()
+    }
+    const ids = sentIds()
+    expect(ids[0]).toMatch(/^[0-9a-f]{32}$/)
+    expect(ids[1]).toBe(ids[0])
+    expect(new Set(ids.slice(1)).size).toBe(edits.length + 1)
+  })
+
+  it('on changed_retry starts once more with a new purchaseId', async () => {
+    vi.mocked(api.startCheckout)
+      .mockRejectedValueOnce(new ApiError(409, 'changed_retry', { error: 'changed_retry' }))
+      .mockResolvedValue(CHECKOUT)
+    site(<PresentkortPage />)
+    fireEvent.change(await screen.findByLabelText(/Din e-post/), { target: { value: 'kopare@example.se' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 250 kr' }))
+    expect(await screen.findByText('Betalningen är inte tillgänglig just nu.')).toBeInTheDocument()
+    const [first, second] = sentIds()
+    expect(second).not.toBe(first)
+    expect(window.sessionStorage.getItem('booqy-giftcard-purchase')).toContain(second)
+  })
+
+  it('says so in Swedish when changed_retry comes back a second time, and stops there', async () => {
+    vi.mocked(api.startCheckout).mockRejectedValue(new ApiError(409, 'changed_retry', { error: 'changed_retry' }))
+    site(<PresentkortPage />)
+    fireEvent.change(await screen.findByLabelText(/Din e-post/), { target: { value: 'kopare@example.se' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 250 kr' }))
+    expect(await screen.findByText('Något ändrades sedan förra försöket. Tryck på Till betalning igen.')).toBeInTheDocument()
+    expect(api.startCheckout).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops the spinner and says so when confirmPayment itself throws', async () => {
+    pay.stripe = Promise.resolve({})
+    pay.confirmPayment.mockRejectedValue(new Error('IntegrationError'))
+    vi.mocked(api.startCheckout).mockResolvedValue(CHECKOUT)
+    render(<WithSite config={{ ...siteConfig({ features: FEATURES }), stripe: { publishableKey: 'pk_test_1', accountId: null } }}><PresentkortPage /></WithSite>)
+    fireEvent.change(await screen.findByLabelText(/Din e-post/), { target: { value: 'kopare@example.se' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 250 kr' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Betala 250 kr' }))
+    expect(await screen.findByText('Betalningen gick inte att slutföra. Kontrollera anslutningen och försök igen.'))
+      .toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Betala 250 kr' })).toBeEnabled()
+  })
+
   it('keeps the button active and says the e-mail is missing', async () => {
     site(<PresentkortPage />)
     const button = await screen.findByRole('button', { name: 'Till betalning, 250 kr' })

@@ -49,6 +49,7 @@ const ERRORS: Record<string, string> = {
   stripe_unavailable: 'Betalningen svarar inte just nu. Försök igen om en stund.',
   no_stripe_account: 'Restaurangen kan inte ta emot kortbetalningar just nu.',
   too_many_requests: 'För många försök. Vänta en stund och försök igen.',
+  changed_retry: 'Något ändrades sedan förra försöket. Tryck på Till betalning igen.',
 }
 
 export function giftErrorMessage(err: unknown, fallback: string): string {

@@ -61,6 +61,11 @@ export interface OrderRequest {
   marketingConsent?: { channels: ('email' | 'sms')[]; textVersion: string }
   /** Betalningen visas på sajtens egen sida (Payment Element), inte hos Stripe. */
   embedded: true
+  /** 32 hex: samma id och innehåll ger det redan sparade svaret (shared/requestId.ts). */
+  requestId?: string
+  /** Den obetalda beställningen gästen backade från: dess presentkort och rabattkod släpps. */
+  replacesOrderId?: string
+  replacesOrderToken?: string
 }
 
 export interface OrderCreated {
@@ -317,6 +322,9 @@ export const MENU_ITEM_REMOVED =
   'En rätt i varukorgen finns inte längre på menyn och har tagits bort. Kontrollera beställningen och försök igen.'
 
 const ORDER_ERRORS: Record<string, string> = {
+  changed_retry: 'Något ändrades sedan förra försöket. Tryck på knappen igen för att skicka beställningen på nytt.',
+  previous_order_paid:
+    'Din förra beställning är redan betald och har gått till köket, så den här skickades inte. Se den förra innan du beställer igen.',
   ordering_closed: 'Vi har precis slutat ta emot beställningar för idag.',
   ordering_paused: 'Köket har pausat beställningar en stund. Försök igen om en liten stund.',
   ordering_disabled: 'Det går inte att beställa online just nu.',

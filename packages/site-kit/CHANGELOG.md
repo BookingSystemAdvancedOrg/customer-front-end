@@ -4,18 +4,66 @@ All notable changes to `@booqy/site-kit`. Semver: removing or renaming
 anything exported from `index.ts`, `testing.ts` or `styles.css` (including a
 CSS variable or class name a site styles) is a major version.
 
-## Unreleased
+## 0.14.0 (2026-12-23)
+
+Needs a backend that accepts `requestId`, `replacesOrderId` and `replacesOrderToken`: an older one
+refuses the new fields.
+
+- Resending a takeaway order, a catering request or a gift card purchase after a lost answer no longer
+  creates a second one: the same content keeps the same `requestId` (gift cards: `purchaseId`) until it
+  changes or the server definitely refuses. `orderApi.OrderRequest` and `cateringApi.RequestInput` gain
+  the optional `requestId`; a site with its own catering form sends one to get the same protection.
+- After "Ändra beställningen" the new order replaces the unpaid one (`replacesOrderId`,
+  `replacesOrderToken`), which frees its gift card and discount code. If that order turns out to be
+  paid, the guest is told so and gets a link to it.
+- Gift card purchase: editing the amount, an address or the greeting makes a new purchase, and a payment
+  that fails with an exception shows an error instead of a spinner.
+- Each page has its own title ("Boka bord - <name>") and the site a meta description, from
+  `SiteProvider` inside a router. A site's own `<title>`, `document.title` or description wins.
+- Catering offer page: an answer that arrives after the page is closed no longer writes to the tab or
+  starts BankID polling.
+
+## 0.13.0 (2026-12-18)
+
+Breaking for sites that call `cateringApi.acceptOffer` or read `canAccept` (the site-kit is 0.x, so
+the breaking change is a minor bump).
 
 - Catering offers are accepted with BankID only (via Booqy): the "Godkänn utan BankID" button, its form,
   `acceptOffer`, `AcceptInput`, `canAccept` and `allowSimpleAcceptance` are gone. Offers already
   accepted without BankID still show "Godkänd av" and their signed copy. The sign text says
   "Du signerar med BankID via Booqy".
+
+## 0.12.0 (2026-12-16)
+
+Breaking for sites that style the removed classes or call the changed exports (the site-kit is
+0.x, so the breaking change is a minor bump).
+
+- Removed from `styles.css`: `.skeleton-pills`, `@keyframes shimmer`, `.confirmation-lede` and the
+  own look of `.offer-submit` (with its `::after` sheen). The welcome offer button now also carries
+  `btn-primary`, so a site's `.btn-primary` rules apply to it (disabled and busy now use the
+  `.btn-primary:disabled` fill instead of 0.7 opacity). The offer fields are 48 px like the button.
+- Changed exports: `orderApi.kronor` and `orderApi.clock` are replaced by the shared `formatOre`
+  (sv-SE `Intl`) and one `clock()` pinned to the restaurant time zone (Stockholm fallback), also for
+  the queue offer; `koApi.clock` and the `ordering_table_off` text are gone.
+- New shared `guestErrorPrelude`: booking, catering, order, event and gift card flows give the same
+  texts for timeout, lost connection and security check. Only a `TypeError` that looks like a failed
+  fetch (`fetch`, `network`, `load failed`) reads as a lost connection; other errors say "Något gick fel".
+- Queue page: asks before the guest leaves the queue, shows the restaurant phone when there is no
+  queue. Booking confirmation says each thing once and never prints an empty name.
+- The font default stays Archivo (`--font`, `paymentFonts.sansFamily`).
 - `DishSheet` closes with an exit instead of vanishing: new optional `open` prop (default true). Closed,
   the sheet stays as an `inert` `.dish-sheet-root.opening-hours-modal-root--closing` for 200 ms
   (ease-in) and is then removed; on phones it slides down (`dish-sheet-down`, the mirror of
   `dish-sheet-up`), on wider screens it fades with its backdrop. Focus goes back to the opener when
   the exit starts, reduced motion closes at once, and reopening during the exit keeps the sheet
   still (`--resumed`). `Menu` and the catering page keep the last dish while the sheet leaves.
+- Manage booking page: `?steg=avboka` (before the `#token`, the guest SMS cancel link) opens straight on
+  the cancel question; it still asks "Ja, avboka" first, and the token stays in the hash.
+
+## 0.11.1 (2026-12-15)
+
+- Catering request page: the Datum block (Leverans, Sista dag att signera, payment) is no longer
+  shown once the guest has declined or the restaurant has cancelled; there is no deadline to keep.
 
 ## 0.11.0 (2026-12-14)
 
@@ -43,12 +91,15 @@ CSS variable or class name a site styles) is a major version.
   they close at once. `DishSheet` is unchanged (its parents unmount it, so
   an exit needs a new prop; later).
 
-## Before 0.11.0
+## 0.10.0 (2026-12-13)
 
-Shipped in the standalone site-kit 0.10.0 and earlier (its CHANGELOG has
-the versions); kept here as the workspace history.
-
-- (site-kit 0.10.0) Catering BankID follows the API's signing rules: a sign answer
+- Booking: times a closed period takes (the period itself and the booking
+  length before it, the API's `closedTimes`) are grey instead of red and
+  striped, still shown, `disabled` and `aria-disabled`, so Tab skips them.
+  A closed or fully booked day in the date row is grey and cannot be
+  chosen either (`.date-tile--closed`; the chosen day stays as it is); its
+  note is in the tile's title.
+- Catering BankID follows the API's signing rules: a sign answer
   `{status: 'complete', request}` (the guest's earlier order was signed in
   the app and is recorded now) shows the signed offer at once; 409
   `signing_in_progress` (another tab started an order at the same moment)
@@ -56,14 +107,15 @@ the versions); kept here as the workspace history.
   `signing_invalidParameters` says it is Booqy's fault and gives the
   restaurant's phone. New exports `isSigningInProgress`,
   `isRetryablePollError`; `GuestRequest.signingOpen`.
-- (site-kit 0.10.0) The offer page picks up an open BankID order on load when the server
+- The offer page picks up an open BankID order on load when the server
   says `signingOpen` (the tab's `sessionStorage` entry stays as a
   fallback), and asks at once when the tab becomes visible again. After
   Avbryt the tab remembers it, so `signingOpen` does not bring the box back.
-- (site-kit 0.10.0) A status poll that fails on the network, with 5xx or 429 is retried after
+- A status poll that fails on the network, with 5xx or 429 is retried after
   1, 2, 4, 8, 8 ... seconds; another 4xx stops at once, and after about
   30 s (`POLL_GIVE_UP_MS`) the page shows the error.
-- (site-kit 0.10.0) Catering BankID: the QR code still changes every second, but every other
+
+- Catering BankID: the QR code still changes every second, but every other
   status question asks only for a new QR code (`/sign/status?qr=1`), so
   BankID collect runs every two seconds as BankID requires. `signingStatus`
   takes an optional `qrOnly`; an API without the flag answers as before.
@@ -78,6 +130,7 @@ the versions); kept here as the workspace history.
   `catering-bankid:{förfrågan}`, listed in the storage registry) for 3.5
   minutes: reloading the offer page picks the signing up again instead of
   losing a signature made in the app.
+
 - Catering offer page: an error that comes after the page has loaded
   (signing, the accept form, payment, offer changed) scrolls into view and
   gets focus (`tabIndex=-1`), so a guest at the sign button sees it.
@@ -98,7 +151,10 @@ the versions); kept here as the workspace history.
 - Phones get "BankID på en annan enhet", which shows the QR code.
 - The BankID box has "Avbryt": it stops asking BankID and brings back the
   offer actions (Godkänn utan BankID, Be om ändringar, Avböj).
-- (site-kit 0.9.1) The special day with `closedIntervals` now means fully booked for online
+
+## 0.9.1 (2026-12-06)
+
+- The special day with `closedIntervals` now means fully booked for online
   guests, not closed. `dayMessage` says "Fullbokat 17:00-20:00 den dagen
   (note)." ("Fullbokat den dagen." when the whole day is taken),
   `specialDayRows` lists "Fullbokat 17:00-20:00" or "Fullbokat", the date
@@ -112,6 +168,9 @@ the versions); kept here as the workspace history.
 - Welcome offer card: the send button is darkened until the email address is
   valid and the consent box is ticked. Pressing it before that highlights
   what is missing, says it in words and moves focus there; nothing is sent.
+
+## 0.9.0 (2026-12-05)
+
 - Special day "Stängt vissa tider": public special days and the availability
   `day` may carry `closedIntervals` (the closed periods; with kind `hours`
   `intervals` is what stays open). `dayMessage` then says "Vi har stängt
@@ -121,7 +180,7 @@ the versions); kept here as the workspace history.
   right open intervals and booking times, but their "Öppet till" still shows
   the weekly closing time when the next day's closed periods end an evening
   early: adopt 0.9.0 to fix that.
-- Menu availability (site-kit 0.9.0): public dishes carry `availability` (the same shape as
+- Menu availability: public dishes carry `availability` (the same shape as
   `businessHours`, the dish's own hours or else its category's; null =
   always) and `availableNow` (restaurant local time). New
   `availabilityLabels` prints it ("Mån-Fre 11:00-14:30").
@@ -140,14 +199,84 @@ the versions); kept here as the workspace history.
 - Catering requests built on the regular menu list all active dishes, also
   those outside today's hours.
 
-- Flat buttons (site-kit 0.8.2, owner 2026-11-30): no glow, soft shadow or hover lift under any button; focus rings unchanged. Guard test `noButtonGlow.test.ts`.
+## 0.8.2 (2026-11-30)
 
-- Catering v2 (site-kit 0.8.0): no per-dish prices anywhere in catering,
-  three totals, Leverans (date and time) and the offer's three dates, the
-  optional percent split, cleaning fee per bleck, the customer signs first
-  (`customer_signed`). See site-kit 0.8.0 for the details.
+- Flat buttons (owner 2026-11-30): no light, glow or soft shadow under any
+  button, and no lift on hover. Primary, secondary and ghost buttons, the
+  add (+) and party-size buttons, the checkout and mobile order bars, the
+  view toggle and segmented control, and the table pick controls (free tables
+  no longer glow, they pulse a crisp ring) now carry a solid or glass fill with
+  a crisp edge (1px hairline) only. Hover changes the fill, never the
+  shadow or position. Focus rings are unchanged. `@booqy/brand` styles
+  vendored to match (`--bq-shadow-pill` is `none`, glass controls have no
+  shadow). No class name or CSS variable removed. New guard test
+  `src/noButtonGlow.test.ts` fails on a soft shadow, drop-shadow or hover lift
+  on a button selector.
 
-- Real glass (site-kit 0.7.2) instead of frosted glass (owner 2026-11-29: no CSS blur
+## 0.8.1 (2026-11-29)
+
+- Catering offer page: after the guest signs (status customer_signed) it asks
+  again every 20 s while the tab is visible, and at once on focus or when the
+  tab becomes visible, so the restaurant's signature shows without a reload.
+- Signing dates: the guest's date comes from customerSignedAt (fallback
+  signedAt); once bound, "Signerad av restaurangen {date}" from
+  restaurantSignedAt. The waiting state says plainly that the restaurant signs next.
+- The shown offer version (offerVersion) is sent in the sign and accept
+  bodies; on 409 offer_changed the page reloads the request and tells the
+  guest to read the new version. From version 2 a line near the headline says the
+  restaurant changed the offer (only while the guest can still act on it).
+  All new fields are optional (old shapes work). A 400 "unsupported fields" about
+  offerVersion from an older API is retried once without the field, so the
+  release order with the application does not matter.
+- The waiting refresh sends one request at a time (focus and visibilitychange together).
+
+## 0.8.0 (2026-11-29)
+
+- Catering never shows a price per dish or per guest (D4): not on the rows,
+  not in the dish popup (`DishSheet.priceText` is now optional; without it
+  no price line), not in the cart, the request or the offer. The guest sees
+  dishes with portions (packages in guests, and the percent when split), fee
+  lines of their own (Leveransavgift, Rengöringsavgift) and three totals:
+  Pris exkl. moms, Moms and Totalt inkl. moms; a discount reads "Mängdrabatt
+  10 % på maten ingår" and stands first, right under the dishes, never among
+  the fee rows. On phones (up to 560 px) a catering dish row keeps a fixed
+  88 px column for portions or percent, so the field never covers the dish
+  text or allergens (world.css gives `.dish` two columns under 480 px).
+  `cateringApi` types follow the server: no `pricePerPortion`,
+  `pricePerGuest`, `unitPrice`, `subtotal` or `discount`; new `totalExVat`,
+  `cleaningTrays`, `cleaningFeePerTray`, `GuestOffer`.
+- Fördela mängden (valfritt), off by default: each chosen dish gets a whole
+  percent, "Kvar att fördela" (aria-live), a Fördela resten helper, "≈ n
+  portioner" per dish and the sum checked at the field before sending
+  (`split: true`, `{dishId, percent}` without quantity); server errors with
+  `field: "split"` land on the percent fields.
+- Leverans: step 2 is "2. Leverans" with a Leverans group (Datum and Tid, "När
+  vill du ha maten?"); a time today less than an hour ahead is stopped at Tid,
+  and a server error with `field` (for example `catering_too_soon` on
+  `deliveryTime`) is shown and focused at that field.
+- Cleaning fee per bleck: "Ej rengjord utrustning (99 kr per bleck)" with what
+  a bleck is (`cleaningFeePerTray` setting); the cart and offer show
+  "Rengöringsavgift om utrustningen lämnas tillbaka orengjord: 3 bleck x
+  99 kr". Older offers with a fixed fee keep their plain line.
+- The offer page shows a Datum group with three separate blocks: Leverans,
+  Sista dag att signera, and Fakturan ska vara betald senast (company) or
+  Betalning (private, paid here when both have signed).
+- The customer signs first (`signOrder: 'customer_first'`): new status
+  `customer_signed` ("Du har signerat. Nu signerar restaurangen."), no sign,
+  change or pay buttons until the restaurant signs, then pay (private) or the
+  invoice (company). Older offers without `signOrder` keep the restaurant
+  first texts. An unknown status no longer breaks the headline
+  (`cateringApi.headline`, `HEADLINE`).
+- `cateringApi`: `splitPortions`, `errorField`, `exVat`, `dayText`,
+  `deliveryText`, `amountText`, `cleaningLabel`; new error texts
+  (`already_signed`, `offer_expired`, percent errors).
+- New stylesheet `catering.css` (in `styles.css`): `.catering-split`,
+  `.catering-switch`, `.catering-percent`, `.catering-split-left`,
+  `.catering-when`, `.catering-totals`, `.catering-sums`, `.catering-dates`.
+
+## 0.7.2 (2026-11-29)
+
+- Real glass instead of frosted glass (owner 2026-11-29: no CSS blur
   anywhere). New export `installLiquidGlass` (from the brand engine, with
   `GlassVariant`, `GlassRegistryEntry`, `LiquidGlass`, `LiquidGlassOptions`):
   a site calls it once and every `[data-glass]` surface, or registry match,
@@ -173,23 +302,238 @@ the versions); kept here as the workspace history.
 - The published `.d.ts` re-export the glass types from `./glass` (the vendored
   engine), not from the unpublished `@booqy/brand`; the build fails if a
   declaration still names `@booqy/brand`.
+
+## 0.7.1 (2026-11-29)
+
 - The pointer is always the regular arrow: one `cursor: default !important` rule
-  last in `styles.css`, every other `cursor` declaration removed (site-kit 0.7.1).
-- Dish popup (`DishSheet`, new export) on the menu and on catering: photo or
-  letter plate, name, description, allergens, diet and price; catering
-  dishes show their photo (`imageKey`, `imageFocus`) and keep their own
-  price and the Portioner or Gäster field (site-kit 0.7.0).
-- Ändra bokning review fixes: confirm errors after the card step use the
-  change texts (no dead card form, no second SetupIntent confirm), a still
-  held pick is let go on changed_retry, bookings above the online maximum
-  are changed by the restaurant, party or day changes keep the time and
-  table while they fit, bfcache return shows the picker, "1 person".
-- Ändra bokning on the manage page (site-kit 0.6.3): the guest changes party
-  size, day, time or table with the Boka bord picker, the pick is held for 15
-  minutes with the countdown, before and after and the new card guarantee
-  fees are shown, a new party that needs a card gets the card step first,
-  and Behåll bokningen lets the pick go. `bookingApi` change routes,
-  `GuaranteeStep` `mode="change"`, `testing.guestChangeFake()`.
+  last in `styles.css` and every other `cursor` declaration removed from the
+  components. Hover and press feedback on the elements is unchanged.
+
+## 0.7.0 (2026-11-28)
+
+- Dish popup: `DishSheet` (new export) opens when a guest taps a dish, on the
+  menu (`Menu`) and on catering (`CateringPage`): the photo or the letter
+  plate, name, description, allergens, diet and price; Escape, a tap outside
+  or Stäng closes it and focus goes back to the dish.
+- Catering dishes show their photo (`imageKey`, `imageFocus` on
+  `CateringDish`, set in the restaurant's admin); the popup on catering keeps
+  the catering price and has the same Portioner or Gäster field as the row.
+  Catering stays its own list with its own prices.
+
+## 0.6.3 (2026-11-28)
+
+- Ändra bokning review fixes: a failing confirm after the card step
+  (hold_expired, changed_retry, not_changeable, change_closed) leaves the card
+  form with the change texts and the restaurant's phone; a retry after Stripe
+  saved the card no longer confirms the SetupIntent again (`GuaranteeStep`
+  `onConfirmError`); changed_retry lets a still held pick go; bookings above
+  `maxPartySizeOnline` show that the restaurant changes them instead of
+  Ändra bokning; a party or day change keeps the time and table while they
+  still fit; back from the browser cache after leaving shows the picker
+  again; `HoldBanner` takes `urgentKicker` and `changeLabel`; "1 person".
+- Ändra bokning on the manage page (`ManageBooking`): while the booking is
+  `changeable` the guest picks a new party size, day, time or table with the
+  same picker as Boka bord (tables of the booking itself count as free), the
+  pick is held for 15 minutes with the countdown (`POST .../change`, through
+  the bot check like a table hold), the page shows the booking now and the
+  new one with the new card guarantee fees, and Bekräfta ändringen swaps it
+  (`POST .../change/{holdId}/confirm`). A new party that needs a card gets
+  the card step first on the same clock (`GuaranteeStep` with
+  `mode="change"` and its own `confirm`); back from a 3-D Secure redirect
+  the change finishes by itself. Behåll bokningen som den är and Byt bord
+  let the pick go (`DELETE .../change/{holdId}`), as does leaving the page.
+  Errors say what to do: `table_taken` picks again, `hold_expired` keeps the
+  booking, `changed_retry` reloads it, `change_closed` / `not_changeable`
+  give the restaurant's number.
+- `bookingApi`: `getChangeOptions`, `holdChange`, `confirmChange`,
+  `releaseChange` and the types `ChangeOptions`, `ChangeHold`, `ChangeFees`,
+  `ChangeRequest`, `ChangeResult`; `GuestReservation` has the optional
+  `changeable`, `changeHold` and `changed`.
+- The manage page lists the booking's tables (Bord) when their names are known.
+- `testing`: `guestChangeFake()`, a fake backend for the manage page with
+  Ändra bokning, usable from vitest and Playwright.
+- Internal: the booking picker pieces (party, dates, times, floor plan and
+  table list, hold banner) live in `features/boka/BookingPicker.tsx` and are
+  shared by both flows; Boka bord looks and works as before.
+
+## 0.6.2 (2026-11-28)
+
+- Order menu on phones (480 px and below): a dish row with the "Ej för
+  avhämtning" badge puts the badge under the text, so the dish name and
+  description keep their width (they were squeezed to 17 px at 320 px).
+
+## 0.6.1 (2026-11-24)
+
+- Guest payments offer only card (Visa, Mastercard; Apple Pay and Google
+  Pay as card wallets), Swish and Klarna; the server turns off anything
+  else a restaurant's Stripe account has on (Amazon Pay, Link ...).
+- The order pay step names only methods the payment actually offers: the
+  redirect hint reads the order response's new optional `methods`
+  (Stripe's types on the session, e.g. `['card', 'swish']`) and says
+  "Med Swish kan du skickas vidare ...", "Med Klarna ..." or "Med Swish
+  eller Klarna ...". Card only, or no list from the server (older API):
+  "Ibland skickas du vidare en kort stund för att godkänna betalningen.",
+  no method named. `OrderCreated` has the optional `methods`.
+- Gift card and event pay steps no longer speak of the card only (their
+  payments can also offer Swish and Klarna): the default `SecureNote`,
+  "Betalningen är inte tillgänglig just nu." / "Betalningen svarar inte
+  just nu ..." and "Försök igen, gärna med ett annat betalsätt.".
+- `PaidWith`: an older payment with Amazon Pay, Revolut Pay or MobilePay
+  (no longer offered) reads "Betald med Amazon Pay" and so on instead of
+  nothing; `PaidWithMethod` has `amazon_pay`, `revolut_pay`, `mobilepay`.
+
+## 0.6.0 (2026-11-24)
+
+- Payment methods: orders and private catering pay with card (Visa,
+  Mastercard), Apple Pay, Google Pay, Swish or Klarna; the table booking
+  card guarantee takes card, Apple Pay or Google Pay. No PayPal.
+- `PaymentTicket` / `PaymentPanel`: "Betalt" is stamped only when Stripe
+  says the session is complete and paid (or needs no payment). Complete but
+  unpaid (a method still settling) shows "Betalningen behandlas" without the
+  green stamp or confetti, then hands over to the status page as before.
+  `onPaid` now gets `'paid'` or `'processing'` (a callback without the
+  argument still works); `PayStatus` has an optional `processing`.
+  `PaidStamp` takes `pending` for the processing look (`.pay-done.is-pending`).
+  The catering request page shows the same processing stamp after a
+  redirect back (`?betalning=klar`) until the webhook confirms; "Betalt"
+  only when Stripe said paid on the page.
+- Payment Element: on screens below 768 px the methods are a radio list
+  (accordion), tabs from 768 px; chosen when the form is drawn. Apple Pay
+  and Google Pay explicitly `auto`, Link stays off (also in `GuaranteeStep`).
+- Copy without "kort" where Swish or Klarna are possible: `SecureNote`
+  default and the order pay step ("Dina betaluppgifter går direkt dit"),
+  the catering offer ("Betalas här på sidan direkt efter signering") and
+  form ("Du betalar online"), the order status page (failed payment; a
+  cancelled order's refund goes back "till ditt kort", "via Swish, oftast
+  inom några minuter" or "via Klarna", as the receipt e-mail says). The guarantee intro
+  says Apple Pay and Google Pay work too.
+- How the guest paid: `orderApi.GuestOrder` and `cateringApi.GuestRequest`
+  have `paidWith?` (`{ method, brand?, last4? }`). The order status page and
+  a paid private catering request show "Betald med Swish", "Betald med Visa
+  ****4242" or "Betald med Apple Pay" under the total (`.paid-with`, the
+  name with `translate="no"`). Labels in `shared/payment/paidWith.ts`, the
+  same as the receipt e-mail.
+- Order status, waiting for payment: "Oftast några sekunder, ibland
+  längre." (Klarna can take longer than a few seconds).
+- Sites that use `PaymentPanel` with their own button: `PayStatus.paid` is
+  now only true once Stripe says paid; check `PayStatus.processing` too to
+  hide the button while a method settles. `PayOutcome` and `PaidWith` are
+  exported for typing `onPaid` and the API's `paidWith`.
+- Order page: a payment still settling no longer empties the cart (the
+  status page does that once it sees it paid), so "Försök igen" after a
+  declined method keeps the food.
+- A cancelled order whose refund came back (`refundIssue` from the API,
+  Swish declined it): the status page says the restaurant pays back another
+  way instead of promising the method.
+- Catering request page: after three minutes without a confirmation the
+  Betala button comes back with a short note (a declined Swish or Klarna
+  payment also returns with `?betalning=klar`); it no longer waits forever.
+- "Betald med kort" is one text node, so the page translator gets the whole
+  phrase.
+
+- Booking page (`BookingFlow`): a table id is never shown. The table chips,
+  the hold banner, the "Ditt bord" line, the receipt, the reason texts and
+  the combination note name a table by the label the API sends for the
+  slot's own layout version (availability `label`, the hold's and booking's
+  `tableLabels`), then by its label from the active layout, then neutrally
+  ("Ett bord", "Bordet", "2 bord"). So a slot after a scheduled layout
+  cutover shows the number the staff email and the admin show, and the plans
+  draw the same numbers as the chips. The receipt leaves out the Bord row
+  when a label is unknown.
+- Floor plans number tables over all floors, as the list, the receipt, the
+  admin and the staff email do (floor 2 no longer starts again at "Bord 1"):
+  new optional `labels` prop on `FloorPlanSvg` and `FloorPlan3D`. Without it
+  they number the floor on its own as before.
+- A table's own name is shown as it is ("Bar", not "Bord Bar"), also in the
+  plans' aria-labels and tooltips, the reason texts ("Terrassen har redan en
+  bokning kl 18:00") and the order status sentences ("Vi serverar vid Bar",
+  "vid bord 3", else "vid ditt bord").
+- Reads the new optional API fields: `label` on availability tables and
+  unavailable tables, `tableLabels` on holds and guest reservations. Works
+  against an older API too (layout labels, then the neutral text).
+
+## 0.5.1 (2026-11-21)
+
+- `MarketingConsent`: the checkbox only has `aria-controls` while the channel
+  choice it points at is on the page (ticked, more than one channel). Before,
+  it pointed at a missing id, which axe reports as critical
+  (aria-valid-attr-value).
+- `DateInput`: on touch screens and below 1024 px the calendar button is
+  44 x 44 px (was 32 px), as are the calendar's month arrows. Same icon; the
+  field keeps room for it.
+- `DateInput` calendar: weekday headers in the site language from `Intl`
+  (one letter in Arabic and Persian, three in English and Spanish) with
+  `translate="no"`. Before, the page translator wrote full Arabic and Persian
+  day names that pushed Sunday out of the calendar.
+
+## 0.5.0 (2026-11-21)
+
+First release after 0.3.0 (0.4.0 below was never published), so sites move
+from 0.3.0 straight to 0.5.0 and get both sections.
+
+- Checkboxes (`.booking-check`) are visible before hover again: they draw
+  their border and fill from `--ink` instead of `--control-bg` and
+  `--control-line`, which no theme defined. Sites can delete their checkbox
+  override.
+- Removed: the `.pay-back` class (from `styles.css` and the markup) and the
+  checkbox variables `--control-bg` and `--control-line`. No site used them.
+
+- Languages: Swedish (default), English, Spanish, Arabic and Persian on every
+  site. `SiteProvider` now includes `LanguageProvider`; new exports
+  `LanguagePicker`, `LanguageProvider`, `useLanguage`, `useKeepTerms`,
+  `LANGUAGES`, `PICKER_LABEL`, `DEFAULT_LANG`, `isLang`, `currentLang`, `Flag`,
+  `MachineTranslationNote`, `formatDate`, `formatTime`, `formatWeekday`,
+  `formatNumber`, `LANG_KEY` and the types `Lang`, `Language`,
+  `LanguageContextValue`. See README "Languages".
+- The page translator (`shared/lang/translator.ts`) translates text and the
+  `placeholder`, `aria-label`, `aria-description`, `alt` and `title`
+  attributes in place through `POST /translate` (`/api/translate` behind the
+  WAF: added to the guarded paths), with memory and `sessionStorage` caches
+  (`booqy-lang-cache:{språk}`). `booqy-lang` (localStorage) holds the choice;
+  Anar's `anar-lang` is moved over once. Both keys are in the storage registry.
+- `Select`: optional `valueLabel` (button content), `listLabel` (list name and
+  sheet title), `noTranslate` and `align` ('end' anchors the list to the
+  button's end edge; the list also follows `dir="rtl"`).
+- `translate="no"` on dish names, cart and order lines, codes, the
+  restaurant and location names the kit draws, `PhoneLink` (also `dir="ltr"`),
+  `Plate` and every guest value shown back (manage booking, order status,
+  checkout, catering request, tickets). Floor plans and the opening hours
+  table are `dir="ltr"`.
+- RTL: the kit's and the vendored brand styles use logical properties
+  (`margin-inline-*`, `padding-inline-*`, `inset-inline-*`, `text-align:
+  start/end`, `border-inline-*`); back arrows and progress bars flip in RTL.
+  New stylesheet `styles/lang.css` (picker, flags, note, pending state).
+- Legal pages and `GuaranteeTermsText` show `MachineTranslationNote` outside
+  Swedish. Bookings send `language: 'en'` for en, es, ar and fa; Stripe's
+  locale follows the language (fa falls back to en).
+- Live test fixes: the first-load veil now lasts until the page's first data
+  (menu, catering) is fetched and translated, at most 2.5 s, with a thin
+  loading bar (`.lang-veil-bar`); menu and catering data are translated before
+  they are rendered (new export `prefetchTexts`), so no text is swapped in
+  front of the guest (layout shift in ar and fa). Textarea placeholders, iframe
+  titles (not Stripe or the WAF) and the page description in `<head>`
+  (`meta[name=description]`, `og:title`, `og:description`) are translated.
+  Clock times are sent as a template, so a countdown ("Bordet hålls i 14:59")
+  is one translation; "kl" before a time is dropped outside Swedish. The
+  picker shows a small dot and a hand-written note (`PARTIAL_NOTE`) when part
+  of the page could not be translated. Split sentences joined (hold banner,
+  booking summary, booking length, queue offer, last order, restaurant name
+  sentences); catering dish lists in packages are `translate="no"`; catering
+  prices read "per portion" and "per gäst"; the booking date tiles show the
+  weekday and month in the guest's language (Intl, `translate="no"`); "Till
+  slutet av dagen" in the storage list is reworded so it translates.
+- Booking: "Fler än 12 personer? Ring ..." is one text node before the phone
+  link (and one sentence without a phone), so it is translated as a whole.
+- Booking horizon: the date list runs from today through today + 21 days,
+  whole days in the restaurant's time zone (22 dates; it was 21, today to
+  today + 20), the same rule as the server, which now accepts every time on
+  the last day. New export `bookingApi.BOOKING_HORIZON_DAYS` (21);
+  `bookableDates(today)` returns 22 dates by default (the optional second
+  argument is still the number of dates). The "more than N days ahead"
+  refusal reads "Det går att boka högst N dagar fram." with N from the server.
+
+## 0.4.0 (2026-11-18)
+
 - Table picker (step 3, 2D and 3D): tables that can be booked for the party
   are warm and light and breathe slowly (2.4 s, all in step); tables of the
   wrong size are dimmed and their title and tap say "För litet bord för 6" /
@@ -201,33 +545,116 @@ the versions); kept here as the workspace history.
   No animation with reduced motion. New colour tokens `--seat-free-hi`,
   `--seat-glow`, `--seat-ring`, `--seat-free-ink` (dark text on the light tables) (with the existing `--seat-*`); the state
   rules live in `styles/table-picker.css`. Tables carry `data-table-id`.
-- Card guarantee for a booking made by phone: `ManageBookingPage` shows the
-  booking flow's card step (`GuaranteeStep`) while the booking is `pending`
-  with `setup` in the guest view, comes back there from Stripe, confirms with
-  the manage token and shows the saved guarantee. Hold time from
-  `setup.expiresAt`. Card form not available while the hold runs
-  (`setupUnavailable`): try again, not a new booking. A failed 3-D Secure
-  redirect shows the bank error at the card form. `NOTHING_CHARGED` is
-  "0 kr dras nu.". Same as site-kit 0.4.0.
-- **Breaking:** the site builder is removed from Booqy. Gone:
-  `sitePages.forhandsvisning`, `sitePages.builderPage`, the type
-  `SiteBuilderState`, `SiteConfig.tenant.site`, and `"siteBuilder"` in
-  `FEATURE_KEYS` and `SITE_CONFIG_FEATURES` (the generated contract).
-  `SiteProvider` now always sets `document.title` to the restaurant's name.
-- `Select`: a dropdown in the site's look instead of the system menu
-  (ARIA select-only combobox, list in a portal, a sheet from the bottom on
-  phones). Every dropdown in the kit uses it (`CategoryNav`, party size in
-  `BookingFlow`, the waitlist); the `.party-stepper select`,
-  `.booking-field select` rules now style `.combo`.
-- The restaurant's own menu categories: `getPublicMenuWithCategories()`,
-  `useMenuList().categories`, `groupByCategory(items, categories)` (groups
-  carry a `label`; unknown categories last under Övrigt) and an optional
-  `categories` prop on `CategoryNav`. `MenuCategory` is now a string;
-  `CATEGORY_ORDER`/`CATEGORY_LABEL` stay as the four defaults.
-- Allergens (`PublicMenuItem.allergens`, `allergenText()`) shown on `Menu`
-  and the order page; option groups (`PublicMenuItem.options`) picked in a
-  dialog when ordering, sent as `options` per line (the server prices them).
-- `imageKey` may be null (a dish without photo shows the empty plate).
+- Card guarantee for a booking made by phone: the guest's SMS links to
+  `/bokning/<plats>/<id>#<token>`, and while the booking is `pending` with
+  `setup` in the guest view, `ManageBookingPage` shows the same card step as
+  the booking flow (`GuaranteeStep`, with the booking's details above the
+  terms): "0 kr dras nu." and the fees for the party from the booking's
+  `guarantee` snapshot. Stripe's `return_url` is the same manage page, which
+  finishes the booking (`POST .../confirm` with the manage token) and shows
+  the saved card guarantee. The hold time is the real time left from
+  `setup.expiresAt` (falls back to `pendingExpiresAt`), so a 30 min phone hold
+  reads right. Pending without `setup` keeps "Bokningen blev inte klar",
+  except with `setupUnavailable` while the hold still runs (Stripe could not
+  be asked): then "Kortformuläret kunde inte hämtas just nu", the time the
+  table is held until and "Försök igen". Back from a failed or cancelled
+  3-D Secure (`redirect_status` not `succeeded`) the card form shows the
+  bank error; Stripe's query parameters are removed from the address.
+- `GuaranteeStep` takes optional `children`, shown under its intro, and
+  `initialError`, shown at the card form.
+- `GuestReservation`: `setup` is documented for the manage page too; new
+  optional `pendingExpiresAt` and `setupUnavailable`.
+- `NOTHING_CHARGED` is now "0 kr dras nu." (card step, `GuaranteeNotice`,
+  terms list while pending).
+- `BackButton` from customer-front-end (origin/dev d7b9c3d): one secondary
+  pill with an arrow for order checkout, cart edit, payment and the catering
+  offer.
+
+## 0.3.0 (2026-11-17)
+
+Caught up with `customer-front-end/packages/site-kit` (origin/dev bf3e23f,
+2026-11-17). The live restaurant sites build from this package, so these
+changes, made in the customer copy from 2026-10-28 on, never reached them.
+`src/` is now identical to the customer copy apart from the package name and
+one test (`npm run sync:check` shows it).
+
+New for guests (each behind its plan feature, see Routes below):
+
+- Presentkort: buy a gift card (`/presentkort`), check the balance
+  (`/presentkort/saldo`), and pay part or all of an order with one
+  (`GiftCardField` in Beställ; a card covering the order skips Stripe).
+- Evenemang: list and detail (`/evenemang`, `/evenemang/:eventId`), buy
+  tickets, Wallet buttons and resale on `/biljett`, receive a ticket on
+  `/biljett/ta-emot`.
+- Kö: join the waiting list on `/ko` when `location.waitlist.publicJoin`.
+- Menu: the restaurant's own categories (not just the four defaults),
+  allergens, add-ons (`OptionPicker`, priced per choice, sent to the kitchen
+  ticket), dish photos cropped at the restaurant's focal point, load retry.
+- `KassanPage`: an old table QR code (`/bestall?bord=...`) says "Beställ och
+  betala i kassan" with links to the menu and booking.
+
+Fixes from the 2026-11-14 to 2026-11-17 guest site audits: failed fields get
+focus, Swedish fallback errors that say who acts (with the restaurant's
+phone), the late-cancel fee checkbox, the opening hours dialog focus, Stripe
+loads only at payment, storage names on the cookie page, catering errors per
+field (date, time, notes) and the BankID signing "try again", the calendar
+next to its field and keyboard focus, form fields inside their cards at every
+width, 44 px tap targets and dishes that fit at 320 px, the checkout button
+above the footer on phones and tablets, and the status page keeping the
+pickup/table line.
+
+Look: branded dropdowns (`Select`, never the OS menu), skeletons while pages
+load (`SkelCard`), the click sound (`SoundToggle`, `installSound`), the theme
+switch sweep (`switchTheme`), the Booqy palette in the default styles and the
+Stripe form (`paymentFonts.sansFamily`).
+
+New exports: `KassanPage`, `isTableQrLink`, `Select`, `SELECT_SHEET_QUERY`,
+`SoundToggle`, `installSound`, `setSound`, `soundOn`, `useSound`,
+`sitePages` (lazy loaders for every page), `SkelCard`, `allergenText`,
+`DEFAULT_CATEGORIES`, `getPublicMenuWithCategories`, `menuImagePosition`,
+`GIFT_CARD_PURCHASE_KEY`, `SOUND_KEY`, `TICKET_PURCHASE_KEY`,
+`WAITLIST_TOKEN_PREFIX` and the types `MenuCategoryEntry`, `OptionGroup`,
+`LocationWaitlist`, `SiteFeatureKey`, `SiteSlotId`, `Select*`.
+
+`@booqy/brand` (Booqy's components: `Bar`, `Button`, `Printing` ...) is not
+published, so its source is in `src/vendor/brand` and bundled into `dist/`;
+its styles are in `site-kit.css` (all `bq-` classes and `--bq-` variables, so
+nothing collides with a site's own CSS). No new dependency for sites.
+
+Breaking (types and behaviour; nothing removed from `index.ts`):
+
+- Ordering at the table is gone: `/bestall` is pickup only and
+  `/bestall?bord=<code>` belongs on `KassanPage` (`isTableQrLink`).
+  `OrderRequest.mode` is `'pickup'`, `getOrdering(locationId)` takes no table
+  code, `OrderingState.table`/`forTable`, `SiteLocation.ordering.table` and
+  the `order-table-code` storage are removed.
+- `MenuCategory` is now `string` (a `categoryId`), `CATEGORY_LABEL` is
+  `Record<string, string>` and `PublicMenuItem.imageKey` can be `null`.
+  `useMenuList()` returns `categories` and `retry`, `filter` is a string.
+- `OrderCreated.clientSecret`/`stripeAccount` are optional (missing when a
+  gift card pays everything).
+- The default styles follow the Booqy look of the guest site, so a site
+  without its own overrides looks different.
+
+Sites: add the routes for the new pages (as `customer-front-end/src/App.tsx`):
+`presentkort`, `presentkort/saldo` (`features.giftCards`), `ko`
+(`features.waitlist` and `location.waitlist.publicJoin`), `evenemang`,
+`evenemang/:eventId`, `biljett`, `biljett/ta-emot` (`features.events`), and
+route `/bestall?bord=` to `KassanPage`.
+
+## 0.2.0 (2026-11-17)
+
+- Bot check moved from Cloudflare Turnstile to AWS WAF. Breaking:
+  `TurnstileWidget` is removed, and `SiteConfig.turnstile` is replaced by
+  the optional `botCheck` (`{ integrationUrl }`). The API client loads the
+  WAF script in the background and sends the guarded form posts (booking,
+  table hold, order, catering request, offer signup, gift cards, event
+  tickets, waitlist) to `/api` on the site's own domain (CloudFront,
+  infrastructure network/waf-sites) with the `aws-waf-token` cookie; no
+  widget and no token field. New errors `bot_check_unavailable` and
+  `bot_check_failed` get Swedish guest copy, and the cookie page lists
+  `aws-waf-token` instead of Turnstile. Nothing to change in a site except
+  removing any direct `TurnstileWidget` use.
 - Phone numbers: a Swedish mobile number typed without the 0 ("70 174 06 05")
   becomes +46701740605 in `PhoneInput`/`toE164` and is accepted by
   `normalizePhone`, which now lives in `shared/phone` and also refuses
@@ -237,9 +664,10 @@ the versions); kept here as the workspace history.
   restaurant numbers that way. 010 and 020 numbers get a 2-digit prefix,
   and only the mobile series (070, 072, 073, 076, 079) are split as 07x, so
   "+46771123456" shows as "0771-12 34 56".
-- `PublicMenuItem.imageFocus` (the dish photo's focal point, set in admin)
-  and `menuImagePosition()`; `Menu` and the order pages crop dish photos
-  at that point (`Plate` takes a `position`). Missing = the centre.
+- No pure white (owner, 2026-11-13): every white in the styles, Stripe field
+  fallbacks and QR codes is off-white (#fdfaf6). `textOn` and `accentPair`
+  measure text contrast against that off-white and return `#fdfaf6` instead
+  of `#ffffff`, so a few mid-tone restaurant colours now get near-black text.
 
 ## 0.1.0 (2026-10-27)
 

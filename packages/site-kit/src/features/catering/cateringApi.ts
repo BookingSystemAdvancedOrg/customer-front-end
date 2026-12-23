@@ -254,6 +254,8 @@ export interface RequestInput extends QuoteInput {
   marketingOptIn?: boolean
   /** Frivilligt samtycke till erbjudanden (shared/MarketingConsent.tsx). */
   marketingConsent?: { channels: ('email' | 'sms')[]; textVersion: string }
+  /** 32 hex: samma id och innehåll ger det redan sparade svaret (shared/requestId.ts). */
+  requestId?: string
 }
 
 /**
