@@ -7,6 +7,7 @@ major version. A new token, variant or component is a minor version.
 
 ## Unreleased (minor: next version 0.2.0)
 
+- The busy bar's wave stands still while the bar is idle (`bq-bar--is-idle`): it ran unseen on every page.
 - Flat buttons (owner 2026-11-30): `--bq-shadow-pill` is `none`, `.bq-btn` no longer lifts on hover, glass controls (`[data-glass='control']`), the tab track and the action bar carry no soft shadow. Guard test `noButtonGlow.test.ts`.
 
 - Real glass instead of frosted glass (owner, 2026-11-29: no CSS blur
