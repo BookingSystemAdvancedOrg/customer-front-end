@@ -912,10 +912,9 @@ html[data-lg='off'] [data-glide='track'] {
    någonstans). Rummet bakom är skarpt och varje glasyta är en lins
    (@booqy/brand installLiquidGlass, registret i main.tsx): en tjock rundad
    kant böjer och förstorar det som ligger bakom, mitten är nästan orörd,
-   kanten delar ljuset i röda och blå fransar, en tunn tänd kant och en mjuk
-   skugga. Chromium böjer det som verkligen ligger bakom; Safari och iPhone
+   med en tunn ljus kant och en mjuk skugga, utan färgfransar. Chromium böjer det som verkligen ligger bakom; Safari och iPhone
    böjer en kopia av rummet (--wallpaper), och glas över innehåll som rullar
-   (sidhuvudet, listor, kalendern) är klart tonat glas med färgkant där.
+   (sidhuvudet, listor, kalendern) är klart tonat glas med ljus kant där.
    Reglerna här är utseendet innan motorn startat (och utan den): samma
    toner som förut, utan oskärpa. Motorns regler (html[data-lg]) går före.
    ========================================================================== */

@@ -2,13 +2,13 @@
  * Booqy liquid glass: real glass instead of frosted glass. What is behind a
  * glass surface stays sharp; a thick rounded bezel bends and magnifies it
  * toward the rim (stripes and windows curve around the edge), the middle is
- * almost undistorted, the rim splits into slight RGB fringes, and a thin
- * specular rim and a soft shadow come from CSS (styles/liquid-glass.css).
+ * almost undistorted, and a thin specular rim and a soft shadow come from CSS
+ * (styles/liquid-glass.css). The rim shows no colour fringe.
  * There is no blur anywhere: no blur filter and no Gaussian filter primitive.
  *
  * A lens per element: a rounded-rect bezel displacement map (canvas -> PNG
- * data URL) feeds an SVG filter with three displacement passes (R, G and B at
- * slightly different strengths = chromatic aberration) and a centre veil
+ * data URL) feeds an SVG filter with displacement passes (R, G and B; --lg-chroma
+ * is their difference, too small to show as colour) and a centre veil
  * (tint behind text, clear at the rim).
  *
  * Two lens shapes:
@@ -27,7 +27,7 @@
  *             (var(--wallpaper)) inside the element, aligned to the viewport,
  *             gets filter: url(#lg-...). Glass over scrolling content
  *             (data-glass-over="content"), glass in glass, void elements and
- *             scroll containers are flat glass: tint, rim, RGB edge, no lens.
+ *             scroll containers are flat glass: tint, rim, no lens.
  *   off       prefers-reduced-transparency: solid surfaces, no filters.
  *
  * Engine rules that each fixed a real bug in the prototype (keep them):
@@ -324,7 +324,7 @@ function hash(str: string): string {
 
 /**
  * The lens filter graph (pure DOM, for tests): feImage(map), 1 or 3
- * displacement passes (3 = RGB fringe), saturation, centre veil, shape clip.
+ * displacement passes (3 when chroma is set), saturation, centre veil, shape clip.
  */
 export function createLensFilter(id: string, map: string, refract: number, chroma: number, cfg: { sat: number; veil: string; veilCenter: number; veilRim: number }, space: 'sRGB' | 'linearRGB' = 'sRGB'): SVGFilterElement {
   const el = node('filter', {
@@ -471,7 +471,7 @@ function readConfig(el: Element): LensConfig {
     radius: parseFloat(cs.borderTopLeftRadius) || 0,
     bezel: num(cs, '--lg-bezel', 30),
     refract: num(cs, '--lg-refract', 12),
-    chroma: num(cs, '--lg-chroma', 0.12),
+    chroma: num(cs, '--lg-chroma', 0.02),
     sat: num(cs, '--lg-sat', 1.2),
     veil: (cs.getPropertyValue('--lg-veil') || '#fdfaf6').trim(),
     veilCenter: num(cs, '--lg-veil-center', 0.5),
@@ -651,7 +651,7 @@ function buildSliced(item: Item, w: number, h: number, cfg0: LensConfig): void {
   const pieces: PieceRef[] = []
   // Sliced lenses skip saturation (the centre has no filter at all, the real
   // backdrop shows through its veil, so a saturated rim would leave a seam).
-  // The RGB fringe stays: it is zero at the inner end of the bezel.
+  // The R/B difference stays: it is zero at the inner end of the bezel.
   const cfg: LensConfig = { ...cfg0, sat: 1 }
   const veilCss = withAlpha(cfg.veil, cfg.veilCenter)
   for (const name of PIECES) {
