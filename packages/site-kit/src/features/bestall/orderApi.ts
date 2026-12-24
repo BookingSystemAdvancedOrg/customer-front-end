@@ -115,6 +115,8 @@ export interface GuestOrder {
   paidWith?: PaidWith
   /** En återbetalning kom tillbaka till restaurangen (Swish nekade): restaurangen betalar tillbaka på annat sätt. */
   refundIssue?: boolean
+  /** Obetald och betalningen är fortfarande öppen hos Stripe: gästen kan betala samma beställning här. */
+  payment?: { clientSecret: string; stripeAccount: string; chargedAmount?: number }
   /** Betalningen kom in efter beställningens dag: maten lagas inte och restaurangen betalar tillbaka. */
   paidLate?: boolean
 }
