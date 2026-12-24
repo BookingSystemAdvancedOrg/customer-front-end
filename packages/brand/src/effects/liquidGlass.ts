@@ -339,7 +339,9 @@ export function createLensFilter(id: string, map: string, refract: number, chrom
   }) as SVGFilterElement
   node('feImage', { href: map, preserveAspectRatio: 'none', result: 'map' }, el)
   const S = refract * 2 // max shift = scale / 2
-  const c = chroma
+  // Under half a pixel the three passes round to different pixels: single
+  // coloured dots along every sharp line. One pass is clean (and cheaper).
+  const c = S * chroma < 1 ? 0 : chroma
   if (c > 0) {
     const passes: Array<[string, number, string]> = [
       ['R', S * (1 - c), '1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0'],
