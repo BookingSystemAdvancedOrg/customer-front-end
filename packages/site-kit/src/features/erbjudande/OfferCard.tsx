@@ -66,7 +66,8 @@ export function OfferCard() {
   const cardRef = useRef<HTMLElement>(null)
   const counted = useRef(false)
   const titleId = useId()
-  const hintId = useId()
+  const emailErrorId = useId()
+  const consentErrorId = useId()
 
   useEffect(() => {
     if (!enabled || !locationId) return
@@ -168,13 +169,6 @@ export function OfferCard() {
   const ready = emailOk && consent
   const missingEmail = nudge > 0 && !emailOk
   const missingConsent = nudge > 0 && !consent
-  const hint = missingEmail && missingConsent
-    ? 'Skriv en giltig e-postadress och kryssa i rutan, så skickar vi koden.'
-    : missingEmail
-      ? 'Skriv en giltig e-postadress, så skickar vi koden.'
-      : missingConsent
-        ? 'Kryssa i rutan, så skickar vi koden.'
-        : null
   // Växlar klass vid varje tryck, så att skakningen börjar om.
   const shake = nudge % 2 ? ' offer-missing--a' : ' offer-missing--b'
 
@@ -259,20 +253,22 @@ export function OfferCard() {
                   <label className={`offer-field${missingEmail ? ` offer-missing${shake}` : ''}`}>
                     <span className="sr-only">E-post</span>
                     <input ref={emailRef} type="email" autoComplete="email" inputMode="email" placeholder="din@epost.se"
-                      aria-invalid={missingEmail || undefined} aria-describedby={missingEmail ? hintId : undefined}
+                      aria-invalid={missingEmail || undefined} aria-describedby={missingEmail ? emailErrorId : undefined}
                       value={email} onChange={(e) => setEmail(e.target.value)} />
                   </label>
+                  {missingEmail && <p className="offer-error" id={emailErrorId}>Skriv en giltig e-postadress.</p>}
                   <label className={`offer-consent${missingConsent ? ` offer-missing${shake}` : ''}`}>
                     <input ref={consentRef} type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)}
-                      aria-invalid={missingConsent || undefined} aria-describedby={missingConsent ? hintId : undefined} />
+                      aria-invalid={missingConsent || undefined} aria-describedby={missingConsent ? consentErrorId : undefined} />
                     <span>
                       {`Ja, skicka mig erbjudanden och nyheter från ${config.tenant.name} via e-post. Jag kan avsluta när jag vill.`}{' '}
                       <Link to="/integritetspolicy">Integritetspolicy</Link>
                     </span>
                   </label>
-                  {(hint ?? error) && <p className="offer-error" id={hintId} role="alert">{hint ?? error}</p>}
-                  {/* aria-disabled i stället för disabled: ett tryck ska visa vad som saknas. */}
-                  <button type="submit" className="btn-primary offer-submit" disabled={busy} aria-disabled={!ready || undefined}>
+                  {missingConsent && <p className="offer-error" id={consentErrorId}>Kryssa i rutan, så skickar vi koden.</p>}
+                  {error && <p className="offer-error" role="alert">{error}</p>}
+                  {/* Alltid tryckbar: ett tryck visar vad som saknas. */}
+                  <button type="submit" className="btn-primary offer-submit" disabled={busy}>
                     {busy ? 'Skickar…' : offer.buttonLabel}
                   </button>
                   <p className="offer-terms">{terms}.</p>

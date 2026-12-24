@@ -67,8 +67,10 @@
 
 /* --- Tokens: admins värden ------------------------------------------------ */
 
+/* Sista raden: vitt kvittopapper i mörkt läge får samma ljusa toner. */
 :root,
-:root[data-theme='light'] {
+:root[data-theme='light'],
+:root[data-theme='dark'] :is(.opening-hours-modal-panel, .offer-ticket) {
   --paper: var(--bq-snow);
   --paper-2: #f6f1ea;
   --paper-line: #e3d6c4;
@@ -928,7 +930,6 @@ html[data-lg='off'] [data-glide='track'] {
 .combo-pop,
 .cart-panel,
 .hold-banner,
-.offer-ticket,
 .bq-card__main,
 .bq-card__stub {
   border: 0;
@@ -940,10 +941,9 @@ html[data-lg='off'] [data-glide='track'] {
 .home-hero {
   background-color: var(--glass-bg);
 }
-/* tätast där brödtexten är liten eller sidan syns tvärs igenom: tipset,
-   kupongen och mobilmenyn */
+/* tätast där brödtexten är liten eller sidan syns tvärs igenom: tipset
+   och mobilmenyn */
 .page > .order-hint,
-.offer-ticket,
 .mobile-drawer {
   background-color: var(--glass-text-bg);
 }
@@ -977,50 +977,22 @@ html[data-lg='off'] [data-glide='track'] {
   color: var(--print);
   box-shadow: var(--shadow-lg);
 }
-/* Kvittot är vitt papper i båda temana: i mörkt läge får panelen (och allt i
-   den, rättens knappar och stängknappen) de ljusa tonerna. */
-:root[data-theme='dark'] .opening-hours-modal-panel {
-  --paper: var(--bq-snow);
-  --paper-2: #f6f1ea;
-  --paper-line: #e3d6c4;
-  --print: #1a120e;
-  --print-2: #3b3530;
-  --ink-red: #9e1d26;
-  --surface: var(--bq-snow);
-  --fill: #f6f1ea;
-  --border: #e3d6c4;
-  --line: #e3d6c4;
-  --ink: #1a120e;
-  --muted: #3b3530;
-  --accent: #1a120e;
-  --accent-ink: #6b4a2e;
-  --accent-hover: #3a2418;
-  --accent-active: #3a2418;
-  --accent-soft: #f6f1ea;
-  --on-accent: var(--bq-snow);
-  --focus: rgba(168, 132, 98, 0.45);
-  --tint-accent: rgba(168, 132, 98, 0.16);
-  --danger: #9e1d26;
-  --danger-ink: #9e1d26;
-  --success: #2c6a3f;
-  --warning: #8a5a00;
-  --field-bg: rgba(226, 214, 199, 0.58);
-  --field-bg-focus: rgba(253, 250, 246, 0.86);
-  --segmented-bg: var(--field-bg);
-  --field-line: rgb(58 36 24 / 0.55);
-  --field-line-hover: rgb(58 36 24 / 0.78);
-  --field-ring: rgb(107 74 46 / 0.34);
-  --field-inset: inset 0 2px 4px rgb(26 18 14 / 0.14), inset 0 -1px 0 rgb(var(--bq-snow-rgb) / 0.55);
-  --placeholder: #5f5751;
-  --control-bg: rgb(var(--bq-snow-rgb) / 0.5);
-  --control-line: rgb(58 36 24 / 0.26);
-  --glass-fill: rgb(var(--bq-snow-rgb) / 0.32);
-  --pill-bg: linear-gradient(180deg, #3a2418, #1a120e);
-  --pill-bg-hover: linear-gradient(180deg, #4a3020, #2a1d16);
-  background: #fdfaf6;
-  color: #1a120e;
-  color-scheme: light;
-  accent-color: #1a120e;
+/* Vitt papper i båda temana: de ljusa tonerna står överst i filen, här det
+   som site-kit och brand sätter för mörkt läge. */
+:root[data-theme='dark'] :is(.opening-hours-modal-panel, .offer-ticket) {
+  --ok: #2c6a3f;
+  --ok-ink: #245735;
+  --ok-soft: #e3efe6;
+  --warn: #8a5a00;
+  --warn-soft: #f6ecd6;
+  --bad: #9e1d26;
+  --bad-soft: #f6e3e4;
+  --gold: var(--accent);
+  --gold-bright: var(--ink);
+  --surface-soft: var(--fill);
+  --focus-halo: var(--paper);
+  --receipt-line: rgb(58 36 24 / 0.08);
+  color: var(--print);
 }
 
 /* --- Kort: glaset ligger på kortet självt, alltid som 9-delad lins
@@ -1110,14 +1082,15 @@ html[data-lg='off'] [data-glide='track'] {
   box-shadow: var(--lg-rim), inset 0 0 0 1px var(--control-line), var(--lg-shadow);
 }
 
-/* --- Välkomstkupongen: samma glas; skuggan på kortet runt den ------------- */
+/* --- Välkomstkupongen: vitt papper; skuggan på kortet runt den ------------ */
 .offer-card {
   filter: none;
   border-radius: var(--r-md);
   box-shadow: var(--liquid-depth);
 }
 .offer-ticket {
-  box-shadow: var(--liquid-edge);
+  background: var(--paper);
+  color: var(--print);
 }
 
 /* --- Laddningen: en utskrift på kvittopapper ------------------------------ */
@@ -1280,7 +1253,6 @@ html[data-lg='off'] [data-glide='track'] {
   .cart-panel,
   .hold-banner,
   .printing,
-  .offer-ticket,
   .bq-card__main,
   .bq-card__stub,
   .menu,
@@ -1372,17 +1344,14 @@ html[data-lg='off'] [data-glide='track'] {
 /* --- Textroller: beskrivningar, allergener och meta läses tydligt lägre än
    namnen. Vinrött bara för stämpeln och Slutsålt. ------------------------- */
 :root,
-:root[data-theme='light'] {
+:root[data-theme='light'],
+:root[data-theme='dark'] :is(.opening-hours-modal-panel, .offer-ticket) {
   --muted: #6b5d52;
   --wine: #350001;
 }
 :root[data-theme='dark'] {
   --muted: #b8a898;
   --wine: #c98a8a;
-}
-:root[data-theme='dark'] .opening-hours-modal-panel {
-  --muted: #6b5d52;
-  --wine: #350001;
 }
 .dish-allergens,
 .dish .menu-section-hours,
