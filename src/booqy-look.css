@@ -67,10 +67,11 @@
 
 /* --- Tokens: admins värden ------------------------------------------------ */
 
-/* Sista raden: vitt kvittopapper i mörkt läge får samma ljusa toner. */
+/* Sista raden: vitt kvittopapper i mörkt läge får samma ljusa toner. Med
+   kortfältet inuti följer kvittot temat: Stripes fält läser sidans toner. */
 :root,
 :root[data-theme='light'],
-:root[data-theme='dark'] :is(.opening-hours-modal-panel, .offer-ticket) {
+:root[data-theme='dark'] :is(.opening-hours-modal-panel, .offer-ticket, .hold-banner, .booking-confirmation:not(.guarantee-step, :has(.pay-ticket))) {
   --paper: var(--bq-snow);
   --paper-2: #f6f1ea;
   --paper-line: #e3d6c4;
@@ -912,7 +913,8 @@ html[data-lg='off'] [data-glide='track'] {
    någonstans). Rummet bakom är skarpt och varje glasyta är en lins
    (@booqy/brand installLiquidGlass, registret i main.tsx): en tjock rundad
    kant böjer och förstorar det som ligger bakom, mitten är nästan orörd,
-   med en tunn ljus kant och en mjuk skugga, utan färgfransar. Chromium böjer det som verkligen ligger bakom; Safari och iPhone
+   med en tunn ljus kant och en mjuk skugga, utan färgfransar. Chromium
+   böjer det som verkligen ligger bakom; Safari och iPhone
    böjer en kopia av rummet (--wallpaper), och glas över innehåll som rullar
    (sidhuvudet, listor, kalendern) är klart tonat glas med ljus kant där.
    Reglerna här är utseendet innan motorn startat (och utan den): samma
@@ -928,7 +930,6 @@ html[data-lg='off'] [data-glide='track'] {
 .date-cal,
 .combo-pop,
 .cart-panel,
-.hold-banner,
 .bq-card__main,
 .bq-card__stub {
   border: 0;
@@ -963,9 +964,6 @@ html[data-lg='off'] [data-glide='track'] {
 .bq-card__stub {
   background-color: var(--glass-bg);
 }
-.hold-banner {
-  border-top: 4px solid var(--ok);
-}
 
 /* --- Öppettider och rätter (dialogen): ett tätt kvitto av papper, inget
    glas. Panelen ligger över slöjan i mitten av fönstret. ------------------ */
@@ -978,7 +976,7 @@ html[data-lg='off'] [data-glide='track'] {
 }
 /* Vitt papper i båda temana: de ljusa tonerna står överst i filen, här det
    som site-kit och brand sätter för mörkt läge. */
-:root[data-theme='dark'] :is(.opening-hours-modal-panel, .offer-ticket) {
+:root[data-theme='dark'] :is(.opening-hours-modal-panel, .offer-ticket, .hold-banner, .booking-confirmation:not(.guarantee-step, :has(.pay-ticket))) {
   --ok: #2c6a3f;
   --ok-ink: #245735;
   --ok-soft: #e3efe6;
@@ -1008,7 +1006,6 @@ html[data-lg='off'] [data-glide='track'] {
 .order-menu,
 .order-cart,
 .booking-step,
-.booking-confirmation,
 .catering-details,
 .page-prose,
 .contact-form,
@@ -1017,6 +1014,52 @@ html[data-lg='off'] [data-glide='track'] {
   isolation: isolate;
   background: var(--glass-text-bg) var(--liquid-sheen);
   box-shadow: var(--liquid-edge), var(--liquid-depth);
+}
+/* Läsytor: mitten är nästan tät så att rummets ränder inte stör texten, och
+   den böjda kanten är inte bredare än kortets luft (18 px på telefon). */
+.site :is(.menu, .order-menu, .order-cart, .booking-step, .catering-details, .page-prose, .contact-form, .checkout, .catering-request > section, .site-footer) {
+  --glass-text-bg: rgb(var(--bq-snow-rgb) / 0.95);
+}
+:root[data-theme='dark'] .site :is(.menu, .order-menu, .order-cart, .booking-step, .catering-details, .page-prose, .contact-form, .checkout, .catering-request > section, .site-footer) {
+  --glass-text-bg: rgb(26 18 14 / 0.94);
+}
+.site :is(.menu, .order-menu, .order-cart, .booking-step, .catering-details, .page-prose, .contact-form, .checkout, .catering-request > section, .site-footer)[data-glass] {
+  --lg-veil-center: 0.95;
+  --lg-flat: var(--glass-text-bg);
+  --lg-bezel: 18px;
+}
+:root[data-theme='dark'] .site :is(.menu, .order-menu, .order-cart, .booking-step, .catering-details, .page-prose, .contact-form, .checkout, .catering-request > section, .site-footer)[data-glass] {
+  --lg-veil-center: 0.94;
+}
+.site .site-footer {
+  background-color: var(--glass-text-bg);
+}
+
+/* --- Bekräftelsen och det hållna bordet: vitt papper. Bekräftelsen har en
+   riven underkant, ett eget band under kvittot (som .printing), så att
+   kvittot inte maskas och fokusringar inte klipps. ----------------------- */
+.booking-confirmation {
+  isolation: isolate;
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: var(--card-shadow);
+}
+.booking-confirmation::after {
+  content: '';
+  display: block;
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 6px;
+  background: var(--paper);
+  -webkit-mask: conic-gradient(from -45deg at 50% 100%, #000 90deg, transparent 0) 0 0 / 10px 100% repeat-x;
+  mask: conic-gradient(from -45deg at 50% 100%, #000 90deg, transparent 0) 0 0 / 10px 100% repeat-x;
+  pointer-events: none;
+}
+.hold-banner {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: var(--card-shadow);
 }
 
 /* --- Laddningen: kvittot på papper, som booqy.se. Vitt i ljust läge,
@@ -1101,9 +1144,7 @@ html[data-lg='off'] [data-glide='track'] {
 }
 
 /* --- Inre rutor och listor i ett glaskort: en tunn ton, ingen egen lins */
-.site .catering-offer,
 .site .catering-documents,
-.site .booking-summary,
 .booking-summary-line,
 .checkout-card,
 .checkout-peek,
@@ -1122,19 +1163,26 @@ html[data-lg='off'] [data-glide='track'] {
 .floor-view-toggle,
 .order-no-pickup,
 .equipment-return .booking-check,
-.guest-notice,
-.site .evenemang-item,
-.site .evenemang-date,
-.site .evenemang-type {
+.guest-notice {
   background: var(--glass-fill);
 }
+.site .catering-documents {
+  box-shadow: var(--liquid-edge);
+}
+/* Kort med egen text: tät yta och en tunn linje. */
 .site .catering-offer,
-.site .catering-documents,
 .site .booking-summary,
 .site .evenemang-item,
 .site .evenemang-date,
 .site .evenemang-type {
-  box-shadow: var(--liquid-edge);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: none;
+}
+/* På kvittot är raderna tryckta direkt på papperet, ingen ruta i rutan. */
+.site .booking-confirmation :is(.booking-summary, .booking-summary-line) {
+  border-width: 0;
+  background: none;
 }
 /* PDF-länkarna inne i offertkortet: bara länkar, ingen egen ruta som kläms runt texten. */
 .site .catering-offer .catering-documents {
@@ -1250,7 +1298,6 @@ html[data-lg='off'] [data-glide='track'] {
   .date-cal,
   .combo-pop,
   .cart-panel,
-  .hold-banner,
   .printing,
   .bq-card__main,
   .bq-card__stub,
@@ -1258,7 +1305,6 @@ html[data-lg='off'] [data-glide='track'] {
   .order-menu,
   .order-cart,
   .booking-step,
-  .booking-confirmation,
   .catering-details,
   .page-prose,
   .contact-form,
@@ -1267,9 +1313,7 @@ html[data-lg='off'] [data-glide='track'] {
   .bq-bar--tab[data-bq-glide='track'] {
     background: var(--surface);
   }
-  .site .catering-offer,
   .site .catering-documents,
-  .site .booking-summary,
   .booking-summary-line,
   .checkout-card,
   .checkout-peek,
@@ -1289,9 +1333,6 @@ html[data-lg='off'] [data-glide='track'] {
   .order-no-pickup,
   .equipment-return .booking-check,
   .guest-notice,
-  .site .evenemang-item,
-  .site .evenemang-date,
-  .site .evenemang-type,
   .action--secondary {
     background: var(--fill);
   }
@@ -1344,7 +1385,7 @@ html[data-lg='off'] [data-glide='track'] {
    namnen. Vinrött bara för stämpeln och Slutsålt. ------------------------- */
 :root,
 :root[data-theme='light'],
-:root[data-theme='dark'] :is(.opening-hours-modal-panel, .offer-ticket) {
+:root[data-theme='dark'] :is(.opening-hours-modal-panel, .offer-ticket, .hold-banner, .booking-confirmation:not(.guarantee-step, :has(.pay-ticket))) {
   --muted: #6b5d52;
   --wine: #350001;
 }
