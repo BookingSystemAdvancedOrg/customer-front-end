@@ -126,6 +126,8 @@ export interface CheckoutBody {
   buyerName: string
   buyerEmail: string
   buyerPhone?: string
+  /** Köpet gästen backade från utan att betala: dess platser släpps först. */
+  replacesOrderId?: string
 }
 
 const loc = (locationId: string) => `/public/locations/${encodeURIComponent(locationId)}/events`
@@ -183,7 +185,8 @@ export function tokenFromHash(hash: string): string | null {
   }
 }
 
-export interface RememberedPurchase { orderId: string; eventId: string; title: string; amountSek: number; qty: number }
+/** orderId finns bara medan köpet är obetalt: nästa köp ersätter det. */
+export interface RememberedPurchase { orderId?: string; eventId: string; title: string; amountSek: number; qty: number }
 
 /** Köpet medan kortbetalningen bekräftas (3-D Secure kan lämna sidan). */
 export function rememberPurchase(value: RememberedPurchase | null): void {
@@ -209,6 +212,9 @@ const ERRORS: Record<string, string> = {
   type_sold_out: 'En av biljettyperna har tagit slut. Välj en annan.',
   sales_closed: 'Biljettförsäljningen till det här tillfället är stängd.',
   changed_retry: 'Biljetterna har ändrats sedan sidan laddades. Kontrollera valet och försök igen.',
+  previous_order_paid:
+    'Ditt förra köp är redan betalt, så det här skickades inte. Biljetterna finns i mejlet från det köpet (titta även i skräpposten).',
+  free_tickets_sent: 'Biljetterna är redan skickade till den första e-postadressen. Kontakta restaurangen så hjälper de dig.',
   too_many_tickets: 'Det är för många biljetter i en beställning. Välj färre.',
   invalid_email: 'Kontrollera e-postadressen.',
   stripe_unavailable: 'Betalningen svarar inte just nu. Försök igen om en stund.',

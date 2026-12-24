@@ -204,7 +204,7 @@ export const STORAGE_REGISTRY: readonly StorageEntry[] = [
     name: TICKET_PURCHASE_KEY,
     kind: 'sessionStorage',
     setBy: 'Webbplatsen',
-    purpose: 'Kommer ihåg ditt biljettköp medan kortbetalningen bekräftas, så att biljettsidan kan visas.',
+    purpose: 'Kommer ihåg ditt biljettköp medan kortbetalningen bekräftas, så att biljettsidan kan visas och ett nytt köp ersätter ett du inte betalat.',
     lifetime: 'Tills köpet är klart eller fliken stängs',
     category: 'nödvändig',
     where: 'Evenemang',

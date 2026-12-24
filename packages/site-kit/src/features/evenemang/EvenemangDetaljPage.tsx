@@ -6,6 +6,7 @@ import './evenemang.css'
 import { useSite } from '../../shared/SiteContext'
 import { PaymentIntentForm } from '../../shared/payment/PaymentIntentForm'
 import type { IntentPaid } from '../../shared/payment/PaymentIntentForm'
+import { ApiError } from '../../shared/api'
 import {
   checkout,
   clampQty,
@@ -153,6 +154,11 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [emailError, setEmailError] = useState<string | null>(null)
+  // Köpet som håller platser utan att vara betalt (även före en omladdning): nästa köp ersätter det.
+  const [stored] = useState(rememberedPurchase)
+  const unpaid = useRef(stored?.eventId === event.eventId ? stored.orderId : undefined)
+  // Försöket vars svar försvann: servern kan ha sparat det med de här kontaktuppgifterna.
+  const unanswered = useRef<{ orderId: string; contact: string } | null>(null)
   const [held, setHeld] = useState<TicketCheckout | null>(null)
   const errorRef = useRef<HTMLDivElement>(null)
   const emailRef = useRef<HTMLInputElement>(null)
@@ -198,24 +204,47 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
     setBusy(true)
     setError(null)
     setEmailError(null)
+    const buyer = {
+      buyerName: buyerName.trim(), buyerEmail: buyerEmail.trim(),
+      ...(buyerPhone.trim() ? { buyerPhone: buyerPhone.trim() } : {}),
+    }
+    const contact = JSON.stringify(buyer)
+    let id = orderId
+    const send = () => checkout(location.locationId, {
+      orderId: id, occurrenceId,
+      ...(picked.length ? { resaleTransferIds: picked.map((r) => r.transferId) } : { lines }),
+      ...buyer,
+      ...(unpaid.current && unpaid.current !== id ? { replacesOrderId: unpaid.current } : {}),
+    })
     try {
-      const out = await checkout(location.locationId, {
-        orderId, occurrenceId,
-        ...(picked.length ? { resaleTransferIds: picked.map((r) => r.transferId) } : { lines }),
-        buyerName: buyerName.trim(), buyerEmail: buyerEmail.trim(),
-        ...(buyerPhone.trim() ? { buyerPhone: buyerPhone.trim() } : {}),
+      const out = await send().catch((err: unknown) => {
+        // Bara kontaktuppgifterna skiljer från det sparade köpet: ett nytt köp ersätter det, en gång.
+        const last = unanswered.current
+        if (codeOf(err) !== 'changed_retry' || last?.orderId !== id || last.contact === contact) throw err
+        unpaid.current = id
+        id = newId()
+        setOrderId(id)
+        return send()
       })
       if (!out.clientSecret) {
+        rememberPurchase(null)
         onPaid('free')
         return
       }
-      rememberPurchase({ orderId, eventId: event.eventId, title: event.title, amountSek: out.amountSek, qty: total })
+      unpaid.current = id
+      rememberPurchase({ orderId: id, eventId: event.eventId, title: event.title, amountSek: out.amountSek, qty: total })
       setHeld(out)
     } catch (err) {
+      const lost = !(err instanceof ApiError) || err.status >= 500
+      if (lost && unanswered.current?.orderId !== id) unanswered.current = { orderId: id, contact }
       const code = codeOf(err)
       const msg = eventsErrorMessage(err, 'Det gick inte att starta köpet. Försök igen.')
       if (code === 'invalid_email') setEmailError(msg)
       else setError(msg)
+      if (code === 'previous_order_paid') {
+        unpaid.current = undefined
+        rememberPurchase(null)
+      }
       if (code && ['sold_out', 'type_sold_out', 'sales_closed', 'changed_retry', 'resale_taken'].includes(code)) {
         setOrderId(newId())
         if (code === 'resale_taken') setPicked([])
@@ -240,7 +269,7 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
           payLabel={`Betala ${kr(held.amountSek)}`}
           returnUrl={`${window.location.origin}${window.location.pathname}?klart=1`}
           onPaid={onPaid}
-          onBack={() => { setHeld(null); setOrderId(newId()); rememberPurchase(null) }}
+          onBack={() => { setHeld(null); setOrderId(newId()) }}
           backLabel="Ändra biljetterna"
         />
       </div>
@@ -376,8 +405,10 @@ function ThankYou({ status }: { status: Paid }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     heading.current?.focus()
+    // Betalt: köpet får inte längre ersättas av nästa.
+    if (purchase) rememberPurchase({ ...purchase, orderId: undefined })
     return () => rememberPurchase(null)
-  }, [])
+  }, [purchase])
   const what = purchase
     ? `${purchase.qty === 1 ? 'Biljetten' : `De ${purchase.qty} biljetterna`} till ${purchase.title}`
     : 'Biljetterna'
