@@ -1,0 +1,137 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
+import { Bar, Button } from '@booqy/brand'
+import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js'
+import { BackButton } from '../BackButton'
+import { PhoneLink } from '../PhoneLink'
+import { useSite } from '../SiteContext'
+import { useLocationInfo } from '../useLocationInfo'
+import { useTheme } from '../theme'
+import { paymentAppearance, paymentFonts } from './appearance'
+import { paymentElementOptions } from './checkout'
+import { PaymentLoading, SecureNote } from './PaymentTicket'
+import { stripeFor } from './stripe'
+
+/**
+ * Betalsteget för biljetter och presentkort: en PaymentIntent på
+ * restaurangens Stripe-konto (beställning och catering har en Checkout
+ * Session, PaymentTicket). Utskriften visas tills formuläret är klart, och
+ * går det inte att starta säger sidan det och hur gästen kommer vidare.
+ */
+export type IntentPaid = 'succeeded' | 'processing'
+
+interface Props {
+  clientSecret: string
+  stripeAccount: string | null
+  payLabel: string
+  /** Hit skickar Stripe gästen efter 3-D Secure, Swish eller Klarna (`redirect_status` läggs till). */
+  returnUrl: string
+  onPaid: (status: IntentPaid) => void
+  onBack: () => void
+  backLabel: string
+}
+
+export function PaymentIntentForm({ stripeAccount, ...form }: Props) {
+  const { config } = useSite()
+  const { theme } = useTheme()
+  const publishableKey = config.stripe?.publishableKey ?? null
+  const [failed, setFailed] = useState(false)
+  // Ett Stripe som inte går att ladda blir null, så att Elements aldrig får ett avvisat löfte.
+  const stripePromise = useMemo(
+    () => (publishableKey && stripeAccount ? stripeFor(publishableKey, stripeAccount).catch(() => null) : null),
+    [publishableKey, stripeAccount],
+  )
+  const fonts = useMemo(() => paymentFonts(), [])
+  const appearance = useMemo(() => paymentAppearance(theme), [theme])
+
+  useEffect(() => {
+    let live = true
+    void stripePromise?.then((stripe) => live && setFailed(!stripe))
+    return () => {
+      live = false
+    }
+  }, [stripePromise])
+
+  if (!stripePromise) {
+    return (
+      <>
+        <Bar variant="banner" tone="danger">Betalningen är inte tillgänglig just nu.</Bar>
+        <BackButton onClick={form.onBack}>{form.backLabel}</BackButton>
+      </>
+    )
+  }
+  if (failed) return <StartFailed onBack={form.onBack} backLabel={form.backLabel} />
+  return (
+    <>
+      <Elements key={theme} stripe={stripePromise} options={{ clientSecret: form.clientSecret, appearance, fonts, loader: 'never' }}>
+        <PayForm {...form} onLoadFailed={() => setFailed(true)} />
+      </Elements>
+      <SecureNote />
+    </>
+  )
+}
+
+function StartFailed({ onBack, backLabel }: { onBack: () => void; backLabel: string }) {
+  const { name, phone } = useLocationInfo()
+  return (
+    <>
+      <Bar variant="banner" tone="danger">
+        Betalningen kunde inte startas. Kontrollera anslutningen och ladda om sidan
+        {phone ? <>, eller ring <span translate="no">{name}</span> på <PhoneLink phone={phone} /></> : null}.
+      </Bar>
+      <div className="pay-actions">
+        <Button variant="primary" onClick={() => window.location.reload()}>Ladda om</Button>
+        <BackButton onClick={onBack}>{backLabel}</BackButton>
+      </div>
+    </>
+  )
+}
+
+function PayForm({ payLabel, returnUrl, onPaid, onBack, backLabel, onLoadFailed }: Omit<Props, 'clientSecret' | 'stripeAccount'> & {
+  onLoadFailed: () => void
+}) {
+  const stripe = useStripe()
+  const elements = useElements()
+  const [ready, setReady] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [elementOptions] = useState(() => paymentElementOptions())
+
+  async function pay(e: FormEvent) {
+    e.preventDefault()
+    if (!stripe || !elements || !ready || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await stripe.confirmPayment({ elements, redirect: 'if_required', confirmParams: { return_url: returnUrl } })
+      if (result.error) {
+        setError(result.error.message ?? 'Betalningen gick inte igenom. Försök igen.')
+        return
+      }
+      const status = result.paymentIntent?.status
+      if (status === 'succeeded' || status === 'processing') {
+        onPaid(status)
+        return
+      }
+      setError('Betalningen gick inte igenom. Försök igen, gärna med ett annat betalsätt.')
+    } catch {
+      setError('Betalningen gick inte att slutföra. Kontrollera anslutningen och försök igen.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="pay-form" onSubmit={pay} aria-busy={busy || undefined}>
+      {!ready && <PaymentLoading />}
+      <div className={`pay-element${ready ? ' is-ready' : ''}`}>
+        <PaymentElement options={elementOptions} onReady={() => setReady(true)} onLoadError={onLoadFailed} />
+      </div>
+      {error ? <Bar variant="banner" tone="danger">{error}</Bar> : null}
+      <div className="pay-actions">
+        <Button type="submit" variant="primary" disabled={!stripe || !ready} busy={busy} busyLabel="Betalar…">{payLabel}</Button>
+        <BackButton disabled={busy} onClick={onBack}>{backLabel}</BackButton>
+      </div>
+    </form>
+  )
+}

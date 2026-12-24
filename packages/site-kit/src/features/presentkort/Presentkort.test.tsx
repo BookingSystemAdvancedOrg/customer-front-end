@@ -16,7 +16,10 @@ const pay = vi.hoisted(() => ({ stripe: null as Promise<object> | null, confirmP
 vi.mock('../../shared/payment/stripe', () => ({ stripeFor: () => pay.stripe }))
 vi.mock('@stripe/react-stripe-js', () => ({
   Elements: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  PaymentElement: () => <div>Stripes betalformulär</div>,
+  PaymentElement: ({ onReady }: { onReady?: () => void }) => {
+    queueMicrotask(() => onReady?.())
+    return <div>Stripes betalformulär</div>
+  },
   useStripe: () => ({ confirmPayment: pay.confirmPayment }),
   useElements: () => ({}),
 }))
@@ -133,6 +136,22 @@ describe('PresentkortPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 250 kr' }))
     expect(await screen.findByText('Något ändrades sedan förra försöket. Tryck på Till betalning igen.')).toBeInTheDocument()
     expect(api.startCheckout).toHaveBeenCalledTimes(2)
+  })
+
+  it('Ändra on the payment step keeps everything the guest typed, and the same purchase', async () => {
+    vi.mocked(api.startCheckout).mockResolvedValue(CHECKOUT)
+    site(<PresentkortPage />)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Eget belopp' }))
+    const values: [RegExp, string][] = [[/^Belopp/, '350'], [/Din e-post/, 'kopare@example.se'],
+      [/Mottagarens namn/, 'Sara'], [/Mottagarens e-post/, 'sara@example.se'], [/Hälsning/, 'Grattis']]
+    for (const [label, value] of values) fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 350 kr' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Ändra' }))
+    expect(screen.queryByRole('button', { name: 'Ändra' })).toBeNull()
+    for (const [label, value] of values) expect(screen.getByLabelText(label)).toHaveValue(value)
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 350 kr' }))
+    await waitFor(() => expect(api.startCheckout).toHaveBeenCalledTimes(2))
+    expect(sentIds()[1]).toBe(sentIds()[0])
   })
 
   it('stops the spinner and says so when confirmPayment itself throws', async () => {

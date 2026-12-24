@@ -20,7 +20,10 @@ const pay = vi.hoisted(() => ({ stripe: null as Promise<object> | null, confirmP
 vi.mock('../../shared/payment/stripe', () => ({ stripeFor: () => pay.stripe }))
 vi.mock('@stripe/react-stripe-js', () => ({
   Elements: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  PaymentElement: () => <div>Stripes betalformulär</div>,
+  PaymentElement: ({ onReady }: { onReady?: () => void }) => {
+    queueMicrotask(() => onReady?.())
+    return <div>Stripes betalformulär</div>
+  },
   useStripe: () => ({ confirmPayment: pay.confirmPayment }),
   useElements: () => ({}),
 }))

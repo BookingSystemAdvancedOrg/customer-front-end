@@ -1,14 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Bar, Button, Chip, Printing } from '@booqy/brand'
-import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js'
 import './evenemang.css'
 import { useSite } from '../../shared/SiteContext'
-import { useTheme } from '../../shared/theme'
-import { paymentAppearance, paymentFonts } from '../../shared/payment/appearance'
-import { SecureNote } from '../../shared/payment/PaymentTicket'
-import { stripeFor } from '../../shared/payment/stripe'
+import { PaymentIntentForm } from '../../shared/payment/PaymentIntentForm'
+import type { IntentPaid } from '../../shared/payment/PaymentIntentForm'
 import {
   checkout,
   clampQty,
@@ -32,7 +29,7 @@ import {
   type TicketCheckout,
 } from './eventsApi'
 
-type Paid = 'succeeded' | 'processing' | 'free'
+type Paid = IntentPaid | 'free'
 type Load = { kind: 'loading' } | { kind: 'ready'; event: PublicEvent } | { kind: 'missing' } | { kind: 'error' }
 
 /**
@@ -237,12 +234,15 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
           {`${total} ${total === 1 ? 'biljett' : 'biljetter'}${picked.length ? ' från andra gäster' : ''}, ${occurrence ? occurrenceText(occurrence, tz) : ''}. `}
           {`${picked.length ? 'Biljetterna' : 'Platserna'} hålls till kl. ${time(held.expiresAt, tz)}.`}
         </p>
-        <PayStep checkout={held} onPaid={onPaid} />
-        <Button variant="ghost" onClick={() => {
-          setHeld(null); setOrderId(newId()); rememberPurchase(null)
-        }}>
-          Ändra biljetterna
-        </Button>
+        <PaymentIntentForm
+          clientSecret={held.clientSecret}
+          stripeAccount={held.stripeAccount ?? config.stripe?.accountId ?? null}
+          payLabel={`Betala ${kr(held.amountSek)}`}
+          returnUrl={`${window.location.origin}${window.location.pathname}?klart=1`}
+          onPaid={onPaid}
+          onBack={() => { setHeld(null); setOrderId(newId()); rememberPurchase(null) }}
+          backLabel="Ändra biljetterna"
+        />
       </div>
     )
   }
@@ -366,72 +366,6 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
       <p className="evenemang-total" aria-live="polite">{`Totalt ${kr(amountSek)}`}</p>
       <Button type="submit" variant="primary" busy={busy} busyLabel={picked.length ? 'Reserverar biljetterna…' : 'Reserverar platser…'} disabled={!canBuy}>
         {total === 0 ? 'Välj biljetter' : amountSek === 0 ? 'Hämta biljetterna' : `Till betalning, ${kr(amountSek)}`}
-      </Button>
-    </form>
-  )
-}
-
-function PayStep({ checkout: held, onPaid }: { checkout: TicketCheckout; onPaid: (status: Paid) => void }) {
-  const { config } = useSite()
-  const publishableKey = config.stripe?.publishableKey ?? null
-  const account = held.stripeAccount ?? config.stripe?.accountId ?? null
-  const stripePromise = useMemo(
-    () => (publishableKey && account ? stripeFor(publishableKey, account) : null),
-    [publishableKey, account],
-  )
-  const { theme } = useTheme()
-  const fonts = useMemo(() => paymentFonts(), [])
-  const appearance = useMemo(() => paymentAppearance(theme), [theme])
-  if (!stripePromise || !held.clientSecret) {
-    return <Bar variant="banner" tone="danger">Betalningen är inte tillgänglig just nu.</Bar>
-  }
-  return (
-    <>
-      <Elements key={theme} stripe={stripePromise} options={{ clientSecret: held.clientSecret, appearance, fonts, loader: 'never' }}>
-        <PayForm amountSek={held.amountSek} onPaid={onPaid} />
-      </Elements>
-      <SecureNote />
-    </>
-  )
-}
-
-function PayForm({ amountSek, onPaid }: { amountSek: number; onPaid: (status: Paid) => void }) {
-  const stripe = useStripe()
-  const elements = useElements()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function pay(e: FormEvent) {
-    e.preventDefault()
-    if (!stripe || !elements || busy) return
-    setBusy(true)
-    setError(null)
-    const returnUrl = `${window.location.origin}${window.location.pathname}?klart=1`
-    try {
-      const result = await stripe.confirmPayment({ elements, redirect: 'if_required', confirmParams: { return_url: returnUrl } })
-      if (result.error) {
-        setError(result.error.message ?? 'Betalningen gick inte igenom. Försök igen.')
-        return
-      }
-      const status = result.paymentIntent?.status
-      if (status === 'succeeded' || status === 'processing') {
-        onPaid(status)
-        return
-      }
-      setError('Betalningen gick inte igenom. Försök igen, gärna med ett annat betalsätt.')
-    } catch {
-      setError('Betalningen gick inte att slutföra. Kontrollera anslutningen och försök igen.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <form onSubmit={pay} aria-busy={busy || undefined} className="evenemang-form">
-      <PaymentElement options={{ layout: { type: 'tabs' }, wallets: { link: 'never' } }} />
-      {error ? <Bar variant="banner" tone="danger">{error}</Bar> : null}
-      <Button type="submit" variant="primary" disabled={!stripe} busy={busy} busyLabel="Betalar…">
-        {`Betala ${kr(amountSek)}`}
       </Button>
     </form>
   )
