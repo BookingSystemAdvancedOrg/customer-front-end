@@ -257,9 +257,25 @@ body::before {
   background: var(--wallpaper);
 }
 
-:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 3px;
+/* Tangentbordets ring: tryckfärgen, samma överallt. Undantagen ritar ringen på
+   en egen del (bordet i planen, hela rätten) eller är rubriker som bara tar
+   emot fokus. */
+:root :focus-visible:not(h1, h2, h3, .combo-list, .dish-open, .floor-svg-pick, .floor-svg-explain, .f3d-pick, .f3d-explain),
+:root .booking-check input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+/* rader som rullar i sidled klipper det som ligger utanför: ringen inåt */
+:root :is(.chip-rail, .booking-dates, [data-glide='track']) > :focus-visible {
+  outline-offset: -2px;
+}
+:root :is(.chip-rail, .booking-dates, [data-glide='track']) > :is(.active, .on, .is-active, [aria-pressed='true'], [aria-selected='true'], [aria-checked='true']):focus-visible {
+  outline-color: var(--on-accent);
+}
+/* herons foto är mörkt i båda temana */
+:root .home-hero--photo :focus-visible {
+  outline-color: var(--bq-snow);
+  box-shadow: 0 0 0 2px var(--bq-ink, #1a120e);
 }
 
 /* Rubriker: Bricolage som i admin */
@@ -846,6 +862,11 @@ html[data-lg='off'] [data-glide='track'] {
 }
 
 /* notiser och inre lådor: rundade och lugna, som admins kort-i-kort */
+.btn-danger-outline {
+  border: 1px solid var(--danger);
+  background: transparent;
+  color: var(--danger);
+}
 .site .notice {
   border: 0;
   border-radius: var(--r-md);
@@ -1182,6 +1203,7 @@ html[data-lg='off'] [data-glide='track'] {
 /* På kvittot är raderna tryckta direkt på papperet, ingen ruta i rutan. */
 .site .booking-confirmation :is(.booking-summary, .booking-summary-line) {
   border-width: 0;
+  padding-inline: 0;
   background: none;
 }
 /* PDF-länkarna inne i offertkortet: bara länkar, ingen egen ruta som kläms runt texten. */
@@ -1245,6 +1267,10 @@ html[data-lg='off'] [data-glide='track'] {
 :root :is(input, textarea)[aria-invalid='true'],
 :root .combo[aria-invalid='true'] {
   border-color: var(--danger);
+}
+:root :is(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='hidden']):not([type='file']):not([type='submit']):not([type='button']):not([type='color']), .combo, textarea)[aria-invalid='true']:focus {
+  border-color: var(--danger);
+  box-shadow: var(--field-inset), 0 0 0 3px color-mix(in srgb, var(--danger) 25%, transparent);
 }
 :root .combo {
   padding-inline-end: 36px;

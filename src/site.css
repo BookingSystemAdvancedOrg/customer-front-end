@@ -802,16 +802,6 @@ html[dir='rtl'] .mobile-drawer:not(.mobile-drawer--open) .mobile-drawer-list > l
   }
 }
 
-.site-header :focus-visible,
-.home-hero :focus-visible,
-.site-footer :focus-visible {
-  outline-color: var(--on-accent);
-}
-
-.site-footer :focus-visible {
-  outline-color: var(--paper);
-}
-
 .contact-form-field label,
 .site-footer h3 {
   font: 500 0.6875rem/1.3 var(--mono);
@@ -1091,17 +1081,6 @@ html[dir='rtl'] .mobile-drawer:not(.mobile-drawer--open) .mobile-drawer-list > l
 }
 
 
-.site-header :focus-visible,
-.home-hero :focus-visible {
-  outline-color: var(--on-accent);
-  box-shadow: none;
-}
-
-.site-footer :focus-visible {
-  outline-color: var(--paper);
-  box-shadow: none;
-}
-
 .open-chip.is-open .open-chip-dot,
 .mobile-drawer-hours-trigger.is-open .open-chip-dot,
 .home-hero-status.is-open .open-chip-dot {
@@ -1160,7 +1139,7 @@ html[dir='rtl'] .mobile-drawer:not(.mobile-drawer--open) .mobile-drawer-list > l
 }
 
 .site .site-header-lang .lang-picker-button:focus-visible {
-  box-shadow: 0 0 0 3px var(--focus) !important;
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink) !important;
 }
 
 /* Telefon: bara flaggan, 44 px, bredvid hamburgaren. */

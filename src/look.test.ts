@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { GLASS_REGISTRY } from './shared/glass'
 
-const look = readFileSync(new URL('./booqy-look.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const look = read('./booqy-look.css')
 const rules = [...look.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector, body }))
 
 /** Every selector in the glass registry, as one text. */
@@ -35,5 +36,22 @@ describe('text is read on nearly solid surfaces', () => {
       expect(own.some((r) => r.body.includes('background: var(--surface)') && r.body.includes('border: 1px solid var(--line)')), name).toBe(true)
       expect(own.some((r) => r.body.includes('--glass-fill')), name).toBe(false)
     }
+  })
+})
+
+describe('focus and error state', () => {
+  it('rings in ink everywhere, with no light override for header, hero or footer', () => {
+    const ring = rules.find((r) => r.selector.includes(':root :focus-visible:not('))
+    expect(ring?.body).toContain('outline: 2px solid var(--ink)')
+    for (const css of [look, read('./site.css')]) expect(css).not.toMatch(/\.site-(header|footer) :focus-visible|\.home-hero :focus-visible/)
+  })
+
+  it('a faulty field stays red while it has focus', () => {
+    const focus = rules.findIndex((r) => r.selector.includes('textarea):focus') && r.body.includes('--field-ring'))
+    const faulty = rules.findIndex((r) => r.selector.includes("textarea)[aria-invalid='true']:focus"))
+    expect(focus).toBeGreaterThan(-1)
+    expect(faulty).toBeGreaterThan(focus)
+    expect(rules[faulty].body).toContain('border-color: var(--danger)')
+    expect(rules[faulty].body).toMatch(/0 0 0 3px color-mix\(in srgb, var\(--danger\) 25%/)
   })
 })

@@ -85,4 +85,46 @@ for (const theme of ['light', 'dark'] as const) {
     })
     expect(receipt).toEqual({ glass: false, color: 'rgb(253, 250, 246)', mask: 'none', edge: '6px', below: true, edgeMask: true })
   })
+
+  test(`every ring from the logo to the first category is at least 3:1 ${theme} @x`, async ({ page, browserName }) => {
+    await open(page, '/meny', { width: 1440, height: 900, theme })
+    // Safari's Tab skips links; there Alt+Tab reaches them.
+    const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab'
+    const weak: string[] = []
+    const seen: string[] = []
+    let reached = false
+    for (let i = 0; i < 30 && !reached; i++) {
+      await page.keyboard.press(tab)
+      await page.waitForTimeout(250)
+      const step = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement
+        const css = getComputedStyle(el)
+        const lum = (c: string) => {
+          const [r, g, b] = (c.match(/[\d.]+/g) ?? []).map((v) => Number(v) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        const shadow = css.boxShadow.match(/rgb\([^)]*\) 0px 0px 0px 4px/)?.[0]
+        const ring = css.outlineStyle !== 'none' ? css.outlineColor : (shadow ?? '')
+        const pill = el.matches('.chip-rail > .active, .chip-rail > [aria-pressed="true"], .chip-rail > [aria-current]')
+        const dark = document.documentElement.dataset.theme === 'dark'
+        // What the ring lies on: the espresso (snow in dark mode) pill of the chosen chip, else the page.
+        const under = dark !== pill ? 'rgb(58, 36, 24)' : 'rgb(227, 214, 196)'
+        const [a, b] = [lum(ring), lum(under)].sort((x, y) => y - x)
+        return { name: `${el.tagName}.${el.className}`, ratio: ring ? (a + 0.05) / (b + 0.05) : 0, chip: el.matches('.chip-rail > *') }
+      })
+      seen.push(step.name)
+      if (step.ratio < 3) weak.push(`${step.name} ${step.ratio.toFixed(1)}`)
+      reached = step.chip
+    }
+    expect(reached, seen.join('\n')).toBe(true)
+    expect(weak).toEqual([])
+  })
+
+  test(`a focused faulty field is red ${theme} @x`, async ({ page }) => {
+    await open(page, '/meny', { width: 1440, height: 900, theme, extra: { offer: true } })
+    await page.locator('.offer-submit').click()
+    const input = page.locator('.offer-field input')
+    await expect(input).toBeFocused()
+    await expect.poll(() => input.evaluate((el) => getComputedStyle(el).borderTopColor)).toBe('rgb(158, 29, 38)')
+  })
 }
