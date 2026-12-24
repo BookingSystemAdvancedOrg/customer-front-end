@@ -3,7 +3,7 @@ import { guestErrorPrelude, UNKNOWN_TEXT } from '../../shared/guestError'
 import { clock } from '../../shared/clock'
 import { formatOre } from '../../shared/money'
 import { withAttribution } from '../../shared/visits'
-import { CART_KEY_PREFIX, ORDER_TOKEN_PREFIX } from '../../shared/storageRegistry'
+import { CART_KEY_PREFIX, ORDER_TOKEN_PREFIX, ORDER_UNPAID_PREFIX } from '../../shared/storageRegistry'
 import type { PaidWith } from '../../shared/payment/paidWith'
 
 /**
@@ -171,6 +171,36 @@ export function recallToken(orderId: string): string | null {
   }
 }
 
+// --- den obetalda beställningen (per plats): nästa beställning ersätter den ----
+
+export interface UnpaidOrder {
+  requestId: string
+  orderId: string
+  statusToken: string
+}
+
+const unpaidKey = (locationId: string) => `${ORDER_UNPAID_PREFIX}${locationId}`
+
+export function saveUnpaid(locationId: string, order: UnpaidOrder | null): void {
+  try {
+    if (order) sessionStorage.setItem(unpaidKey(locationId), JSON.stringify(order))
+    else sessionStorage.removeItem(unpaidKey(locationId))
+  } catch {
+    // Som ovan: utan lagring ersätts den bara tills sidan laddas om.
+  }
+}
+
+export function loadUnpaid(locationId: string): UnpaidOrder | null {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(unpaidKey(locationId)) ?? 'null') as Partial<UnpaidOrder> | null
+    return typeof raw?.requestId === 'string' && typeof raw.orderId === 'string' && typeof raw.statusToken === 'string'
+      ? { requestId: raw.requestId, orderId: raw.orderId, statusToken: raw.statusToken }
+      : null
+  } catch {
+    return null
+  }
+}
+
 // --- varukorgen (per plats, finns kvar om gästen avbryter betalningen) ---------
 
 /** Nyckeln är rättens id, eller lineKey(id, val) för en rätt med tillval. */
@@ -269,6 +299,7 @@ export function lineExtras(n: LineNote | undefined): LineNote {
 }
 
 export function clearCart(locationId: string): void {
+  saveUnpaid(locationId, null)
   try {
     sessionStorage.removeItem(notesKey(locationId))
   } catch {
