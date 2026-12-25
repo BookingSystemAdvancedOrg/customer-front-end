@@ -62,6 +62,11 @@ export interface BookingLike {
   durationMinutes?: number
 }
 
+/** "22:30-00:30". The API stores an end at midnight as 23:59. */
+export function timeSpan(booking: { startTime: string; endTime: string }): string {
+  return `${booking.startTime}-${booking.endTime === '23:59' ? '00:00' : booking.endTime}`
+}
+
 /** Bokningen som händelse: start, slut (bokningstiden), adress, antal och länk. */
 export function bookingEvent(
   booking: BookingLike,

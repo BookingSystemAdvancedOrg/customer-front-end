@@ -1,5 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError } from '../../shared/api'
+import { timeSpan } from '../../shared/calendar'
 import { BackButton } from '../../shared/BackButton'
 import { FlowSteps } from '../../shared/FlowSteps'
 import { SiteContext } from '../../shared/SiteContext'
@@ -57,7 +58,7 @@ export const CHANGE_OUTDATED_TEXT = 'Bokningen kunde inte ändras just nu. Se hu
 
 /** "fredag 20 november kl 18:00-20:00 · 2 personer · bord 3". */
 function line(b: { date: string; startTime: string; endTime: string; partySize: number }, tables: string | null): string {
-  return `${formatDate(b.date)} kl ${b.startTime}-${b.endTime} · ${persons(b.partySize)}${tables ? ` · ${tables}` : ''}`
+  return `${formatDate(b.date)} kl ${timeSpan(b)} · ${persons(b.partySize)}${tables ? ` · ${tables}` : ''}`
 }
 
 /**

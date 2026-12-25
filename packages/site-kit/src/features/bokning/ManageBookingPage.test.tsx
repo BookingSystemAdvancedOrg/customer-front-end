@@ -32,6 +32,12 @@ it('shows the booking length', async () => {
   expect(await screen.findByText('2 tim, kan inte förlängas')).toBeInTheDocument()
 })
 
+it.each([['22:00', '23:59', '22:00-00:00'], ['23:30', '01:30', '23:30-01:30']])('shows when a late booking ends: %s to %s', async (startTime, endTime, text) => {
+  vi.stubGlobal('fetch', vi.fn(async () => json({ ...BOOKING, startTime, endTime })))
+  renderAt('#tok')
+  expect(await screen.findByText(text)).toBeInTheDocument()
+})
+
 it('offers the booking for the calendar while it is active', async () => {
   renderAt('#tok')
   const add = await screen.findByRole('link', { name: 'Lägg till i kalendern' })
