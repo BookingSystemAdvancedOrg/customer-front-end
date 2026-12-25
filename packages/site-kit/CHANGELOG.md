@@ -4,6 +4,24 @@ All notable changes to `@booqy/site-kit`. Semver: removing or renaming
 anything exported from `index.ts`, `testing.ts` or `styles.css` (including a
 CSS variable or class name a site styles) is a major version.
 
+## 0.15.0 (unreleased)
+
+Needs a backend whose ticket checkout accepts `replacesOrderId` (an older one refuses the field) and whose
+order status answers with `payment` while the payment is open (without it the page waits as before).
+
+- Order status page: a guest who cancelled Swish or went back gets "Betalningen blev inte klar" and the form
+  for the same payment, once two answers in a row say it is still open. No new order, no second gift card debit.
+- The unpaid takeaway order is remembered in the tab (`order-unpaid:{plats}`, on the cookie page), so a new
+  order replaces it after a reload too. `orderApi` gains `loadUnpaid`, `saveUnpaid` and `UnpaidOrder`.
+- Event tickets: after "Ändra biljetterna" or a reload the next purchase names the unpaid one
+  (`replacesOrderId`), which frees its seats at once. A corrected e-mail after a lost answer is sent once more
+  as a new purchase. New texts for `previous_order_paid` and `free_tickets_sent`.
+- Tickets and gift cards share one payment form (`shared/payment/PaymentIntentForm`): it prints while Stripe
+  loads, says so after 20 seconds, and when it cannot start shows "Ladda om" and the phone number. "Betala" is
+  off until the form is ready. "Ändra" on the gift card's payment step keeps what the guest typed.
+- `SiteProvider` inside a router adds one schema.org `Restaurant` block (JSON-LD) for the chosen location:
+  name, address, phone, opening hours, menu and whether it takes bookings.
+
 ## 0.14.0 (2026-12-23)
 
 Needs a backend that accepts `requestId`, `replacesOrderId` and `replacesOrderToken`: an older one

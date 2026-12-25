@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
-import type { SiteConfig } from './site'
+import type { SiteConfig, SiteLocation } from './site'
 
 /**
  * Titel per sida och en beskrivning (meta description) på restaurangens
@@ -9,6 +9,9 @@ import type { SiteConfig } from './site'
  * skrev (inte efter en <title> eller document.title från sajten), och
  * beskrivningen läggs bara till när sidan inte har någon. Sajter med en egen
  * SEO-komponent skriver över båda.
+ *
+ * Och platsen som visas för sökmotorerna (schema.org Restaurant): namn,
+ * adress, telefon, öppettider och länken till menyn.
  */
 
 /** Samma sökvägar som sajtmallen; okända sökvägar heter bara som restaurangen. */
@@ -56,8 +59,33 @@ function description({ tenant }: SiteConfig): string {
     : `${list[0].toUpperCase()}${list.slice(1)} hos ${tenant.name}.`
 }
 
+/** Restaurangen som JSON-LD. Tider över midnatt (18:00-02:00) skrivs som de är: så vill schema.org ha dem. */
+function restaurantJson({ tenant }: SiteConfig, location: SiteLocation): string {
+  const { name } = location
+  const data = {
+    '@context': 'https://schema.org',
+    '@type': 'Restaurant',
+    name: !name ? tenant.name : name.includes(tenant.name) ? name : `${tenant.name} ${name}`,
+    url: window.location.origin,
+    address: location.address || undefined,
+    telephone: location.phoneNumber || undefined,
+    menu: `${window.location.origin}/meny`,
+    openingHoursSpecification: Object.entries(location.businessHours ?? {}).flatMap(([day, ranges]) =>
+      (ranges ?? []).map(({ opensAt, closesAt }) => ({
+        '@type': 'OpeningHoursSpecification',
+        dayOfWeek: `https://schema.org/${day[0].toUpperCase()}${day.slice(1)}`,
+        opens: opensAt,
+        // Samma tid två gånger betyder stängt; dygnet runt är 00:00-23:59.
+        closes: closesAt === opensAt ? '23:59' : closesAt,
+      }))),
+    ...(tenant.features.reservations ? { acceptsReservations: true } : {}),
+  }
+  // < kodas: ett namn med </script> får aldrig avsluta blocket.
+  return JSON.stringify(data).replace(/</g, '\\u003c')
+}
+
 /** Ligger före sajtens innehåll, så att sajtens egna effekter körs efter. */
-export function PageMeta({ config }: { config: SiteConfig }) {
+export function PageMeta({ config, location }: { config: SiteConfig; location: SiteLocation }) {
   const { pathname } = useLocation()
 
   useEffect(() => {
@@ -74,6 +102,14 @@ export function PageMeta({ config }: { config: SiteConfig }) {
     meta.content = description(config)
     document.head.appendChild(meta)
   }, [config])
+
+  useEffect(() => {
+    const script = document.createElement('script')
+    script.type = 'application/ld+json'
+    script.textContent = restaurantJson(config, location)
+    document.head.appendChild(script)
+    return () => script.remove()
+  }, [config, location])
 
   return null
 }
