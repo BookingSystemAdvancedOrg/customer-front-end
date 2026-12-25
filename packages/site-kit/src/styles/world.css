@@ -3913,7 +3913,6 @@ a,
   align-items: center;
   min-height: 44px;
   font-weight: 700;
-  cursor: pointer;
 }
 
 .card-needed summary::after {
@@ -3970,6 +3969,8 @@ a,
 .booking-table-list .filter-pill {
   min-width: 0;
   padding-inline: 8px;
+  font-size: 0.85rem;
+  line-height: 1.25;
 }
 
 .btn-outline,
@@ -3990,7 +3991,7 @@ a,
 
 /* Från 1200 px: dag, tid och valet till vänster, planen till höger och kvar i fönstret. */
 @media (min-width: 1200px) {
-  .page > .booking.is-split,
+  .page > form.booking.is-split,
   .booking.is-split {
     grid-template-columns: 420px minmax(0, 1fr);
     align-items: start;
@@ -3998,7 +3999,7 @@ a,
     max-width: 1180px;
   }
 
-  .page > .page-head:has(+ .booking.is-split) {
+  .page > section.page-head:has(+ .booking.is-split) {
     max-width: 1180px;
   }
 
@@ -4010,7 +4011,7 @@ a,
   }
 
   .booking-plan .f3d-scene {
-    height: clamp(300px, calc(100svh - var(--header-h) - 300px), 560px);
+    height: clamp(300px, calc(100svh - var(--header-h) - 420px), 560px);
   }
 }
 
@@ -4063,7 +4064,14 @@ a,
 .booking-confirmation .booking-actions > button {
   align-self: stretch;
   min-height: 48px;
-  padding-inline: 10px;
+  padding-inline: 8px;
+  font-size: 0.95rem;
+}
+
+/* "Behåll bokningen" på en rad även vid 375 px. */
+.booking-confirmation .booking-confirm-cancel .booking-actions > button {
+  padding-inline: 4px;
+  font-size: 0.875rem;
 }
 
 .btn-danger-outline,
@@ -4073,7 +4081,9 @@ a,
   color: var(--danger-ink);
 }
 
-.booking-confirm-cancel:focus {
+/* Får fokus av koden när frågan visas: ingen ram runt hela blocket. */
+.site .booking-confirmation .booking-confirm-cancel:focus-visible,
+.booking-confirmation .booking-confirm-cancel:focus {
   outline: none;
 }
 
@@ -4147,6 +4157,28 @@ a,
   }
 
   .booking-confirmation.is-success .booking-summary > div {
-    padding-block: 2px;
+    padding-block: 0;
   }
+
+  .booking-confirmation.is-success > :is(h1, .booking-summary, .booking-status) {
+    margin-block: 0;
+  }
+
+  .booking-confirmation.is-success .add-to-calendar {
+    gap: 4px 8px;
+  }
+
+  .booking-confirmation.is-success .add-to-calendar > .btn-primary {
+    padding-inline: 14px;
+    font-size: 0.95rem;
+  }
+
+  .booking-confirmation.is-success .booking-manage {
+    gap: 0 10px;
+  }
+}
+
+/* "Ert bord" glider fram fritt under sidhuvudet. */
+.booking-step {
+  scroll-margin-top: calc(var(--header-h) + 16px);
 }

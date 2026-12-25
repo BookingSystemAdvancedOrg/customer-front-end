@@ -23,9 +23,9 @@ describe('PageMeta: the restaurant for search engines', () => {
       '@context': 'https://schema.org', '@type': 'Restaurant',
       name: 'Testkrogen City', url: window.location.origin, address: 'Gatan 1, Stockholm', telephone: '08-123 456 78',
       menu: `${window.location.origin}/meny`, acceptsReservations: true,
-      openingHoursSpecification: [
-        { '@type': 'OpeningHoursSpecification', dayOfWeek: 'https://schema.org/Monday', opens: '11:00', closes: '22:00' },
-      ],
+      openingHoursSpecification: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day) => (
+        { '@type': 'OpeningHoursSpecification', dayOfWeek: `https://schema.org/${day}`, opens: '11:00', closes: '22:00' }
+      )),
     })
   })
 

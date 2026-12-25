@@ -69,6 +69,13 @@ const posts = (path: string) =>
   fetchMock.mock.calls.filter(([url, init]) => String(url).endsWith(path) && init?.method === 'POST')
 const deletes = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE')
 
+/** Trycker på en tid och öppnar bordsvalet, som är stängt på en telefon tills gästen vill välja själv. */
+async function pickTime(user: ReturnType<typeof userEvent.setup>, name = '18:00') {
+  await user.click(await screen.findByRole('button', { name }))
+  const own = screen.queryByRole('button', { name: 'Välj bord själv', expanded: false })
+  if (own) await user.click(own)
+}
+
 /** Öppnar bordsvalet (stängt på en telefon) och trycker på bordet, om det inte redan är valt. */
 async function pickChip(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
   const own = screen.queryByRole('button', { name: 'Välj bord själv', expanded: false })
@@ -80,7 +87,7 @@ async function pickChip(user: ReturnType<typeof userEvent.setup>, name: RegExp) 
 
 async function chooseTable(user: ReturnType<typeof userEvent.setup>) {
   await pickOption(user, screen.getByLabelText('Antal personer'), '3 personer')
-  await user.click(await screen.findByRole('button', { name: '18:00' }))
+  await pickTime(user)
   // Only tables free at 18:00 are selectable; pick table-b (4 seats).
   await pickChip(user, /Bord 2 · 4 platser/)
 }
@@ -214,7 +221,7 @@ describe('BokaBordPage', () => {
     const user = userEvent.setup()
     render(<WithSite><BokaBordPage /></WithSite>)
     await pickOption(user, screen.getByLabelText('Antal personer'), '3 personer')
-    await user.click(await screen.findByRole('button', { name: '18:00' }))
+    await pickTime(user)
     expect(screen.queryByRole('button', { name: /Bord 1 · 2 platser/ })).toBeNull()
     expect(screen.getByRole('button', { name: /Bord 2 · 4 platser/ })).toBeInTheDocument()
     const last = fetchMock.mock.calls.filter(([url]) => String(url).includes('/availability')).at(-1)!
@@ -230,7 +237,7 @@ describe('BokaBordPage', () => {
     }, 201)
     render(<WithSite><BokaBordPage /></WithSite>)
     await pickOption(user, screen.getByLabelText('Antal personer'), '6 personer')
-    await user.click(await screen.findByRole('button', { name: '18:00' }))
+    await pickTime(user)
     await pickChip(user, /^Bord 1 \+ 2 · 6 platser/)
     await user.click(screen.getByRole('button', { name: /^Fortsätt med / }))
     await user.type(await screen.findByLabelText('Namn'), 'Anna')
@@ -296,7 +303,7 @@ describe('BokaBordPage', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     render(<WithSite><BokaBordPage /></WithSite>)
-    await user.click(await screen.findByRole('button', { name: '18:00' }))
+    await pickTime(user)
     expect(screen.getByRole('group', { name: 'Lediga bord' })).toBeInTheDocument()
 
     availabilityBody = { ...availability(), slots: availability().slots.filter((s) => s.startTime !== '18:00') }
@@ -315,7 +322,7 @@ describe('BokaBordPage', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     render(<WithSite><BokaBordPage /></WithSite>)
-    await user.click(await screen.findByRole('button', { name: '18:00' }))
+    await pickTime(user)
     await pickChip(user, /Bord 2 · 4 platser/)
 
     availabilityBody = availability([{ tableId: 'table-a', seats: 2 }])
@@ -350,7 +357,7 @@ describe('BokaBordPage', () => {
   it('starts a new day without a chosen time', async () => {
     const user = userEvent.setup()
     render(<WithSite><BokaBordPage /></WithSite>)
-    await user.click(await screen.findByRole('button', { name: '18:00' }))
+    await pickTime(user)
     const days = within(screen.getByRole('group', { name: 'Välj datum' })).getAllByRole('button')
 
     await user.click(days[1])
@@ -373,7 +380,7 @@ describe('BokaBordPage', () => {
     const user = userEvent.setup()
     render(<WithSite><BokaBordPage /></WithSite>)
     await pickOption(user, screen.getByLabelText('Antal personer'), '3 personer')
-    await user.click(await screen.findByRole('button', { name: '18:00' }))
+    await pickTime(user)
     await pickChip(user, /Bord 2 · 4 platser/)
     await user.click(screen.getByRole('button', { name: /^Fortsätt med / }))
     await user.type(await screen.findByLabelText('Namn'), 'Anna')
@@ -383,14 +390,18 @@ describe('BokaBordPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Boka bordet' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Fyll i ett giltigt telefonnummer, t.ex. 070-123 45 67.')
+    expect(await screen.findByText('Skriv numret så här: 070-123 45 67.')).toBeInTheDocument()
     expect(posts('/reservations')).toHaveLength(0)
     const phone = screen.getByLabelText('Telefon')
     expect(phone).toHaveAttribute('aria-invalid', 'true')
-    expect(phone).toHaveAttribute('aria-describedby', 'booking-form-error')
+    expect(phone).toHaveAttribute('aria-describedby', 'booking-phone-error')
     expect(phone).toHaveFocus()
     expect(screen.getByLabelText('Namn')).not.toHaveAttribute('aria-invalid')
+    // Felet står kvar tills numret går att använda.
     await user.type(phone, '9')
+    expect(phone).toHaveAttribute('aria-invalid', 'true')
+    await user.clear(phone)
+    await user.type(phone, '0701234567')
     expect(phone).not.toHaveAttribute('aria-invalid')
   })
 
@@ -435,7 +446,7 @@ describe('BokaBordPage', () => {
     await pickOption(user, screen.getByLabelText('Antal personer'), '2 personer')
     await pickOption(user, screen.getByLabelText('Antal personer'), '1 person')
     expect(screen.getByRole('list', { name: 'Bokning: steg 2 av 5' })).toBeInTheDocument()
-    await user.click(await screen.findByRole('button', { name: '18:00' }))
+    await pickTime(user)
     expect(screen.getByRole('list', { name: 'Bokning: steg 3 av 5' })).toBeInTheDocument()
     await pickChip(user, /Bord 1 · 2 platser/)
     await user.click(screen.getByRole('button', { name: /^Fortsätt med / }))
@@ -677,7 +688,7 @@ describe('BokaBordPage - why a table cannot be chosen', () => {
     const user = userEvent.setup()
     render(<WithSite><BokaBordPage /></WithSite>)
     await pickOption(user, screen.getByLabelText('Antal personer'), '3 personer')
-    await user.click(await screen.findByRole('button', { name: '18:00' }))
+    await pickTime(user)
 
     // The 2-seat table is shown, marked and tappable - but not selectable.
     const small = screen.getByRole('button', { name: /^Bord 1, 2 platser, går inte att välja: för litet bord för 3$/ })
@@ -685,14 +696,15 @@ describe('BokaBordPage - why a table cannot be chosen', () => {
     await user.click(small)
     expect(screen.getByRole('status')).toHaveTextContent(
       'För litet bord för 3. Bord 1 tar 1-2 personer - ni är 3 personer. Välj ett större bord.')
-    expect(screen.queryByRole('button', { name: /^Fortsätt med / })).toBeNull()
+    // Det förvalda bordet som ryms står kvar, det för lilla går inte att ta.
+    expect(screen.getByRole('button', { name: /^Fortsätt med / })).toHaveTextContent('Fortsätt med bord 2')
 
     // The legend and the full list of reasons are there too.
     expect(screen.getByRole('list', { name: 'Förklaring' })).toHaveTextContent('Spärrat')
     expect(screen.getByText(/Varför kan jag inte välja vissa bord\? \(1\)/)).toBeInTheDocument()
 
     // Choosing a table that fits clears the explanation.
-    await pickChip(user, /Bord 2 · 4 platser/)
+    await user.click(screen.getByRole('button', { name: /Bord 2 · 4 platser/ }))
     expect(screen.queryByRole('status')).toBeNull()
   })
 
@@ -706,8 +718,7 @@ describe('BokaBordPage - why a table cannot be chosen', () => {
     try {
       const user = userEvent.setup()
       render(<WithSite><BokaBordPage /></WithSite>)
-      await pickOption(user, screen.getByLabelText('Antal personer'), '3 personer')
-      await user.click(await screen.findByRole('button', { name: '18:00' }))
+      await pickTime(user)
       const chip = screen.getByRole('button', { name: /Bord 2 · 4 platser/ })
       await user.click(chip)
       // The chip lights up; the table (and its ring) pop where the plan is drawn.
@@ -730,8 +741,7 @@ describe('BokaBordPage - why a table cannot be chosen', () => {
     try {
       const user = userEvent.setup()
       render(<WithSite><BokaBordPage /></WithSite>)
-      await pickOption(user, screen.getByLabelText('Antal personer'), '3 personer')
-      await user.click(await screen.findByRole('button', { name: '18:00' }))
+      await pickTime(user)
       await pickChip(user, /Bord 2 · 4 platser/)
       await waitFor(() => expect(screen.getByRole('button', { name: /^Fortsätt med / })).toHaveFocus(), { timeout: 300 })
       expect(animate).not.toHaveBeenCalled()
@@ -753,7 +763,7 @@ describe('BokaBordPage - why a table cannot be chosen', () => {
     const user = userEvent.setup()
     render(<WithSite><BokaBordPage /></WithSite>)
     await pickOption(user, screen.getByLabelText('Antal personer'), '2 personer')
-    await user.click(await screen.findByRole('button', { name: '18:00' }))
+    await pickTime(user)
 
     await pickChip(user, /^Bord 1, 2 platser, går inte att välja: spärrat$/)
     expect(screen.getByRole('status')).toHaveTextContent(
@@ -765,10 +775,9 @@ describe('BokaBordPage - why a table cannot be chosen', () => {
     const user = userEvent.setup()
     render(<WithSite><BokaBordPage /></WithSite>)
     await pickOption(user, screen.getByLabelText('Antal personer'), '5 personer')
-    await user.click(await screen.findByRole('button', { name: '18:00' }))
-    const combo = screen.getByRole('button', { name: /^Bord 1 \+ 2 · 6 platser/ })
+    await pickTime(user)
+    const combo = await pickChip(user, /^Bord 1 \+ 2 · 6 platser/)
     expect(combo).toHaveTextContent('Bord 1 + 2 · 6 platser · ställs ihop')
-    await user.click(combo)
     expect(screen.getByText('Borden 1 och 2 ställs ihop för ert sällskap.')).toBeInTheDocument()
   })
 })
@@ -827,7 +836,7 @@ describe('BokaBordPage - a table id is never shown', () => {
     const user = userEvent.setup()
     render(<WithSite><BokaBordPage /></WithSite>)
     await pickOption(user, screen.getByLabelText('Antal personer'), '3 personer')
-    await user.click(await screen.findByRole('button', { name: '18:00' }))
+    await pickTime(user)
     expect(await screen.findByText(/Planritningen kan inte visas just nu/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Bord 2 · 4 platser/ })).toBeInTheDocument()
     expect(screen.getByText(/För litet bord för 3\. Bord 1 tar 1-2 personer/)).toBeInTheDocument()
@@ -850,7 +859,7 @@ describe('BokaBordPage - a table id is never shown', () => {
     const user = userEvent.setup()
     render(<WithSite><BokaBordPage /></WithSite>)
     await pickOption(user, screen.getByLabelText('Antal personer'), '3 personer')
-    await user.click(await screen.findByRole('button', { name: '18:00' }))
+    await pickTime(user)
     await screen.findByText(/Planritningen kan inte visas just nu/)
     expect(screen.getByRole('button', { name: /^Ett bord · 4 platser/ })).toBeInTheDocument()
     expect(screen.getByText(/För litet bord för 3\. Bordet tar 1-2 personer/)).toBeInTheDocument()
@@ -875,7 +884,7 @@ describe('BokaBordPage - a table id is never shown', () => {
     const user = userEvent.setup()
     render(<WithSite><BokaBordPage /></WithSite>)
     await pickOption(user, screen.getByLabelText('Antal personer'), '3 personer')
-    await user.click(await screen.findByRole('button', { name: '18:00' }))
+    await pickTime(user)
     await screen.findByText(/Planritningen kan inte visas just nu/)
     await book(user, /^Ett bord · 4 platser/)
     expect(screen.getByRole('timer')).toHaveTextContent('Bord 2 hålls åt dig: 15:00')
@@ -893,7 +902,7 @@ describe('BokaBordPage - a table id is never shown', () => {
     const user = userEvent.setup()
     render(<WithSite><BokaBordPage /></WithSite>)
     await pickOption(user, screen.getByLabelText('Antal personer'), '5 personer')
-    await user.click(await screen.findByRole('button', { name: '18:00' }))
+    await pickTime(user)
     await screen.findByText(/Planritningen kan inte visas just nu/)
     await pickChip(user, /^2 bord · 6 platser/)
     expect(screen.getByText('Borden ställs ihop för ert sällskap.')).toBeInTheDocument()
@@ -922,7 +931,7 @@ describe('BokaBordPage - a table id is never shown', () => {
     const user = userEvent.setup()
     render(<WithSite><BokaBordPage /></WithSite>)
     await pickOption(user, screen.getByLabelText('Antal personer'), '3 personer')
-    await user.click(await screen.findByRole('button', { name: '18:00' }))
+    await pickTime(user)
     expect(await screen.findByRole('button', { name: /^Bord 2 · 4 platser/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Bord 1 · 4 platser/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Bord 3 · / })).toBeNull()
@@ -963,7 +972,7 @@ describe('BokaBordPage - a table id is never shown', () => {
     const user = userEvent.setup()
     render(<WithSite><BokaBordPage /></WithSite>)
     await pickOption(user, screen.getByLabelText('Antal personer'), '3 personer')
-    await user.click(await screen.findByRole('button', { name: '18:00' }))
+    await pickTime(user)
     expect(await screen.findByRole('button', { name: /^Bord 3 · 4 platser/ })).toBeInTheDocument()
     // An own name is shown as it is, never "Bord Bar".
     expect(screen.getByRole('button', { name: /^Bar · 4 platser/ })).toBeInTheDocument()

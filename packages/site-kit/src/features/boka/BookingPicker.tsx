@@ -225,7 +225,7 @@ export function TimePills({ slots, closed = [], value, onChange }: {
     ...closed.filter((t) => !slots.some((s) => s.startTime === t)).map((time) => ({ time, open: false })),
   ].sort((a, b) => a.time.localeCompare(b.time))
   return (
-    <div className="booking-times" role="group" aria-label="Välj tid">
+    <div className="booking-times">
       {times.map(({ time, open }) =>
         open ? (
           <button
