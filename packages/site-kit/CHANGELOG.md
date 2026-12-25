@@ -4,6 +4,15 @@ All notable changes to `@booqy/site-kit`. Semver: removing or renaming
 anything exported from `index.ts`, `testing.ts` or `styles.css` (including a
 CSS variable or class name a site styles) is a major version.
 
+## 0.17.0 (unreleased)
+
+- Checkout: one step, "Dina uppgifter" (name, mobile, e-mail, the time and the terms, with wishes and gift card folded),
+  then payment. It was three steps ("Vem är du?", "Kvitto och önskemål", "Godkänn och betala"): a site's own browser test
+  that walks through them needs updating. The gift card field keeps its place in the page (`.checkout-form .order-fields`).
+- Ordering page: it notices by itself when ordering opens, pauses or closes and when a pickup time runs out (when the tab is
+  shown again and once a minute while it is visible, never during payment). The cart, the typed text and the focus stay.
+- A pickup time that the server refuses is changed on the same step, not back in the cart.
+
 ## 0.16.0 (unreleased)
 
 - Order status: an order partly paid with a gift card shows what the gift card and the card paid, and a cancelled one says what goes back to each (`GuestOrder.giftCard`; an API without it keeps the old text).

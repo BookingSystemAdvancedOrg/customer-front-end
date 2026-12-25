@@ -2356,6 +2356,11 @@ h1, h2, h3, h4 {
     z-index: 30;
   }
 
+  /* Raden om att det är stängt står ovanför knappen: mer luft längst ner. */
+  .checkout:has(.checkout-closed) {
+    padding-bottom: calc(200px + var(--tooth-h));
+  }
+
   /* Kassaarket isolerar sina lager (glaset), så knappens z-index gäller bara
      inuti arket: arket självt ligger över sidfoten, annars täcker sidfotens
      glas knappen på korta steg. Under sidhuvudet (z-index 40). */
@@ -3380,6 +3385,40 @@ a,
 .order-fields:disabled {
   /* Medan det skickas: dämpat men läsbart (texten håller 4,5:1). */
   opacity: 0.85;
+}
+
+/* Kassans uppgifter: ett fält per rad, de två valfria knapparna bredvid
+   varandra tills de öppnas, sedan tiden och villkoren under en linje. */
+.checkout-details {
+  flex-flow: row wrap;
+  align-items: flex-start;
+  gap: 16px 10px;
+}
+
+.checkout-details > * {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.checkout-details > .checkout-fold:has(button) {
+  flex: 0 0 auto;
+}
+
+.checkout-details > :is(.checkout-fold, .checkout-when):empty {
+  display: none;
+}
+
+.checkout-when {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--paper-line);
+}
+
+.checkout-cta .checkout-closed {
+  margin-bottom: 10px;
+  color: var(--ink);
 }
 
 /* --- Det hållna bordet: ett kvitto som hänger kvar högst upp ------------- */

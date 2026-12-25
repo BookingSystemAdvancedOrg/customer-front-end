@@ -132,6 +132,17 @@ export interface GuestOrder {
   paidLate?: boolean
 }
 
+/**
+ * Det läget betyder för gästen: tiderna som går att välja, tiden som gäller
+ * ('' = så snart som möjligt) och om det alls går att beställa.
+ */
+export function pickupState(ordering: OrderingState | null, wantedAt: string) {
+  const open = Boolean(ordering?.open && ordering.pickup)
+  const times = (ordering?.pickup && ordering.pickupTimes) || []
+  const pickupAt = times.includes(wantedAt) ? wantedAt : open ? '' : times[0] ?? ''
+  return { open, times, pickupAt, canOrder: open || Boolean(pickupAt) }
+}
+
 const path = (locationId: string) => `/locations/${encodeURIComponent(locationId)}`
 
 export function getOrdering(locationId: string): Promise<OrderingState> {
