@@ -71,7 +71,7 @@
 }
 .evenemang-page .evenemang-item__title {
   margin: 0;
-  font: 700 1.25rem/1.2 var(--bq-font-display);
+  font: 700 clamp(1rem, 5vw, 1.25rem)/1.2 var(--bq-font-display);
   color: var(--ink);
   overflow-wrap: anywhere;
 }

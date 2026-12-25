@@ -45,6 +45,10 @@ order status answers with `payment` while the payment is open (without it the pa
   numbered circles on the steps are gone (`.step-no` is no longer used). The confirmation has "Ändra eller avboka".
 - Din bokning: "Ändra bokning" and "Avboka" sit under the summary, the cancel question stands under the status.
 - `AddToCalendar` takes `variant` ('filled', 'outline', 'link') and `fileName`.
+- Look, after a check of a deployed site: `.order-hint` is plain text inside a card (the dashed box is only for
+  `.page > .order-hint`), the ticks and stamps are readable in dark mode, the page stops below the sticky header when it
+  glides to a booking step, booking errors stand clear of their field, and the step rows, the catering form and the
+  legal pages fit at 320 px. Gift card amounts wrap after the width of the form. A confirmed booking has the green stamp.
 
 
 ## 0.14.0 (2026-12-23)

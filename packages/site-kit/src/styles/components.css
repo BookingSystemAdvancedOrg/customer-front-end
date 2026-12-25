@@ -1661,6 +1661,7 @@
 /* Steg 2 och 3 som kort - fälten (grå) syns tydligt mot den vita ytan. */
 .catering-details {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   margin-top: 16px;
   padding: 24px;

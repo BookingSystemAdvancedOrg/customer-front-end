@@ -339,7 +339,7 @@ export default function ManageBookingPage() {
       {error && !asking && <p id="manage-booking-error" className="notice error" role="alert">{error}</p>}
       {booking && (
         <>
-          <p className="booking-status" aria-live="polite">
+          <p className={`booking-status${['reserved', 'arrived'].includes(booking.status) ? ' stamp-ok' : ''}`} aria-live="polite">
             {held ? 'Väntar på kortet' : STATUS_TEXT[booking.status] ?? booking.status}
           </p>
           {changeNotice && (
