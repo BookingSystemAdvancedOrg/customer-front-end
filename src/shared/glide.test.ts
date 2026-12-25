@@ -34,3 +34,16 @@ describe('glide pill squash', () => {
     expect(bar.dataset.glideMoving).toBe('')
   })
 })
+
+describe('glide pill position', () => {
+  it('measures again after the first paint, so a stale first answer (Safari) does not stay', async () => {
+    let reads = 0 // första svaret är var knappen låg innan spåret fick sin egen stil
+    vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(() => (reads++ ? 3 : 38))
+    installGlide()
+    document.body.innerHTML = '<div class="chip-rail"><button class="active">Förrätter</button><button>Varmrätter</button></div>'
+    const bar = document.querySelector<HTMLElement>('.chip-rail')!
+    await vi.waitFor(() => expect(bar.dataset.glidePlaced).toBe(''))
+    expect(bar.style.getPropertyValue('--glide-x')).toBe('3px')
+    expect(bar.dataset.glideMoving).toBeUndefined()
+  })
+})
