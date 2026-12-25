@@ -67,6 +67,24 @@ describe('KontaktPage', () => {
     expect(within(rows[0]).getByRole('cell')).toHaveTextContent('Stängt')
   })
 
+  it.each([
+    ['fully booked online for a while', { kind: 'hours', intervals: [{ opensAt: '11:00', closesAt: '17:00' }], closedIntervals: [{ opensAt: '17:00', closesAt: '20:00' }] }, 'Fullbokat 17:00-20:00'],
+    ['fully booked online all day', { kind: 'closed', closedIntervals: [{ opensAt: '11:00', closesAt: '22:00' }] }, 'Fullbokat'],
+    ['closed for online booking', { kind: 'no_online' }, 'Vanliga tider, ingen onlinebokning'],
+  ])('keeps the hours of today when the restaurant is open but %s', (_, special, text) => {
+    vi.useFakeTimers({ now: new Date('2026-11-19T12:00:00+01:00'), toFake: ['Date'] })
+    show({ location: { timezone: 'Europe/Stockholm', businessHours: { thursday: [{ opensAt: '11:00', closesAt: '22:00' }] }, specialDays: [{ date: '2026-11-19', ...special }] } })
+    const today = screen.getAllByRole('row').filter((row) => row.getAttribute('aria-current') === 'date')
+    expect(today[0]).toHaveTextContent('Tor11:00-22:00')
+    expect(today[1]).toHaveTextContent(text)
+  })
+
+  it('shows no receipt that says closed all week when no hours are entered', () => {
+    show({ location: { businessHours: {}, specialDays: [] } })
+    expect(screen.queryByRole('heading', { name: 'Öppettider' })).toBeNull()
+    expect(screen.queryByText('Stängt')).toBeNull()
+  })
+
   it('offers the booking as the last, outlined button', () => {
     show({ features: { reservations: true } })
     const book = screen.getByRole('link', { name: 'Boka bord' })
