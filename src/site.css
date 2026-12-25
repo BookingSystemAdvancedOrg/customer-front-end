@@ -541,6 +541,13 @@ html[dir='rtl'] .mobile-drawer-dark[aria-checked='true'] .mobile-drawer-switch::
   }
 }
 
+/* surfplatta: samma träffyta som på telefon */
+@media (pointer: coarse) {
+  .site .site-header-cta {
+    min-height: 44px;
+  }
+}
+
 /* --- Startsidans hero ---------------------------------------------------------- */
 
 .home-hero {

@@ -46,9 +46,14 @@ export default function KontaktPage() {
   }
 
   const hours = location.businessHours ?? {}
+  const hasHours = specialDays.length > 0 || Object.values(hours).some((ranges) => ranges && ranges.length > 0)
   const now = today(location.timezone ?? 'Europe/Stockholm')
-  // En avvikande dag i dag gäller före veckans rad.
-  const special = specialDays.find((row) => row.date === now.date)
+  // Stängt eller andra tider i dag gäller före veckans rad. Är det bara
+  // onlinebokningen som är full eller stängd gäller veckans tider som vanligt.
+  const day = location.specialDays?.find((d) => d.date === now.date)
+  const special = day && day.kind !== 'no_online' && !day.closedIntervals?.length
+    ? specialDays.find((row) => row.date === now.date)
+    : undefined
 
   return (
     <section className="contact-card">
@@ -102,7 +107,7 @@ export default function KontaktPage() {
         {copy === 'failed' && 'Kunde inte kopiera. Markera adressen och kopiera den själv.'}
       </p>
 
-      <div className="contact-hours">
+      {hasHours && <div className="contact-hours">
         <h2>Öppettider</h2>
         <table dir="ltr">
           <tbody>
@@ -129,7 +134,7 @@ export default function KontaktPage() {
             </table>
           </>
         )}
-      </div>
+      </div>}
 
       {config.tenant.features.reservations && (
         <Link className="action action--secondary" to="/boka-bord" viewTransition>Boka bord</Link>
