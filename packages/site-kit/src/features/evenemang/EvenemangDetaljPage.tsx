@@ -1,14 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Bar, Button, Chip, Printing } from '@booqy/brand'
-import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js'
 import './evenemang.css'
 import { useSite } from '../../shared/SiteContext'
-import { useTheme } from '../../shared/theme'
-import { paymentAppearance, paymentFonts } from '../../shared/payment/appearance'
-import { SecureNote } from '../../shared/payment/PaymentTicket'
-import { stripeFor } from '../../shared/payment/stripe'
+import { PaymentIntentForm } from '../../shared/payment/PaymentIntentForm'
+import type { IntentPaid } from '../../shared/payment/PaymentIntentForm'
+import { ApiError } from '../../shared/api'
 import {
   checkout,
   clampQty,
@@ -32,7 +30,7 @@ import {
   type TicketCheckout,
 } from './eventsApi'
 
-type Paid = 'succeeded' | 'processing' | 'free'
+type Paid = IntentPaid | 'free'
 type Load = { kind: 'loading' } | { kind: 'ready'; event: PublicEvent } | { kind: 'missing' } | { kind: 'error' }
 
 /**
@@ -156,6 +154,11 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [emailError, setEmailError] = useState<string | null>(null)
+  // Köpet som håller platser utan att vara betalt (även före en omladdning): nästa köp ersätter det.
+  const [stored] = useState(rememberedPurchase)
+  const unpaid = useRef(stored?.eventId === event.eventId ? stored.orderId : undefined)
+  // Försöket vars svar försvann: servern kan ha sparat det med de här kontaktuppgifterna.
+  const unanswered = useRef<{ orderId: string; contact: string } | null>(null)
   const [held, setHeld] = useState<TicketCheckout | null>(null)
   const errorRef = useRef<HTMLDivElement>(null)
   const emailRef = useRef<HTMLInputElement>(null)
@@ -201,24 +204,49 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
     setBusy(true)
     setError(null)
     setEmailError(null)
+    const buyer = {
+      buyerName: buyerName.trim(), buyerEmail: buyerEmail.trim(),
+      ...(buyerPhone.trim() ? { buyerPhone: buyerPhone.trim() } : {}),
+    }
+    const contact = JSON.stringify(buyer)
+    let id = orderId
+    const send = () => checkout(location.locationId, {
+      orderId: id, occurrenceId,
+      ...(picked.length ? { resaleTransferIds: picked.map((r) => r.transferId) } : { lines }),
+      ...buyer,
+      ...(unpaid.current && unpaid.current !== id ? { replacesOrderId: unpaid.current } : {}),
+    })
     try {
-      const out = await checkout(location.locationId, {
-        orderId, occurrenceId,
-        ...(picked.length ? { resaleTransferIds: picked.map((r) => r.transferId) } : { lines }),
-        buyerName: buyerName.trim(), buyerEmail: buyerEmail.trim(),
-        ...(buyerPhone.trim() ? { buyerPhone: buyerPhone.trim() } : {}),
+      const out = await send().catch((err: unknown) => {
+        // Bara kontaktuppgifterna skiljer från det sparade köpet: ett nytt köp ersätter det, en gång.
+        const last = unanswered.current
+        if (codeOf(err) !== 'changed_retry' || last?.orderId !== id || last.contact === contact) throw err
+        unpaid.current = id
+        id = newId()
+        setOrderId(id)
+        return send()
       })
       if (!out.clientSecret) {
+        rememberPurchase(null)
         onPaid('free')
         return
       }
-      rememberPurchase({ orderId, eventId: event.eventId, title: event.title, amountSek: out.amountSek, qty: total })
+      unpaid.current = id
+      rememberPurchase({ orderId: id, eventId: event.eventId, title: event.title, amountSek: out.amountSek, qty: total })
       setHeld(out)
     } catch (err) {
+      const lost = !(err instanceof ApiError) || err.status >= 500
+      if (lost && unanswered.current?.orderId !== id) unanswered.current = { orderId: id, contact }
+      // Det kan ändå hålla platser: väljer gästen om ersätter nästa köp det (servern bortser från ett okänt id).
+      if (lost) unpaid.current ??= id
       const code = codeOf(err)
       const msg = eventsErrorMessage(err, 'Det gick inte att starta köpet. Försök igen.')
       if (code === 'invalid_email') setEmailError(msg)
       else setError(msg)
+      if (code === 'previous_order_paid') {
+        unpaid.current = undefined
+        rememberPurchase(null)
+      }
       if (code && ['sold_out', 'type_sold_out', 'sales_closed', 'changed_retry', 'resale_taken'].includes(code)) {
         setOrderId(newId())
         if (code === 'resale_taken') setPicked([])
@@ -237,12 +265,15 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
           {`${total} ${total === 1 ? 'biljett' : 'biljetter'}${picked.length ? ' från andra gäster' : ''}, ${occurrence ? occurrenceText(occurrence, tz) : ''}. `}
           {`${picked.length ? 'Biljetterna' : 'Platserna'} hålls till kl. ${time(held.expiresAt, tz)}.`}
         </p>
-        <PayStep checkout={held} onPaid={onPaid} />
-        <Button variant="ghost" onClick={() => {
-          setHeld(null); setOrderId(newId()); rememberPurchase(null)
-        }}>
-          Ändra biljetterna
-        </Button>
+        <PaymentIntentForm
+          clientSecret={held.clientSecret}
+          stripeAccount={held.stripeAccount ?? config.stripe?.accountId ?? null}
+          payLabel={`Betala ${kr(held.amountSek)}`}
+          returnUrl={`${window.location.origin}${window.location.pathname}?klart=1`}
+          onPaid={onPaid}
+          onBack={() => { setHeld(null); setOrderId(newId()) }}
+          backLabel="Ändra biljetterna"
+        />
       </div>
     )
   }
@@ -371,79 +402,15 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
   )
 }
 
-function PayStep({ checkout: held, onPaid }: { checkout: TicketCheckout; onPaid: (status: Paid) => void }) {
-  const { config } = useSite()
-  const publishableKey = config.stripe?.publishableKey ?? null
-  const account = held.stripeAccount ?? config.stripe?.accountId ?? null
-  const stripePromise = useMemo(
-    () => (publishableKey && account ? stripeFor(publishableKey, account) : null),
-    [publishableKey, account],
-  )
-  const { theme } = useTheme()
-  const fonts = useMemo(() => paymentFonts(), [])
-  const appearance = useMemo(() => paymentAppearance(theme), [theme])
-  if (!stripePromise || !held.clientSecret) {
-    return <Bar variant="banner" tone="danger">Betalningen är inte tillgänglig just nu.</Bar>
-  }
-  return (
-    <>
-      <Elements key={theme} stripe={stripePromise} options={{ clientSecret: held.clientSecret, appearance, fonts, loader: 'never' }}>
-        <PayForm amountSek={held.amountSek} onPaid={onPaid} />
-      </Elements>
-      <SecureNote />
-    </>
-  )
-}
-
-function PayForm({ amountSek, onPaid }: { amountSek: number; onPaid: (status: Paid) => void }) {
-  const stripe = useStripe()
-  const elements = useElements()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function pay(e: FormEvent) {
-    e.preventDefault()
-    if (!stripe || !elements || busy) return
-    setBusy(true)
-    setError(null)
-    const returnUrl = `${window.location.origin}${window.location.pathname}?klart=1`
-    try {
-      const result = await stripe.confirmPayment({ elements, redirect: 'if_required', confirmParams: { return_url: returnUrl } })
-      if (result.error) {
-        setError(result.error.message ?? 'Betalningen gick inte igenom. Försök igen.')
-        return
-      }
-      const status = result.paymentIntent?.status
-      if (status === 'succeeded' || status === 'processing') {
-        onPaid(status)
-        return
-      }
-      setError('Betalningen gick inte igenom. Försök igen, gärna med ett annat betalsätt.')
-    } catch {
-      setError('Betalningen gick inte att slutföra. Kontrollera anslutningen och försök igen.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <form onSubmit={pay} aria-busy={busy || undefined} className="evenemang-form">
-      <PaymentElement options={{ layout: { type: 'tabs' }, wallets: { link: 'never' } }} />
-      {error ? <Bar variant="banner" tone="danger">{error}</Bar> : null}
-      <Button type="submit" variant="primary" disabled={!stripe} busy={busy} busyLabel="Betalar…">
-        {`Betala ${kr(amountSek)}`}
-      </Button>
-    </form>
-  )
-}
-
 function ThankYou({ status }: { status: Paid }) {
   const [purchase] = useState(rememberedPurchase)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     heading.current?.focus()
+    // Betalt: köpet får inte längre ersättas av nästa.
+    if (purchase) rememberPurchase({ ...purchase, orderId: undefined })
     return () => rememberPurchase(null)
-  }, [])
+  }, [purchase])
   const what = purchase
     ? `${purchase.qty === 1 ? 'Biljetten' : `De ${purchase.qty} biljetterna`} till ${purchase.title}`
     : 'Biljetterna'
