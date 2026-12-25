@@ -15,8 +15,8 @@ async function start(page: Page, width: number, height: number, theme: 'light' |
   await page.setViewportSize({ width, height })
   await setTheme(page, theme)
   await page.clock.setFixedTime(new Date('2026-11-14T10:00:00+01:00'))
-  await uiApi(page)
-  await page.route(`${API}/locations/${LOCATION_ID}/menu`, async (route) => {
+  await uiApi(page, {}, { pickup: true })
+  await page.route(`${API}/locations/${LOCATION_ID}/menu**`, async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fallback()
     const headers = { 'Access-Control-Allow-Origin': '*' }
     await route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify({
@@ -50,7 +50,7 @@ for (const theme of ['light', 'dark'] as const) {
       await start(page, width, height, theme)
       await page.goto('/')
       await page.getByRole('button', { name: 'Pizza Margherita' }).click()
-      await expect(page.getByRole('link', { name: 'Beställ', exact: true }).last()).toBeInViewport({ ratio: 1 })
+      await expect(page.getByRole('dialog').getByRole('link', { name: 'Beställ' })).toBeInViewport({ ratio: 1 })
       await shot(page, `r1-menu-sheet-${width}-${theme}`)
       await page.getByRole('dialog').getByRole('link', { name: 'Beställ' }).click()
       const add = page.getByRole('dialog').getByRole('button', { name: 'Lägg till · 145 kr' })
