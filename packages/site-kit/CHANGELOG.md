@@ -24,6 +24,12 @@ order status answers with `payment` while the payment is open (without it the pa
 - Welcome coupon: each error stands under the field or box it concerns (`.offer-error`, now up to three), and
   "Skicka koden" looks and is pressable from the start (no `aria-disabled`). Consent, terms and errors are 14 px in
   full ink; faulty fields use `--danger`. A site that styles `.offer-submit[aria-disabled]` can drop that rule.
+- Boka bord: the best table is chosen with the time and "Fortsätt med bord N" is right there; "Välj bord själv"
+  opens the list and plan below 1024 px, and from 1200 px the plan stands beside the choice. Every field fault is
+  shown at once under its field. Days without times offer the next open day; closed weekdays say "Stängt". The
+  numbered circles on the steps are gone (`.step-no` is no longer used). The confirmation has "Ändra eller avboka".
+- Din bokning: "Ändra bokning" and "Avboka" sit under the summary, the cancel question stands under the status.
+- `AddToCalendar` takes `variant` ('filled', 'outline', 'link') and `fileName`.
 
 ## 0.14.0 (2026-12-23)
 
