@@ -55,6 +55,13 @@ describe('openStatus', () => {
 })
 
 describe('todayHours', () => {
+  it('a closing at midnight adds nothing to the next day, open or closed', () => {
+    const late = { friday: [{ opensAt: '17:00', closesAt: '00:00' }], saturday: [{ opensAt: '17:00', closesAt: '00:00' }] }
+    // Lördag och söndag.
+    expect(todayHours(late, [], 'Europe/Stockholm', at('2026-10-24T10:00:00Z'))).toEqual([{ opensAt: '17:00', closesAt: '00:00' }])
+    expect(todayHours(late, [], 'Europe/Stockholm', at('2026-10-25T10:00:00Z'))).toEqual([])
+  })
+
   it('veckodagens tider', () => {
     expect(todayHours(hours, [], 'Europe/Stockholm', at('2026-10-19T12:00:00Z'))).toEqual([{ opensAt: '11:00', closesAt: '22:00' }])
   })

@@ -6,15 +6,19 @@ CSS variable or class name a site styles) is a major version.
 
 ## 0.17.0 (unreleased)
 
+- Queue: the SMS link (`/ko#<token>`) works also when the restaurant takes no sign-ups from the website. A site must
+  register the `/ko` route whenever the plan has the queue (`features.waitlist`), not only with `publicJoin`.
+- Queue: a guest who has been offered a table can leave the queue. After leaving (or once seated, booked or expired)
+  the guest can join again, at the restaurant the link belongs to.
+- Queue: a link whose place is gone says so, and "Boka bord" is shown only when the restaurant has table booking.
+- The empty events page links to `/boka-bord` (it was `/boka`), and only when the restaurant has table booking.
+- Opening hours today: closing at 00:00 no longer adds an "Öppet 00:00-00:00" row to the next day.
+- Events: a guest who reloads while holding the last tickets no longer sees "Slutsålt" for their own seats, on the event and in the list. Only the guest's own browser tab knows about the hold.
+- Events: a new choice that is refused (sold out) leaves the seats the guest already holds. Needs the application release of the same round; an older API frees them first, as before.
+- The event list shows "+2 datum" once the API sends `moreDates`.
 - Bookings past midnight: a booking that ends at midnight reads 22:00-00:00, not 22:00-23:59, when picking a table,
   paying, on the confirmation and on the booking page. Times that end after midnight (23:30-01:30) come from the API
   and need no change on the site.
-- Order status: an order that is refunded without being cancelled says how much went back and where (gift card, card or
-  Swish), with the words of the e-mail (`GuestOrder.refundedOre`). A refund the restaurant has paid by hand says so
-  (`refundHandled`).
-- Ordering: the owner can limit the orders per pickup time. Full times are not offered; when as soon as possible is full
-  the page offers the first free time, and says "Alla tider är fulla idag." when there is none (`OrderingState.reason: full`).
-  A guest who goes back from payment or reloads keeps the time that their own unpaid order holds.
 - Checkout: one step, "Dina uppgifter" (name, mobile, e-mail, the time and the terms, with wishes and gift card folded),
   then payment. It was three steps ("Vem är du?", "Kvitto och önskemål", "Godkänn och betala"): a site's own browser test
   that walks through them needs updating. The gift card field keeps its place in the page (`.checkout-form .order-fields`).
@@ -23,11 +27,14 @@ CSS variable or class name a site styles) is a major version.
 - A pickup time that the server refuses is changed on the same step, not back in the cart. A changed time is said until the
   guest chooses, and a dish not served at the new time stays in the cart with a text instead of leaving the order.
 - A refused gift card code is said under the field.
-- Events: a guest who reloads while holding the last tickets no longer sees "Slutsålt" for their own seats, on the event and in the list. Only the guest's own browser tab knows about the hold.
-- Events: a new choice that is refused (sold out) leaves the seats the guest already holds. Needs the application release of the same round; an older API frees them first, as before.
-- The event list shows "+2 datum" once the API sends `moreDates`.
+- Order status: an order that is refunded without being cancelled says how much went back and where (gift card, card or
+  Swish), with the words of the e-mail (`GuestOrder.refundedOre`). A refund the restaurant has paid by hand says so
+  (`refundHandled`).
+- Ordering: the owner can limit the orders per pickup time. Full times are not offered; when as soon as possible is full
+  the page offers the first free time, and says "Alla tider är fulla idag." when there is none (`OrderingState.reason: full`).
+  A guest who goes back from payment or reloads keeps the time that their own unpaid order holds.
 
-An older backend sends none of the new fields and everything is as before.
+An older backend sends none of this and everything is as before.
 
 ## 0.16.0 (unreleased)
 

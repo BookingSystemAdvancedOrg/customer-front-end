@@ -131,6 +131,16 @@ describe('EvenemangPage', () => {
 describe('EvenemangDetaljPage', () => {
   const open = () => site('/evenemang/ev1abcdef', '/evenemang/:eventId', <EvenemangDetaljPage />)
 
+  it('the empty list sends the guest to /boka-bord, only with table booking', async () => {
+    vi.mocked(api.listEvents).mockResolvedValue({ events: [] } as never)
+    const first = site('/evenemang', '/evenemang', <EvenemangPage />)
+    expect(await screen.findByRole('link', { name: 'Boka bord' })).toHaveAttribute('href', '/boka-bord')
+    first.unmount()
+    site('/evenemang', '/evenemang', <EvenemangPage />, siteConfig({ features: { ...FEATURES, reservations: false } }))
+    expect(await screen.findByRole('link', { name: 'Se menyn' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Boka bord' })).toBeNull()
+  })
+
   it('says the event is missing on 404', async () => {
     vi.mocked(api.getEvent).mockRejectedValue(new ApiError(404, 'not found'))
     open()

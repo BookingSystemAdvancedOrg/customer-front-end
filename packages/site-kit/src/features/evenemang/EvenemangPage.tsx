@@ -27,7 +27,7 @@ function stub(iso: string, tz?: string | null): string[] {
  * bara att inget finns.
  */
 export default function EvenemangPage() {
-  const { location } = useSite()
+  const { config, location } = useSite()
   const tz = location.timezone
   const [state, setState] = useState<State>({ kind: 'loading' })
   const [reloadKey, setReloadKey] = useState(0)
@@ -56,7 +56,7 @@ export default function EvenemangPage() {
         <>
           <p>Inga evenemang just nu.</p>
           <p className="evenemang-actions">
-            <Link className="btn-primary" to="/boka">Boka bord</Link>
+            {config.tenant.features.reservations ? <Link className="btn-primary" to="/boka-bord">Boka bord</Link> : null}
             <Link className="btn-secondary" to="/meny">Se menyn</Link>
           </p>
         </>
