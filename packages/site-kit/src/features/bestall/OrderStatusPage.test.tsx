@@ -426,3 +426,32 @@ describe('OrderStatusPage for pickup later the same day', () => {
     expect(screen.queryByText(/^Hämtas/)).toBeNull()
   })
 })
+
+describe('OrderStatusPage and the cart', () => {
+  const unpaid = (orderId: string) => JSON.stringify({ requestId: 'r', orderId, statusToken: 't' })
+
+  beforeEach(() => {
+    sessionStorage.setItem(`order-token:${ID}`, 'tok')
+    sessionStorage.setItem('order-cart:loc-1', '{"pizza":1}')
+    statuses = [order({ paymentStatus: 'paid' })]
+  })
+
+  it('empties the cart when the order that was paid is the one the tab is waiting for', async () => {
+    sessionStorage.setItem('order-unpaid:loc-1', unpaid(ID))
+    renderAt()
+    await screen.findByRole('heading', { name: 'Mottagen' })
+    await waitFor(() => expect(sessionStorage.getItem('order-cart:loc-1')).toBeNull())
+    expect(sessionStorage.getItem('order-unpaid:loc-1')).toBeNull()
+  })
+
+  it.each([
+    ['a newer unpaid order', unpaid('n'.repeat(32))],
+    ['no order placed yet', null],
+  ])('keeps a new cart when an older paid order is opened: %s', async (_case, stored) => {
+    if (stored) sessionStorage.setItem('order-unpaid:loc-1', stored)
+    renderAt()
+    await screen.findByRole('heading', { name: 'Mottagen' })
+    expect(sessionStorage.getItem('order-cart:loc-1')).toBe('{"pizza":1}')
+    expect(sessionStorage.getItem('order-unpaid:loc-1')).toBe(stored)
+  })
+})

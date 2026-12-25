@@ -57,7 +57,8 @@ export interface OrderRequest {
   notes?: string
   /** Vald hämtningstid senare i dag, en av pickupTimes. Utelämnad = så snart som möjligt. */
   pickupAt?: string
-  language: 'sv'
+  /** SMS och mejl om beställningen (API:t har bara de två). */
+  language: 'sv' | 'en'
   acceptTerms: true
   /** Välkomsterbjudandets kod (ABCD-EFGH). */
   discountCode?: string

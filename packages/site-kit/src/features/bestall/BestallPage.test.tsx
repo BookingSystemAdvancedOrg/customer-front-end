@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setCurrentLang } from '../../shared/lang/languages'
 import BestallPage from './BestallPage'
 import { clearCart, loadCart, loadUnpaid, saveUnpaid } from './orderApi'
 import { WithSite } from '../../test/siteFixture'
@@ -149,6 +150,21 @@ describe('BestallPage', () => {
     expect(within(cart).getByText('Cola')).toBeInTheDocument()
     expect(loadCart('loc-1')).toEqual({ cola: 1 })
   })
+
+  it.each([['en', 'en'], ['ar', 'en']] as const)(
+    'asks for messages in English when the guest reads the site in %s', async (lang, sent) => {
+      setCurrentLang(lang)
+      try {
+        const user = userEvent.setup()
+        render(<WithSite config={config()} path="/bestall"><BestallPage /></WithSite>)
+        await user.click(await screen.findByRole('button', { name: 'Lägg till Margherita' }))
+        await fill(user)
+        await user.click(screen.getByRole('button', { name: 'Till betalning · 125 kr' }))
+        await waitFor(() => expect(postedOrder()).toMatchObject({ language: sent }))
+      } finally {
+        setCurrentLang('sv')
+      }
+    })
 
   it('orders for pickup and pays on the page with Stripe in the site style', async () => {
     const user = userEvent.setup()

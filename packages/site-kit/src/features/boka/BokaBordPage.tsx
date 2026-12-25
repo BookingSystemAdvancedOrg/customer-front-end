@@ -85,6 +85,8 @@ function guestErrors(g: Guest): GuestErrors {
   return errors
 }
 
+export const HOLD_LET_GO_TEXT = 'Bordet hålls inte längre åt dig. Bekräfta det igen, dina uppgifter är kvar.'
+
 /** Stämmer mediafrågan? Utan matchMedia (tester, gamla webbvyer) räknas skärmen som smal. */
 function useMedia(query: string): boolean {
   return useSyncExternalStore(
@@ -249,11 +251,16 @@ export default function BokaBordPage() {
   // blivit en bokning.
   const holdRef = useRef<TableHold | null>(null)
   const expired = useRef(false)
+  /** Släppt när sidan lämnades (pagehide), tills gästen är tillbaka. */
+  const letGone = useRef(false)
+  /** Tillbaka på sidan: rulla till bordet när det visas igen. */
+  const returned = useRef(false)
   const onExpire = useRef<() => void>(() => {})
   useEffect(() => {
     holdRef.current = hold && !booked && !pending ? hold : null
     onExpire.current = () => {
-      if (expired.current || !hold) return
+      // letGone: redan släppt när sidan lämnades, och gästen är på väg tillbaka (onBack).
+      if (expired.current || !hold || letGone.current) return
       expired.current = true
       void releaseHold(location.locationId, hold).catch(() => undefined)
       restart(HOLD_EXPIRED_TEXT)
@@ -272,21 +279,49 @@ export default function BokaBordPage() {
     return () => window.clearInterval(timer)
   }, [deadline])
 
+  // Släppt när sidan lämnades: kommer gästen tillbaka (sidan sparad av
+  // webbläsaren) får bordet bekräftas igen. Uppgifterna ligger kvar.
+  const onBack = useRef<() => void>(() => {})
+  useEffect(() => {
+    onBack.current = () => {
+      if (!letGone.current) return
+      letGone.current = false
+      returned.current = true
+      // En nedräkning som gått ut under tiden får inte nollställa uppgifterna.
+      expired.current = true
+      setHold(null)
+      setDeadline(null)
+      setFormError(null)
+      setSlotNotice({ step: 'tables', text: HOLD_LET_GO_TEXT })
+      setRefresh((n) => n + 1)
+    }
+  })
+
   // Lämnar gästen sidan släpps borden direkt (annars när tiden gått ut).
   useEffect(() => {
     const letGo = () => {
       const h = holdRef.current
       if (h) void releaseHold(location.locationId, h, { keepalive: true }).catch(() => undefined)
       holdRef.current = null
+      return h
     }
-    window.addEventListener('pagehide', letGo)
+    const leave = () => {
+      if (letGo()) letGone.current = true
+    }
+    const back = (e: PageTransitionEvent) => {
+      if (e.persisted) onBack.current()
+    }
+    window.addEventListener('pagehide', leave)
+    window.addEventListener('pageshow', back)
     return () => {
-      window.removeEventListener('pagehide', letGo)
+      window.removeEventListener('pagehide', leave)
+      window.removeEventListener('pageshow', back)
       letGo()
     }
   }, [location.locationId])
 
-  const choosing = enabled && !booked && !pending
+  // Medan bordet hålls hämtas inget: listan saknar gästens eget bord, och valet skulle bytas mot ett annat.
+  const choosing = enabled && !booked && !pending && !hold
   useEffect(() => {
     if (!choosing) return
     const timer = window.setInterval(() => setTick((n) => n + 1), SLOTS_REFRESH_MS)
@@ -304,7 +339,8 @@ export default function BokaBordPage() {
         if (cancelled) return
         setFetched({ key: slotsKey, availability: a, error: null })
         const cur = latest.current
-        if (!cur.startTime) return
+        // Svaret kom efter att bordet börjat hållas: se choosing.
+        if (!cur.startTime || holdRef.current) return
         const still = a.slots.find((s) => s.startTime === cur.startTime)
         if (!still) {
           setStartTime(null)
@@ -409,6 +445,13 @@ export default function BokaBordPage() {
     justHeld.current = false
     void glideTo(headRef.current, { block: 'start' }).then(() => detailsHeadRef.current?.focus({ preventScroll: true }))
   }, [hold])
+
+  // Tillbaka från en annan sida: visa bordet som ska bekräftas igen.
+  useEffect(() => {
+    if (!returned.current || hold || !slot) return
+    returned.current = false
+    void glideTo(choiceRef.current, { block: wide ? 'nearest' : 'start' })
+  }, [hold, slot, wide])
 
   /** Klickeffekten på de valda borden och deras knapp i listan. */
   function celebrate(o: TableOption) {
@@ -516,6 +559,7 @@ export default function BokaBordPage() {
     setHolding(true)
     setFormError(null)
     setRestartNotice(null)
+    setSlotNotice(null)
     try {
       const held = await holdTables(location.locationId, {
         date,

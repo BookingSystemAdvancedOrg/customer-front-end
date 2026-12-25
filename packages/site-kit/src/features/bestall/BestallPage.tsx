@@ -13,6 +13,7 @@ import { FlowSteps } from '../../shared/FlowSteps'
 import { normalizePhone, validEmail } from '../boka/bookingApi'
 import { Plate } from '../../shared/Plate'
 import { useRequestId } from '../../shared/requestId'
+import { currentLang, language } from '../../shared/lang/languages'
 import {
   allergenText,
   DEFAULT_CATEGORIES,
@@ -698,7 +699,8 @@ function PickupOrder() {
       email: guest.email.trim(),
       ...(guest.notes.trim() ? { notes: guest.notes.trim() } : {}),
       ...(pickupAt ? { pickupAt } : {}),
-      language: 'sv' as const,
+      // SMS och mejl: svenska, annars engelska (API:t har bara de två).
+      language: language(currentLang()).messageLanguage,
       acceptTerms: true as const,
       ...(applied ? { discountCode: applied.code } : {}),
       ...(giftCardCode.trim() ? { giftCardCode: giftCardCode.trim() } : {}),

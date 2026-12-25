@@ -47,7 +47,10 @@ export function PaymentPrinting({ label = 'Skriver ut betalningen' }: { label?: 
 }
 
 /** Utskriften tills formuläret är klart, och efter SLOW_MS vad gästen kan göra. */
-export function PaymentLoading() {
+export function PaymentLoading({
+  label,
+  slowText = 'Betalningen tar ovanligt lång tid att ladda. Kontrollera anslutningen, eller ladda om sidan.',
+}: { label?: string; slowText?: string }) {
   const [slow, setSlow] = useState(false)
   useEffect(() => {
     const t = window.setTimeout(() => setSlow(true), SLOW_MS)
@@ -55,10 +58,10 @@ export function PaymentLoading() {
   }, [])
   return (
     <>
-      <PaymentPrinting />
+      <PaymentPrinting label={label} />
       {slow && (
         <p className="notice" role="status">
-          Betalningen tar ovanligt lång tid att ladda. Kontrollera anslutningen, eller ladda om sidan.
+          {slowText}
         </p>
       )}
     </>
