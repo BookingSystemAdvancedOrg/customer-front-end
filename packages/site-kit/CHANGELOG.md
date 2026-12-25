@@ -12,6 +12,14 @@ CSS variable or class name a site styles) is a major version.
 - Bookings past midnight: a booking that ends at midnight reads 22:00-00:00, not 22:00-23:59, when picking a table,
   paying, on the confirmation and on the booking page. Times that end after midnight (23:30-01:30) come from the API
   and need no change on the site.
+- Checkout: one step, "Dina uppgifter" (name, mobile, e-mail, the time and the terms, with wishes and gift card folded),
+  then payment. It was three steps ("Vem är du?", "Kvitto och önskemål", "Godkänn och betala"): a site's own browser test
+  that walks through them needs updating. The gift card field keeps its place in the page (`.checkout-form .order-fields`).
+- Ordering page: it notices by itself when ordering opens, pauses or closes and when a pickup time runs out (when the tab is
+  shown again and once a minute while it is visible, never during payment). The cart, the typed text and the focus stay.
+- A pickup time that the server refuses is changed on the same step, not back in the cart. A changed time is said until the
+  guest chooses, and a dish not served at the new time stays in the cart with a text instead of leaving the order.
+- A refused gift card code is said under the field.
 
 ## 0.16.0 (unreleased)
 
