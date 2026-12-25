@@ -9,6 +9,14 @@ CSS variable or class name a site styles) is a major version.
 Needs a backend whose ticket checkout accepts `replacesOrderId` (an older one refuses the field) and whose
 order status answers with `payment` while the payment is open (without it the page waits as before).
 
+- Catering offer: the total and the next step stand first, on a white receipt with the delivery, signing and
+  payment dates; a sticky bar on phones.
+- Catering request: packages are picked with "Välj" and a stepper that follows the guest count, errors stand
+  under their fields, a sticky price bar up to 1073 px, and no separate contact checkbox.
+- Event tickets: the button is always pressable and points at the first gap, with a sticky bar on phones. The
+  event list shows one white ticket per event, and the thank-you page has a receipt and a calendar file.
+- Gift card: a live preview of the card in the form and at payment, and a receipt on the thank-you page.
+- New `shared/StickyBar`; `AddToCalendar` takes an optional `fileName`.
 - Order status page: a guest who cancelled Swish or went back gets "Betalningen blev inte klar" and the form
   for the same payment, once two answers in a row say it is still open. No new order, no second gift card debit.
 - The unpaid takeaway order is remembered in the tab (`order-unpaid:{plats}`, on the cookie page), so a new

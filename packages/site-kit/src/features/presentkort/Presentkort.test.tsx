@@ -154,6 +154,25 @@ describe('PresentkortPage', () => {
     expect(sentIds()[1]).toBe(sentIds()[0])
   })
 
+  it('shows the card as it will be, and the corrected e-mail is what is sent', async () => {
+    vi.mocked(api.startCheckout).mockResolvedValue(CHECKOUT)
+    site(<PresentkortPage />)
+    const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    await screen.findByLabelText(/Din e-post/)
+    type(/Mottagarens namn/, 'Kim')
+    type(/Din e-post/, 'fel@example.se')
+    expect(screen.getByRole('group', { name: 'Så här ser presentkortet ut' })).toHaveTextContent('Till Kim')
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 250 kr' }))
+    expect(await screen.findByText('fel@example.se')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Ändra' }))
+    type(/Din e-post/, 'ratt@example.se')
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 250 kr' }))
+    expect(await screen.findByText('ratt@example.se')).toBeInTheDocument()
+    const [first, second] = vi.mocked(api.startCheckout).mock.calls.map(([, body]) => body)
+    expect(second.buyerEmail).toBe('ratt@example.se')
+    expect(second.purchaseId).not.toBe(first.purchaseId)
+  })
+
   it('stops the spinner and says so when confirmPayment itself throws', async () => {
     pay.stripe = Promise.resolve({})
     pay.confirmPayment.mockRejectedValue(new Error('IntegrationError'))
@@ -183,7 +202,9 @@ describe('PresentkortPage', () => {
     window.history.replaceState(null, '', '/presentkort?klart=1&payment_intent=pi_1&redirect_status=succeeded')
     window.sessionStorage.setItem('booqy-giftcard-purchase', JSON.stringify({ purchaseId: 'p', amountSek: 250, expiresAt: '2028-11-04T12:00:00Z' }))
     site(<PresentkortPage />)
-    expect(screen.getByText(/Presentkortet på 250 kr/)).toBeInTheDocument()
+    expect(screen.getByText('250 kr')).toBeInTheDocument()
+    expect(screen.getByText('Gäller till och med 4 nov 2028')).toBeInTheDocument()
+    expect(screen.getByText('Betalt')).toBeInTheDocument()
   })
 
   it('never thanks for a payment Stripe reports as failed', async () => {
@@ -238,7 +259,9 @@ describe('PresentkortPage', () => {
   it('tells where the code goes under the recipient e-mail field', async () => {
     site(<PresentkortPage />)
     const input = await screen.findByLabelText(/^Mottagarens e-post \(valfritt\)/)
-    expect(input).toHaveAccessibleDescription('Koden skickas dit.')
+    expect(input).toHaveAccessibleDescription('Tomt: koden kommer till dig.')
+    fireEvent.change(input, { target: { value: 'sara@example.se' } })
+    expect(input).toHaveAccessibleDescription('Koden skickas hit.')
   })
 })
 
