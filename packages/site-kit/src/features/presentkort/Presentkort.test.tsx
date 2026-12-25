@@ -83,6 +83,35 @@ describe('PresentkortPage', () => {
     scrollTo.mockRestore()
   })
 
+  describe('back from Klarna without paying (the page loads again)', () => {
+    const LEFT = { purchaseId: 'p1', amountSek: 500, expiresAt: '2028-11-04T12:00:00Z', left: { clientSecret: 'pi_1_secret', stripeAccount: 'acct_1' } }
+    const back = (status: string) => {
+      pay.stripe = Promise.resolve({ retrievePaymentIntent: async () => ({ paymentIntent: { status } }) })
+      api.rememberPurchase(LEFT)
+      return render(<WithSite config={{ ...siteConfig({ features: FEATURES }), stripe: { publishableKey: 'pk_test_1', accountId: null } }}><PresentkortPage /></WithSite>)
+    }
+
+    it('says nothing was charged and shows the same payment again', async () => {
+      back('requires_action')
+      expect(await screen.findByText('Betalningen blev inte klar och inget har dragits.')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Betala 500 kr' })).toBeInTheDocument()
+      expect(screen.queryByText(/Skickas till/)).toBeNull()
+      expect(api.rememberedPurchase()).not.toHaveProperty('left')
+    })
+
+    it('a payment that has expired: the message and the form with the same amount', async () => {
+      back('canceled')
+      expect(await screen.findByText('Betalningen blev inte klar och inget har dragits.')).toBeInTheDocument()
+      expect(await screen.findByRole('tab', { name: '500 kr' })).toHaveAttribute('aria-selected', 'true')
+    })
+
+    it('a payment that went through is thanked for, never offered again', async () => {
+      back('succeeded')
+      expect(await screen.findByRole('heading', { name: 'Tack för köpet!' })).toBeInTheDocument()
+      expect(screen.queryByText(/inget har dragits/)).toBeNull()
+    })
+  })
+
   it('shows the custom amount field only for Eget belopp and refuses an amount outside the limits', async () => {
     site(<PresentkortPage />)
     await screen.findByRole('tab', { name: '250 kr' })

@@ -33,6 +33,7 @@ import {
   MAX_QUANTITY,
   NOTES_MAX,
   clearCart,
+  clock,
   closedMessage,
   createOrder,
   MENU_ITEM_REMOVED,
@@ -42,7 +43,9 @@ import {
   knownOrderError,
   kronor,
   loadCart,
+  loadPickup,
   loadLineNotes,
+  leftOrderState,
   loadUnpaid,
   mergeLineNotes,
   openingText,
@@ -54,7 +57,9 @@ import {
   orderErrorMessage,
   rememberToken,
   saveCart,
+  savePickup,
   saveUnpaid,
+  servedAt,
   stepQuantity,
   vatBreakdown,
   vatRate,
@@ -66,6 +71,7 @@ import type { CodeTerms } from '../erbjudande/offerApi'
 import { useStickyCart } from '../../shared/useStickyCart'
 import { PaymentPanel, SecureNote } from '../../shared/payment/PaymentTicket'
 import type { PayStatus } from '../../shared/payment/PaymentTicket'
+import { NOT_PAID_TEXT, useRestored } from '../../shared/payment/leftPayment'
 import { offeredMethods, redirectNote } from '../../shared/payment/checkout'
 import type { PayOutcome } from '../../shared/payment/checkout'
 import { GuestDataNotice } from '../../shared/GuestDataNotice'
@@ -74,6 +80,7 @@ import type { ConsentChoice } from '../../shared/MarketingConsent'
 import { SkelDishes } from '../../shared/Skeleton'
 import { formatPhoneNational } from '../../shared/phone'
 import { BackButton } from '../../shared/BackButton'
+import { Select } from '../../shared/Select'
 
 const STEPS = [{ label: 'Varukorg' }, { label: 'Dina uppgifter' }, { label: 'Betala' }, { label: 'Klart' }]
 
@@ -138,14 +145,12 @@ export default function BestallPage() {
   return isTableQrLink(search) ? <KassanPage /> : <PickupOrder />
 }
 
-/** Rätter utanför sina serveringstider kan aldrig läggas i en beställning nu. */
-const orderableNow = (items: PublicMenuItem[]) => items.filter((d) => d.availableNow !== false)
-
 /**
  * Beställ mat för avhämtning: gästen väljer rätter (1-20 av varje), fyller i
  * namn, mobil och e-post och betalar här på sidan (steg 3: kvittot med
  * Stripes formulär i sajtens tryck, shared/payment), och får ett sms när
- * maten är klar. Varukorgen sparas i fliken tills betalningen gått igenom,
+ * maten är klar. Hämtas så snart som möjligt eller en vald tid senare i dag
+ * (ordering.pickupTimes), även innan det öppnar. Varukorgen sparas i fliken tills betalningen gått igenom,
  * så den finns kvar om gästen går tillbaka och ändrar.
  */
 function PickupOrder() {
@@ -158,7 +163,27 @@ function PickupOrder() {
 
   const [ordering, setOrdering] = useState<OrderingState | null>(null)
   const [stateError, setStateError] = useState<string | null>(null)
-  const [menu, setMenu] = useState<PublicMenuItem[] | null>(null)
+  const [allDishes, setAllDishes] = useState<PublicMenuItem[] | null>(null)
+  // Vald hämtningstid; '' = så snart som möjligt. Gäller bara så länge servern erbjuder den.
+  const [wantedAt, setWantedAt] = useState(() => loadPickup(locationId))
+  useEffect(() => savePickup(locationId, wantedAt), [locationId, wantedAt])
+  const timeZone = location.timezone
+  const open = Boolean(ordering?.open && ordering.pickup)
+  const times = useMemo(() => (ordering?.pickup && ordering.pickupTimes) || [], [ordering])
+  const pickupAt = times.includes(wantedAt) ? wantedAt : open ? '' : times[0] ?? ''
+  const canOrder = open || Boolean(pickupAt)
+  // Tiden gästen valde erbjuds inte längre (t.ex. efter en omladdning): säg det, byt aldrig tid i tysthet.
+  const lostText = ordering && canOrder && wantedAt && wantedAt !== pickupAt
+    && !times.some((at) => clock(at, timeZone) === clock(wantedAt, timeZone))
+    ? `Kl. ${clock(wantedAt, timeZone)} går inte att välja längre. Nu hämtas maten ${pickupAt ? `kl. ${clock(pickupAt, timeZone)}` : 'så snart som möjligt'}.`
+    : null
+  /** Tiderna gästen kan välja mellan, "så snart som möjligt" ('') först när det är öppet. */
+  const choices = useMemo(() => (open || !times.length ? ['', ...times] : times), [open, times])
+  // Rätter som inte serveras vid någon av tiderna kan aldrig beställas och visas inte.
+  const menu = useMemo(
+    () => allDishes && allDishes.filter((d) => choices.some((at) => servedAt(d, at, timeZone))),
+    [allDishes, choices, timeZone],
+  )
   useKeepTerms((menu ?? []).map((d) => d.name))
   const [categories, setCategories] = useState<MenuCategoryEntry[]>(DEFAULT_CATEGORIES)
   /** Rätten i rutan och knappen som öppnade den; `edit` är raden i varukorgen som ändras. */
@@ -191,6 +216,8 @@ function PickupOrder() {
   const [payment, setPayment] = useState<OrderCreated | null>(null)
   const [payStatus, setPayStatus] = useState<PayStatus>({ ready: false, busy: false, paid: false })
   const [checkout, setCheckout] = useState<Step>('cart')
+  // Gästen kom tillbaka från Klarna eller banken utan att betala.
+  const [notPaid, setNotPaid] = useState(false)
   const titleRef = useRef<HTMLHeadingElement>(null)
   const stepMoved = useRef(false)
   const headRef = useRef<HTMLDivElement>(null)
@@ -218,7 +245,7 @@ function PickupOrder() {
     getPublicMenuWithCategories(locationId)
       .then((res) => {
         if (cancelled) return
-        setMenu(orderableNow(res.items))
+        setAllDishes(res.items)
         setCategories(res.categories)
       })
       .catch(() => !cancelled && setLoadError(true))
@@ -231,7 +258,7 @@ function PickupOrder() {
   function retryLoad() {
     setLoadError(false)
     setStateError(null)
-    setMenu(null)
+    setAllDishes(null)
     setAttempt((n) => n + 1)
   }
 
@@ -274,7 +301,13 @@ function PickupOrder() {
     lines.reduce((n, l) => n + (l.dish.menuItemId === menuItemId ? l.quantity : 0), 0)
   // Servern prövar beloppet före rabatten.
   const tooLarge = subtotal > MAX_ORDER_ORE
-  const open = Boolean(ordering?.open && ordering.pickup)
+  /** Tiden rätten får: den valda, annars den första då den serveras. */
+  const timeFor = (dish: PublicMenuItem) =>
+    (servedAt(dish, pickupAt, timeZone) ? pickupAt : choices.find((at) => servedAt(dish, at, timeZone)) ?? pickupAt)
+  const unserved = lines.find((l) => !servedAt(l.dish, pickupAt, timeZone))
+  const unservedText = canOrder && unserved
+    ? `${unserved.dish.name} serveras inte ${pickupAt ? `kl. ${clock(pickupAt, timeZone)}` : 'just nu'}. Välj en annan tid eller ta bort rätten.`
+    : null
   const count = lines.reduce((n, l) => n + l.quantity, 0)
   // Utan rätter finns bara brickan.
   const step: Step = lines.length ? checkout : 'cart'
@@ -489,7 +522,7 @@ function PickupOrder() {
   function next(e: FormEvent) {
     e.preventDefault()
     if (step === 'confirm') return void submit()
-    if (!lines.length || tooLarge || !open) return
+    if (!lines.length || tooLarge || !canOrder || unservedText) return
     const fault = firstFault(stepErrors(step, guest))
     if (fault) return markFields(fault)
     go(STEP_ORDER[STEP_ORDER.indexOf(step) + 1])
@@ -504,8 +537,51 @@ function PickupOrder() {
     saveUnpaid(locationId, order)
   }
 
+  const payBusy = payStatus.busy
+  const paying = useRef(false)
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
+  /**
+   * Tillbaka från Klarna eller banken: betald går vidare till statussidan,
+   * obetald får veta att inget har dragits. Svaret tar några sekunder: har
+   * gästen hunnit betala igen eller göra en ny beställning gäller det inte längre.
+   */
+  function checkLeft(order: UnpaidOrder) {
+    void leftOrderState(locationId, order).then((state) => {
+      if (!mounted.current) return
+      if (state === 'paid') return navigate(`/bestallning/${encodeURIComponent(locationId)}/${encodeURIComponent(order.orderId)}`, { replace: true })
+      if (paying.current || unpaid.current?.orderId !== order.orderId) return
+      keepUnpaid({ ...order, left: undefined })
+      setNotPaid(state === 'unpaid')
+    })
+  }
+
+  // Sidan öppnades på nytt (varukorgen ligger kvar i fliken) ...
+  useEffect(() => {
+    if (storedUnpaid?.left) checkLeft(storedUnpaid)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  // ... eller visades igen ur webbläsarens minne, mitt i betalsteget.
+  useRestored(() => {
+    if (unpaid.current?.left) checkLeft(unpaid.current)
+  })
+  useEffect(() => {
+    paying.current = payBusy
+    if (!payment || !unpaid.current || Boolean(unpaid.current.left) === payBusy) return
+    if (payBusy) setNotPaid(false)
+    keepUnpaid({ ...unpaid.current, left: payBusy || undefined })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [payBusy, payment])
+
   async function submit() {
     fail(null)
+    setNotPaid(false)
     if (!lines.length) return fail('Lägg till något från menyn först.')
     const gap = firstGap(guest)
     if (gap) {
@@ -526,6 +602,7 @@ function PickupOrder() {
       phone: guest.phone.trim(),
       email: guest.email.trim(),
       ...(guest.notes.trim() ? { notes: guest.notes.trim() } : {}),
+      ...(pickupAt ? { pickupAt } : {}),
       language: 'sv' as const,
       acceptTerms: true as const,
       ...(applied ? { discountCode: applied.code } : {}),
@@ -575,6 +652,15 @@ function PickupOrder() {
         setPaidOrderId(previous.orderId)
       }
       if (err instanceof Error && /^discount_/.test(err.message)) setCode(null)
+      if (err instanceof Error && ['pickup_time_unavailable', 'ordering_closed', 'ordering_paused'].includes(err.message)) {
+        // Tiden har passerat eller köket har stängt eller pausat: hämta läget igen, så att gästen kan välja en ny tid.
+        const fresh = await getOrdering(locationId).catch(() => null)
+        if (fresh) setOrdering(fresh)
+        if (pickupAt || fresh?.pickupTimes?.length) {
+          go('cart')
+          fail(orderErrorMessage(err))
+        }
+      }
       if (err instanceof Error && (err.message === 'menu_item_unavailable' || /^option_/.test(err.message))) {
         // En rätt har gått ut eller stängts av sedan menyn hämtades: hämta om
         // menyn så att rätten försvinner ur varukorgen.
@@ -582,8 +668,8 @@ function PickupOrder() {
         // den neutrala texten.
         await getPublicMenuWithCategories(locationId)
           .then(({ items: fetched, categories: fresh }) => {
-            const items = orderableNow(fetched)
-            setMenu(items)
+            const items = fetched.filter((d) => servedAt(d, pickupAt, timeZone))
+            setAllDishes(fetched)
             setCategories(fresh)
             const dishes = new Map(items.map((d) => [d.menuItemId, d]))
             const keep = (key: string) => {
@@ -611,6 +697,8 @@ function PickupOrder() {
    * nekat betalsätt har kvar maten.
    */
   const done = useCallback((order: OrderCreated, outcome: PayOutcome = 'paid') => {
+    // Statussidan följer betalningen nu, så nästa besök här ska inte fråga om den.
+    if (unpaid.current) saveUnpaid(locationId, { ...unpaid.current, left: undefined })
     if (outcome === 'paid') {
       clearCart(locationId)
       setLineNotes({})
@@ -636,15 +724,41 @@ function PickupOrder() {
     rate: vatRate(Boolean(l.dish.alcohol), 'pickup'),
     total: (applied ? discounted(l.unit, applied.percent) : l.unit) * l.quantity,
   })))
-  const place = `Hämtas hos ${config.tenant.name}${location.name ? `, ${location.name}` : ''}`
+  const place = `Hämtas ${pickupAt ? `${clock(pickupAt, timeZone)} ` : ''}hos ${config.tenant.name}${location.name ? `, ${location.name}` : ''}`
   // Tiden till maten är klar lovas bara medan det går att beställa.
   const prep = open ? ordering?.prepMinutes : undefined
-  const ready = prep ? <div className="sum-ready"><dt>Klar ca</dt><dd>{prep} min efter betalning</dd></div> : null
+  const ready = pickupAt
+    ? <div className="sum-ready"><dt>Hämtas</dt><dd>{clock(pickupAt, timeZone)}</dd></div>
+    : prep ? <div className="sum-ready"><dt>Klar ca</dt><dd>{prep} min efter betalning</dd></div> : null
+  /** Raden i brickan: så snart som möjligt eller en tid senare i dag. */
+  const pickupRow = times.length > 0 && (
+    <div className="cart-pickup">
+      <span id="order-pickup">Hämtas</span>
+      <Select
+        value={pickupAt}
+        onChange={(at) => { fail(null); setWantedAt(at) }}
+        aria-labelledby="order-pickup"
+        aria-describedby={unservedText ? 'order-unserved' : undefined}
+        aria-invalid={unservedText ? true : undefined}
+        align="end"
+        minListWidth={330}
+        options={choices.map((at) => ({
+          value: at,
+          label: at ? clock(at, timeZone) : `Så snart som möjligt${prep ? ` · ca ${prep} min` : ''}`,
+        }))}
+      />
+    </div>
+  )
   // Räknat när svaret kom: en sida som stått öppen får inte byta "öppnar 12:00" mot "sista beställning har passerat".
   const opening = useMemo(() => (ordering?.reason === 'closed' ? openingText(location) : null), [ordering, location])
-  const closedText = !ordering || open ? null
+  const closedText = !ordering || canOrder ? null
     : ordering.open && !ordering.pickup ? 'Avhämtning går inte att beställa online just nu.'
       : opening || closedMessage(ordering, formatPhoneNational(info.phone))
+
+  // Stängt eller pausat just nu, men det går att beställa till senare i dag.
+  const laterText = ordering && !open && times.length
+    ? `${ordering.reason === 'paused' ? 'Köket har fullt upp just nu. ' : ''}Beställ nu och hämta från ${clock(times[0], timeZone)}.`
+    : null
 
   /** Sammanfattningen till höger (och i "Visa beställning" på mobilen). */
   const summary = (
@@ -683,7 +797,7 @@ function PickupOrder() {
     const title = payment ? 'Betala' : STEP_TITLE[step]
     // Stripe har tagit emot betalningen (betald eller behandlas): ingen knapp, ingen väg tillbaka.
     const payDone = payStatus.paid || Boolean(payStatus.processing)
-    const ctaDisabled = payment ? !payStatus.ready || payStatus.busy : !open || busy || tooLarge
+    const ctaDisabled = payment ? !payStatus.ready || payStatus.busy : !canOrder || busy || tooLarge || Boolean(unservedText)
     const cta = payment
       ? payStatus.busy ? <><span className="spinner" aria-hidden="true" />Betalar…</> : `Betala ${kronor(payTotal)}`
       : step === 'confirm'
@@ -726,11 +840,12 @@ function PickupOrder() {
                   <div className="checkout-card checkout-card--facts">
                     <p className="checkout-fact-strong" translate="no">{guest.name}</p>
                     <p translate="no" dir="ltr">{formatPhoneNational(guest.phone)} · {guest.email}</p>
-                    <p>{place}{prep ? ` · klar ca ${prep} min efter betalning` : ''}</p>
+                    <p>{place}{prep && !pickupAt ? ` · klar ca ${prep} min efter betalning` : ''}</p>
                   </div>
                 </section>
                 <section className="checkout-block" aria-labelledby="checkout-pay">
                   <h2 id="checkout-pay" className="checkout-sub">Betala med</h2>
+                  {notPaid && <p className="notice" role="status">{NOT_PAID_TEXT}</p>}
                   <PaymentPanel
                     publishableKey={config.stripe.publishableKey}
                     stripeAccount={payment.stripeAccount ?? ''}
@@ -870,7 +985,7 @@ function PickupOrder() {
         {crumbs}
       </section>
 
-      {cancelledOrder && (
+      {(cancelledOrder || notPaid) && (
         <p className="notice" role="status">
           Betalningen avbröts - inget har dragits. Din varukorg finns kvar.
         </p>
@@ -891,9 +1006,9 @@ function PickupOrder() {
           </span>
         </div>
       )}
-      {closedText && (
+      {(closedText ?? laterText) && (
         <p className="notice" role="status">
-          {closedText}
+          {closedText ?? laterText}
         </p>
       )}
       {ordering?.open && ordering.lastOrderAt && (
@@ -928,6 +1043,10 @@ function PickupOrder() {
                   const quantity = hasOptions ? inCart(dish.menuItemId) : cart[dish.menuItemId] ?? 0
                   const blocked = dish.alcohol
                   const allergens = allergenText(dish.allergens)
+                  // Serveras rätten inte vid den valda tiden väljer knappen en tid då den gör det.
+                  const at = timeFor(dish)
+                  const otherTime = canOrder && at !== pickupAt
+                  const when = at ? clock(at, timeZone) : 'nu'
                   return (
                     <li className={`dish dish--order dish--sheet${quantity ? ' is-in-cart' : ''}`} key={dish.menuItemId} data-dish={dish.menuItemId}>
                       <Plate src={menuImageUrl(dish.imageKey)} position={menuImagePosition(dish.imageFocus)} name={dish.name} />
@@ -945,17 +1064,26 @@ function PickupOrder() {
                       <div className="dish-action">
                         {blocked ? (
                           <span className="order-no-pickup">Ej för avhämtning</span>
+                        ) : otherTime && !quantity ? (
+                          <button type="button" className="btn-secondary dish-time" aria-label={`Hämta ${when} och lägg till ${dish.name}`}
+                            onClick={(e) => {
+                              if (hasOptions) return setPicking({ dish, from: e.currentTarget })
+                              setWantedAt(at)
+                              add(dish.menuItemId, e.currentTarget)
+                            }}>
+                            {`Välj ${when}`}
+                          </button>
                         ) : hasOptions ? (
                           <span className="dish-option-action">
                             {quantity > 0 && <span className="dish-option-count">{quantity} i brickan</span>}
-                            <button type="button" className="add-btn" disabled={!open}
+                            <button type="button" className="add-btn" disabled={!canOrder}
                               aria-label={`Välj tillval och lägg till ${dish.name}`}
                               onClick={(e) => setPicking({ dish, from: e.currentTarget })}>
                               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                             </button>
                           </span>
                         ) : quantity === 0 ? (
-                          <button type="button" className="add-btn" disabled={!open}
+                          <button type="button" className="add-btn" disabled={!canOrder}
                             aria-label={`Lägg till ${dish.name}`} onClick={(e) => add(dish.menuItemId, e.currentTarget)}>
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                           </button>
@@ -992,9 +1120,12 @@ function PickupOrder() {
           </div>
 
           {lines.length === 0 ? (
+            <>
+            {pickupRow}
             <p className="cart-empty">
               {closedText ? `Brickan är tom. ${closedText}${/[.!]$/.test(closedText) ? '' : '.'}` : 'Brickan är tom. Tryck på + vid en rätt, så hamnar den här.'}
             </p>
+            </>
           ) : (
           <form className="order-form" onSubmit={next} noValidate>
             <div className="checkout-step">
@@ -1045,7 +1176,9 @@ function PickupOrder() {
                     <span>-{kronor(subtotal - total)}</span>
                   </div>
                 )}
-                {ready && <dl className="cart-ready">{ready}</dl>}
+                {pickupRow || (ready && <dl className="cart-ready">{ready}</dl>)}
+                {lostText && !error && <p className="field-error" role="alert">{lostText}</p>}
+                {unservedText && <p className="field-error" id="order-unserved" role="alert">{unservedText}</p>}
                 <div className="cart-total">
                   <span>Totalt</span>
                   <span>
@@ -1096,7 +1229,7 @@ function PickupOrder() {
             )}
             </div>
             <div className="checkout-actions">
-              <button type="submit" className="btn-primary checkout-next" disabled={!open || tooLarge}>
+              <button type="submit" className="btn-primary checkout-next" disabled={!canOrder || tooLarge || Boolean(unservedText)}>
                 Till kassan · {kronor(total)}
               </button>
             </div>
@@ -1120,15 +1253,20 @@ function PickupOrder() {
           open={picking !== null}
           dish={sheet.shown.dish}
           {...(sheet.shown.edit ? { saving: true, ...editing(sheet.shown.edit) } : {})}
-          canOrder={open}
-          closed={closedText ?? stateError}
+          canOrder={canOrder}
+          closed={closedText ?? stateError ?? (canOrder && timeFor(sheet.shown.dish) !== pickupAt
+            ? `Hämtas ${timeFor(sheet.shown.dish) ? clock(timeFor(sheet.shown.dish), timeZone) : 'så snart som möjligt'}, då rätten serveras.`
+            : null)}
           onClose={() => setPicking(null)}
           onSubmit={(picks, quantity) => {
             const { dish, from, edit } = sheet.shown!
             setPicking(null)
             const key = lineKey(dish.menuItemId, picks)
             if (edit) saveLine(edit, key, quantity)
-            else add(key, from, quantity)
+            else {
+              setWantedAt(timeFor(dish))
+              add(key, from, quantity)
+            }
           }}
         />
       )}

@@ -4,6 +4,18 @@ All notable changes to `@booqy/site-kit`. Semver: removing or renaming
 anything exported from `index.ts`, `testing.ts` or `styles.css` (including a
 CSS variable or class name a site styles) is a major version.
 
+## 0.16.0 (unreleased)
+
+- Order status: an order partly paid with a gift card shows what the gift card and the card paid, and a cancelled one says what goes back to each (`GuestOrder.giftCard`; an API without it keeps the old text).
+- A guest who comes back from Klarna or the bank with the browser's Back button is told that nothing was charged, on orders, gift cards and tickets, only after Stripe or the API has confirmed it. The cart stays; a gift card or ticket payment opens again (tickets while the seats are held).
+- `/ko` says that the restaurant is closed and when it opens, instead of that every table is taken. Closed for the day (or longer): a link to book instead of the queue.
+- The gift card, balance, queue and event pages use the site's own colours, corners and fonts: the `--bq-*` tokens follow `--accent`, `--surface`, `--r-*` and `--font`.
+- At least 44 px to tap on phones: dish names, gift card amounts, catering portions.
+- Table plan: a table's accessible name contains the text written on it (2D and 3D).
+- Book a table on a computer: the plan panel always fits the window with its legend, and its top no longer slides under the header after a time is chosen.
+- The chosen menu category and the 2D/3D choice are clear in dark mode.
+- A Swedish meta description per page. A site's own description still wins.
+
 ## 0.15.1 (unreleased)
 
 - Event tickets and gift cards: the payment step starts at its heading (what is bought, how long the seats are held).
@@ -18,6 +30,9 @@ CSS variable or class name a site styles) is a major version.
 - Cart: 44 px stepper, "Ändra" for options (two equal lines merge and keep both allergy texts), "Till kassan · 390 kr",
   "Klar ca" and when ordering opens. Checkout errors stand under their fields, all at once.
 - Order status page: the status is the heading, then the time, "Visa vägen" or "Försök betala igen".
+- Pickup later the same day: "Hämtas" in the cart (`ordering.pickupTimes`, `pickupAt` on the order), also before
+  opening and while the kitchen has paused. A dish served at other times moves the time with it. An older backend
+  sends no times and everything is as before.
 - "Allergi? Fråga oss." when a dish has no allergen answer (`allergensNone` from the menu, optional).
 
 Needs a backend whose ticket checkout accepts `replacesOrderId` (an older one refuses the field) and whose

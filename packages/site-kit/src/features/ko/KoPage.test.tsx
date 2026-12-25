@@ -1,10 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WithSite } from '../../test/siteFixture'
 import { siteConfig } from '../../test/siteData'
 import KoPage from './KoPage'
 import * as api from './koApi'
 import { ApiError } from '../../shared/api'
+import type { BusinessHours } from '../../shared/locationApi'
+import type { SpecialDay } from '../../shared/site'
 
 vi.mock('./koApi', async (orig) => ({
   ...(await orig<typeof import('./koApi')>()),
@@ -13,8 +15,10 @@ vi.mock('./koApi', async (orig) => ({
 
 const FEATURES = { reservations: true, ordering: true, catering: false, terminal: false, waitlist: true }
 
-function page(publicJoin = true, features: Record<string, boolean> = FEATURES) {
+function page(publicJoin = true, features: Record<string, boolean> = FEATURES, hours?: BusinessHours, specialDays?: SpecialDay[]) {
   const config = siteConfig({ features })
+  if (hours) config.locations[0].businessHours = hours
+  if (specialDays) config.locations[0].specialDays = specialDays
   config.locations[0].waitlist = { publicJoin }
   return render(<WithSite config={config}><KoPage /></WithSite>)
 }
@@ -23,9 +27,45 @@ beforeEach(() => {
   vi.clearAllMocks()
   window.localStorage.clear()
   window.location.hash = ''
+  // En måndag kl. 13 i Stockholm: öppet (11-22 alla dagar).
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-19T11:00:00Z') })
 })
+afterEach(() => vi.useRealTimers())
 
 describe('KoPage', () => {
+  it('open: says that every table is taken', () => {
+    page()
+    expect(screen.getByText(/^Alla bord hos/)).toBeInTheDocument()
+  })
+
+  it('before opening: says it is closed and when it opens, and the guest can queue already', () => {
+    vi.setSystemTime(new Date('2026-10-19T06:00:00Z'))
+    page()
+    expect(screen.getByText(/är stängt just nu\. Öppnar 11:00\. Ställ dig i kö redan nu/)).toBeInTheDocument()
+    expect(screen.queryByText(/Alla bord/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Ställ mig i kö' })).toBeInTheDocument()
+  })
+
+  it('closed for the day: says when it opens and offers a booking, not the queue of today', () => {
+    vi.setSystemTime(new Date('2026-10-19T21:00:00Z'))
+    page()
+    expect(screen.getByText(/är stängt just nu\. Öppnar i morgon 11:00\.$/)).toBeInTheDocument()
+    expect(screen.queryByText(/Alla bord/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Ställ mig i kö' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Boka bord' })).toHaveAttribute('href', '/boka-bord')
+  })
+
+  it('closed for longer than a week: says closed, not that every table is taken', () => {
+    page(true, FEATURES, undefined, Array.from({ length: 10 }, (_, i) => ({ date: `2026-10-${19 + i}`, kind: 'closed' as const })))
+    expect(screen.getByText(/är stängt just nu\.$/)).toBeInTheDocument()
+    expect(screen.queryByText(/Alla bord/)).toBeNull()
+  })
+
+  it('without opening hours it never says closed', () => {
+    page(true, FEATURES, {})
+    expect(screen.getByText(/^Alla bord hos/)).toBeInTheDocument()
+  })
+
   it('says there is no queue when public join is off', () => {
     page(false)
     expect(screen.getByText(/har ingen kö via hemsidan/)).toBeInTheDocument()

@@ -114,6 +114,40 @@
 .cart-ready { margin: 0; font-size: 14.5px; }
 .cart-ready dd { margin: 0; }
 
+/* Hämtas: så snart som möjligt eller en tid senare i dag. */
+.cart-pickup {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14.5px;
+}
+
+.cart-pickup .combo {
+  flex: 1 1 auto;
+  max-width: 300px;
+  font-weight: 600;
+}
+
+/* Telefon: hela "Så snart som möjligt · ca 20 min" får plats under etiketten. */
+@media (max-width: 599px) {
+  .cart-pickup {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .cart-pickup .combo { max-width: none; }
+  .cart-pickup .combo-value { white-space: normal; }
+}
+
+/* Rätten serveras inte vid den valda tiden: knappen väljer en tid då den gör det. */
+.dish-action .dish-time {
+  min-height: 44px;
+  padding-inline: 14px;
+  white-space: nowrap;
+}
+
 /* Beställ: hela raden öppnar rätten; + och stegaren ligger ovanpå. */
 .dish--order .dish-action {
   position: relative;

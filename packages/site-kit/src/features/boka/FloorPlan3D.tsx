@@ -327,7 +327,7 @@ export function FloorPlan3D({
                     )}
                     <div className="f3d-table-top">
                       <span className="f3d-table-label-wrap">
-                        <span className="f3d-table-label">{label}</span>
+                        <span className="f3d-table-label">{label}</span>{' '}
                         <span className="f3d-table-seats">{c.badge}</span>
                       </span>
                     </div>

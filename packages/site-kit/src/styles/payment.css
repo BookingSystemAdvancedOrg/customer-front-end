@@ -194,6 +194,17 @@
   text-align: end;
 }
 
+/* Vad presentkortet och kortet betalade, under summan. */
+.order-paid-part {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pay-ticket,
   .pay-element.is-ready {
