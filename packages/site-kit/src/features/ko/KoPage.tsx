@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Bar, Button, Printing } from '@booqy/brand'
 import './ko.css'
@@ -39,7 +39,7 @@ function message(err: unknown, fallback: string): string {
 
 /** /ko och /ko#<token>: ställ dig i kö, se din plats, ta bordet eller lämna kön. */
 export default function KoPage() {
-  const { config, location } = useSite()
+  const { config, location, setLocationId } = useSite()
   const { phone } = useLocationInfo()
   const [leaving, setLeaving] = useState(false)
   const fromHash = typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : ''
@@ -51,16 +51,31 @@ export default function KoPage() {
   // Statusen gick inte att hämta (nät, 429, 5xx): gästen får försöka igen i stället för anmälan.
   const [loadFailed, setLoadFailed] = useState(false)
 
+  // Länken hör inte till någon plats i kön längre (404).
+  const [gone, setGone] = useState(false)
+  const hasQueue = Boolean(config.tenant.features?.waitlist)
+  // Svar kan komma i fel ordning: ett äldre än det senast visade kastas, och
+  // alla svar om en plats som gästen har släppt.
+  const asked = useRef(0)
+  const shown = useRef(0)
+
   const refresh = useCallback(async () => {
     if (!token) return
+    const n = ++asked.current
     try {
-      setStatus(await queueStatus(token))
+      const next = await queueStatus(token)
+      if (n < shown.current) return
+      shown.current = n
+      setStatus(next)
       setLoadFailed(false)
     } catch (err) {
+      if (n < shown.current) return
       if (err instanceof ApiError && err.status === 404) {
+        shown.current = ++asked.current
         storeToken(location.locationId, null)
         setToken(null)
         setStatus(null)
+        setGone(true)
       } else {
         setLoadFailed(true)
       }
@@ -68,27 +83,41 @@ export default function KoPage() {
   }, [token, location.locationId])
 
   useEffect(() => {
-    if (!token) return
+    if (!token || !hasQueue) return
     storeToken(location.locationId, token)
     void refresh()
     const timer = window.setInterval(() => void refresh(), REFRESH_MS)
     return () => window.clearInterval(timer)
-  }, [token, refresh, location.locationId])
+  }, [token, refresh, location.locationId, hasQueue])
 
   // Länken i sms:et (token) gäller även när restaurangen bara lägger till gäster själv:
   // 'publicJoin' styr om man får ställa sig i kö på sajten, inte om man får se sin plats.
-  const publicJoin = location.waitlist?.publicJoin
-  if (!config.tenant.features?.waitlist || (!token && !publicJoin)) {
+  if (!hasQueue || (!token && !location.waitlist?.publicJoin)) {
     return (
       <section className="page-hero page-prose ko-page" data-bq-theme="restaurant">
         <h1>Kö</h1>
-        <p>{`${location.name} har ingen kö via hemsidan just nu.`} <Link to="/boka-bord">Boka bord</Link>{phone ? <> eller ring <PhoneLink phone={phone} />.</> : '.'}</p>
+        <p>{gone ? 'Din plats i kön finns inte längre. Fråga personalen.' : `${location.name} har ingen kö via hemsidan just nu.`}</p>
+        {config.tenant.features?.reservations ? <p><Link to="/boka-bord">Boka bord</Link></p> : null}
+        {phone ? <p>Ring <PhoneLink phone={phone} /></p> : null}
       </section>
     )
   }
 
+  // Länken kan gälla en annan av restaurangens platser än den som är vald på sajten.
+  const queueAt = !status || location.name === status.locationName
+    ? location
+    : config.locations.find((l) => l.name === status.locationName) ?? location
+
   function joinAgain() {
+    // Ett erbjudande som just gått ut kan stå öppet hos servern en stund till
+    // och skulle neka samma nummer. Är det redan stängt gör anropet inget.
+    if (token && status?.status === 'expired') void leaveQueue(token).catch(() => {})
+    shown.current = ++asked.current
     storeToken(location.locationId, null)
+    if (queueAt.locationId !== location.locationId) {
+      storeToken(queueAt.locationId, null)
+      setLocationId(queueAt.locationId)
+    }
     window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
     setToken(null)
     setStatus(null)
@@ -111,7 +140,7 @@ export default function KoPage() {
   }
 
   if (token && status) {
-    const offered = status.status === 'offered' && status.offer
+    const offered = status.status === 'offered' && !booked && status.offer
     const done = status.status !== 'waiting' && status.status !== 'offered'
     return (
       <section className="page-hero page-prose ko-page" data-bq-theme="restaurant" aria-live="polite">
@@ -126,7 +155,7 @@ export default function KoPage() {
         {status.status === 'seated' ? <p>Du har fått ett bord. Välkommen!</p> : null}
         {status.status === 'expired' ? <p>{ERRORS.hold_expired}</p> : null}
         {status.status === 'left' || status.status === 'removed' ? <p>Du står inte längre i kön.</p> : null}
-        {error ? <Bar variant="banner" tone="danger">{error}</Bar> : null}
+        {error && !done ? <Bar variant="banner" tone="danger">{error}</Bar> : null}
         {status.status === 'waiting' || offered ? (
           <Bar variant="action" label="Din plats i kön">
             {offered && !leaving ? (
@@ -148,7 +177,9 @@ export default function KoPage() {
             )}
           </Bar>
         ) : null}
-        {done && publicJoin ? <Button variant="primary" onClick={joinAgain}>Ställ dig i kö igen</Button> : null}
+        {done && queueAt.waitlist?.publicJoin ? (
+          <Button variant={status.status === 'booked' || status.status === 'seated' ? 'secondary' : 'primary'} onClick={joinAgain}>Ställ dig i kö igen</Button>
+        ) : null}
       </section>
     )
   }
@@ -171,8 +202,7 @@ export default function KoPage() {
     )
   }
 
-  // setStatus(null): ett sent svar om den förra platsen får inte visas som den nya.
-  return <JoinForm onJoined={(t) => { window.location.hash = t; setStatus(null); setToken(t) }} />
+  return <JoinForm onJoined={(t) => { window.location.hash = t; setToken(t) }} />
 }
 
 function JoinForm({ onJoined }: { onJoined: (token: string) => void }) {

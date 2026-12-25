@@ -9,7 +9,8 @@ CSS variable or class name a site styles) is a major version.
 - Queue: the SMS link (`/ko#<token>`) works also when the restaurant takes no sign-ups from the website. A site must
   register the `/ko` route whenever the plan has the queue (`features.waitlist`), not only with `publicJoin`.
 - Queue: a guest who has been offered a table can leave the queue. After leaving (or once seated, booked or expired)
-  the guest can join again.
+  the guest can join again, at the restaurant the link belongs to.
+- Queue: a link whose place is gone says so, and "Boka bord" is shown only when the restaurant has table booking.
 - The empty events page links to `/boka-bord` (it was `/boka`), and only when the restaurant has table booking.
 - Opening hours today: closing at 00:00 no longer adds an "Öppet 00:00-00:00" row to the next day.
 - Events: a guest who reloads while holding the last tickets no longer sees "Slutsålt" for their own seats, on the event and in the list. Only the guest's own browser tab knows about the hold.
