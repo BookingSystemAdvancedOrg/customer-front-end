@@ -161,6 +161,26 @@ for (const theme of ['light', 'dark'] as const) {
     })
   }
 
+  for (const [width, height] of [[390, 844], [834, 1194], [1440, 900]] as const) {
+    test(`the chosen time is gone after a reload ${width} ${theme}`, async ({ page }) => {
+      const state = { open: true, pickup: true, prepMinutes: 20, lastOrderAt: '21:45', pickupTimes: TIMES }
+      await start(page, width, height, theme, state)
+      await page.goto('/bestall')
+      const cart = page.locator('.order-cart')
+      const box = cart.getByRole('combobox', { name: 'Hämtas' })
+      await page.getByRole('button', { name: 'Lägg till Soppa' }).click()
+      await box.click()
+      await page.getByRole('listbox').getByRole('option', { name: '12:30' }).click()
+      state.pickupTimes = TIMES.slice(4)
+      await start(page, width, height, theme, state)
+      await page.reload()
+      await expect(cart.getByText('Kl. 12:30 går inte att välja längre. Nu hämtas maten så snart som möjligt.')).toBeVisible()
+      await cart.getByRole('button', { name: /Till kassan/ }).scrollIntoViewIfNeeded()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+      await shot(page, `p8-time-gone-${width}-${theme}`)
+    })
+  }
+
   test(`before opening: order now, collect later ${theme}`, async ({ page }) => {
     await start(page, 390, 844, theme, { open: false, reason: 'closed', pickup: true, prepMinutes: 20, pickupTimes: TIMES })
     await page.goto('/bestall')

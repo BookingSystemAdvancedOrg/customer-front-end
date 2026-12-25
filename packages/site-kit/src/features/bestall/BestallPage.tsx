@@ -170,6 +170,11 @@ function PickupOrder() {
   const times = useMemo(() => (ordering?.pickup && ordering.pickupTimes) || [], [ordering])
   const pickupAt = times.includes(wantedAt) ? wantedAt : open ? '' : times[0] ?? ''
   const canOrder = open || Boolean(pickupAt)
+  // Tiden gästen valde erbjuds inte längre (t.ex. efter en omladdning): säg det, byt aldrig tid i tysthet.
+  const lostText = ordering && canOrder && wantedAt && wantedAt !== pickupAt
+    && !times.some((at) => clock(at, timeZone) === clock(wantedAt, timeZone))
+    ? `Kl. ${clock(wantedAt, timeZone)} går inte att välja längre. Nu hämtas maten ${pickupAt ? `kl. ${clock(pickupAt, timeZone)}` : 'så snart som möjligt'}.`
+    : null
   /** Tiderna gästen kan välja mellan, "så snart som möjligt" ('') först när det är öppet. */
   const choices = useMemo(() => (open || !times.length ? ['', ...times] : times), [open, times])
   // Rätter som inte serveras vid någon av tiderna kan aldrig beställas och visas inte.
@@ -1122,6 +1127,7 @@ function PickupOrder() {
                   </div>
                 )}
                 {pickupRow || (ready && <dl className="cart-ready">{ready}</dl>)}
+                {lostText && !error && <p className="field-error" role="alert">{lostText}</p>}
                 {unservedText && <p className="field-error" id="order-unserved" role="alert">{unservedText}</p>}
                 <div className="cart-total">
                   <span>Totalt</span>

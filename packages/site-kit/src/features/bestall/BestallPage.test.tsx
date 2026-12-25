@@ -1118,6 +1118,20 @@ describe('BestallPage pickup later the same day', () => {
     expect(await pickupBox()).toHaveTextContent('Så snart som möjligt')
   })
 
+  it('says so when the chosen time is gone after a reload, instead of changing it in silence', async () => {
+    const user = userEvent.setup()
+    ordering = { ...ordering, pickupTimes: [NOON, SIX] }
+    const first = page()
+    await pickOption(user, await pickupBox(), '11:30')
+    await user.click(screen.getByRole('button', { name: 'Lägg till Margherita' }))
+    first.unmount()
+    ordering = { ...ordering, pickupTimes: [SIX] }
+    page()
+    expect(await screen.findByText('Kl. 11:30 går inte att välja längre. Nu hämtas maten så snart som möjligt.')).toBeInTheDocument()
+    await pickOption(user, await pickupBox(), '18:00')
+    await waitFor(() => expect(screen.queryByText(/går inte att välja längre/)).toBeNull())
+  })
+
   it('lets the guest order lunch in the morning, before opening', async () => {
     const user = userEvent.setup()
     ordering = { open: false, reason: 'closed', pickup: true, prepMinutes: 20, pickupTimes: [NOON, QUARTER, SIX] }
