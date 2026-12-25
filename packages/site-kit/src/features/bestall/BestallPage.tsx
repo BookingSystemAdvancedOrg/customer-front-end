@@ -168,8 +168,6 @@ function PickupOrder() {
   if (picking && picking !== sheet.shown) setSheet({ shown: picking, round: sheet.round + 1 })
   // Stegets fält har försökts: felen står kvar under fälten tills de rättats.
   const [tried, setTried] = useState(false)
-  /** Varför två rader inte kunde slås ihop. */
-  const [mergeError, setMergeError] = useState<string | null>(null)
   const [cart, setCart] = useState<Cart>(() => loadCart(locationId))
   const [guest, setGuest] = useState<Guest>(EMPTY_GUEST)
   const [error, setError] = useState<string | null>(null)
@@ -395,14 +393,13 @@ function PickupOrder() {
   /** Spara ändrade val. Blir raden likadan som en annan slås de ihop, texterna med. */
   function saveLine(from: string, to: string, quantity: number) {
     fail(null)
-    setMergeError(null)
     const other = to !== from ? cart[to] ?? 0 : 0
     const notes = other ? mergeLineNotes(lineNotes[to], lineNotes[from]) : lineNotes[from]
     if (other + quantity > MAX_QUANTITY) {
-      return setMergeError(`Raderna kunde inte slås ihop: högst ${MAX_QUANTITY} av samma rätt.`)
+      return fail(`Raderna kunde inte slås ihop: högst ${MAX_QUANTITY} av samma rätt.`)
     }
     if (notes === null) {
-      return setMergeError('Raderna kunde inte slås ihop: texterna om önskemål och allergi får inte plats. Korta dem och spara igen.')
+      return fail('Raderna kunde inte slås ihop: texterna om önskemål och allergi får inte plats. Korta dem och spara igen.')
     }
     // Samma plats i listan när raden bara byter val.
     setCart((prev) => Object.fromEntries(Object.entries(prev).flatMap(([key, n]) => {
@@ -433,6 +430,8 @@ function PickupOrder() {
   /** Lägg till och låt tallriken glida till beställningen (brickan). */
   function add(id: string, from: HTMLElement | null, quantity = 1) {
     change(id, quantity)
+    // Från rutan kan antalet bli för stort tillsammans med det som redan ligger där.
+    if ((cart[id] ?? 0) + quantity > MAX_QUANTITY) fail(`Högst ${MAX_QUANTITY} av samma rätt i en beställning.`)
     if (!from) return
     const plate = from.closest('.dish')?.querySelector<HTMLElement>('.plate')
     const bar = barRef.current && barRef.current.offsetParent ? barRef.current : null
@@ -641,10 +640,11 @@ function PickupOrder() {
   // Tiden till maten är klar lovas bara medan det går att beställa.
   const prep = open ? ordering?.prepMinutes : undefined
   const ready = prep ? <div className="sum-ready"><dt>Klar ca</dt><dd>{prep} min efter betalning</dd></div> : null
+  // Räknat när svaret kom: en sida som stått öppen får inte byta "öppnar 12:00" mot "sista beställning har passerat".
+  const opening = useMemo(() => (ordering?.reason === 'closed' ? openingText(location) : null), [ordering, location])
   const closedText = !ordering || open ? null
     : ordering.open && !ordering.pickup ? 'Avhämtning går inte att beställa online just nu.'
-      : (ordering.reason === 'closed' && openingText(location))
-        || closedMessage(ordering, formatPhoneNational(info.phone))
+      : opening || closedMessage(ordering, formatPhoneNational(info.phone))
 
   /** Sammanfattningen till höger (och i "Visa beställning" på mobilen). */
   const summary = (
@@ -1018,7 +1018,7 @@ function PickupOrder() {
                       <span className="cart-item-price">{kronor(unit * quantity)}</span>
                       {Boolean(dish.options?.length) && (
                         <button type="button" className="link-button cart-line-edit" aria-label={`Ändra ${dish.name}`}
-                          onClick={(e) => { setMergeError(null); setPicking({ dish, from: e.currentTarget, edit: key }) }}>
+                          onClick={(e) => { fail(null); setPicking({ dish, from: e.currentTarget, edit: key }) }}>
                           Ändra
                         </button>
                       )}
@@ -1089,7 +1089,6 @@ function PickupOrder() {
                     kontakta restaurangen.
                   </p>
                 )}
-            {mergeError && <p className="notice error" role="alert">{mergeError}</p>}
             {error && !tooLarge && (
               <p className="notice error" role="alert">
                 {error}
@@ -1121,7 +1120,8 @@ function PickupOrder() {
           open={picking !== null}
           dish={sheet.shown.dish}
           {...(sheet.shown.edit ? { saving: true, ...editing(sheet.shown.edit) } : {})}
-          closed={closedText}
+          canOrder={open}
+          closed={closedText ?? stateError}
           onClose={() => setPicking(null)}
           onSubmit={(picks, quantity) => {
             const { dish, from, edit } = sheet.shown!

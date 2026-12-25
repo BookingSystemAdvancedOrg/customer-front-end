@@ -17,6 +17,7 @@ export function OptionPicker({
   picks: initialPicks,
   quantity: initialQuantity = 1,
   saving = false,
+  canOrder,
   closed,
   onSubmit,
   onClose,
@@ -27,7 +28,9 @@ export function OptionPicker({
   picks?: OptionPick[]
   quantity?: number
   saving?: boolean
-  /** Varför det inte går att beställa just nu; knappen är då av. */
+  /** Knappen är av tills platsen har svarat att det går att beställa. */
+  canOrder: boolean
+  /** Varför det inte går att beställa just nu. */
   closed?: string | null
   onSubmit: (picks: OptionPick[], quantity: number) => void
   onClose: () => void
@@ -122,7 +125,7 @@ export function OptionPicker({
           <button
             type="button"
             className="btn-primary dish-sheet-cta"
-            disabled={Boolean(closed) || !validPicks(dish, picks)}
+            disabled={!canOrder || !validPicks(dish, picks)}
             aria-describedby={closed ? reasonId : undefined}
             onClick={() => onSubmit(picks, quantity)}
           >

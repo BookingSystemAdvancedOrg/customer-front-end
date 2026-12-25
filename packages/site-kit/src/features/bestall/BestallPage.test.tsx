@@ -995,4 +995,67 @@ describe('BestallPage: dish sheet, cart and ready time', () => {
     expect(await screen.findByRole('button', { name: 'Till kassan · 35,50 kr' })).toBeDisabled()
     expect(screen.queryByText('Klar ca')).toBeNull()
   })
+
+  it('refuses a merge that would cut an allergy or pass the largest quantity, and says why', async () => {
+    const user = userEvent.setup()
+    const garlic = 'kebab#[["Sås","Vitlök"]]'
+    const notes = { kebab: { note: '', allergy: 'a'.repeat(100) }, [garlic]: { note: '', allergy: 'b'.repeat(100) } }
+    sessionStorage.setItem('order-cart:loc-1', JSON.stringify({ kebab: 1, [garlic]: 1 }))
+    sessionStorage.setItem('order-cart:loc-1:notes', JSON.stringify(notes))
+    menuWith([kebab])
+    page()
+    const merge = async () => {
+      await user.click((await screen.findAllByRole('button', { name: 'Ändra Kebab' }))[1])
+      const sheet = screen.getByRole('dialog', { name: 'Kebab' })
+      await user.click(within(sheet).getByRole('radio', { name: 'Inget' }))
+      return sheet
+    }
+    await user.click(within(await merge()).getByRole('button', { name: /^Spara/ }))
+    expect(screen.getByRole('alert')).toHaveTextContent('texterna om önskemål och allergi får inte plats')
+    expect(loadCart('loc-1')).toEqual({ kebab: 1, [garlic]: 1 })
+    expect(JSON.parse(sessionStorage.getItem('order-cart:loc-1:notes')!)).toEqual(notes)
+    // Meddelandet försvinner när gästen ändrar varukorgen.
+    await user.click(screen.getAllByRole('button', { name: 'En Kebab till' })[0])
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says so when the sheet adds more than the largest quantity', async () => {
+    const user = userEvent.setup()
+    sessionStorage.setItem('order-cart:loc-1', JSON.stringify({ cola: 19 }))
+    page()
+    await user.click(await screen.findByRole('button', { name: 'Cola' }))
+    const sheet = screen.getByRole('dialog', { name: 'Cola' })
+    await user.click(within(sheet).getByRole('button', { name: 'Öka antalet' }))
+    await user.click(within(sheet).getByRole('button', { name: /^Lägg till/ }))
+    expect(loadCart('loc-1')).toEqual({ cola: 20 })
+    expect(screen.getByRole('alert')).toHaveTextContent('Högst 20 av samma rätt')
+  })
+
+  it('keeps the sheet button off until the answer about ordering has come, and when it never comes', async () => {
+    const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      (url.includes('/ordering') ? json({ error: 'down' }, 500) : base(url, init)))
+    const user = userEvent.setup()
+    page()
+    await user.click(await screen.findByRole('button', { name: 'Margherita' }))
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: /^Lägg till/ })).toBeDisabled()
+  })
+
+  it('gives the reason in the sheet and the empty cart, and never turns "öppnar" into "har passerat" on an open page', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-11-16T09:00:00+01:00') })
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      ordering = { open: false, reason: 'closed', pickup: true, prepMinutes: 20 }
+      page()
+      expect(await screen.findByText('Brickan är tom. Beställningen öppnar 11:00.')).toBeInTheDocument()
+      vi.setSystemTime(new Date('2026-11-16T11:05:00+01:00'))
+      await user.click(await screen.findByRole('button', { name: 'Margherita' }))
+      const add = within(screen.getByRole('dialog')).getByRole('button', { name: /^Lägg till/ })
+      expect(add).toBeDisabled()
+      expect(add).toHaveAccessibleDescription('Beställningen öppnar 11:00')
+      expect(screen.queryByText(/har passerat/)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

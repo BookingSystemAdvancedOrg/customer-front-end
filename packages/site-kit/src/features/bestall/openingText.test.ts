@@ -15,6 +15,11 @@ describe('openingText', () => {
     expect(openingText(location({ friday: day }), at('20:50'))).toBe('Sista beställning har passerat')
     expect(openingText(location({}), at('09:00'))).toBeNull()
   })
+
+  it('names the right day the night the clocks go back', () => {
+    // Söndag 2026-10-25 00:30 har 25 timmar: 24 timmar senare är det fortfarande söndag.
+    expect(openingText(location({ monday: day }), new Date('2026-10-25T00:30:00+02:00'))).toBe('Beställningen öppnar måndag 12:00')
+  })
 })
 
 describe('mergeLineNotes', () => {

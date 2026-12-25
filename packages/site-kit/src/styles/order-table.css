@@ -45,6 +45,13 @@
   height: 44px;
 }
 
+/* Synlig kant, som i rättens ruta. */
+.cart-list .cart-line > .stepper { box-shadow: inset 0 0 0 1.5px currentColor; }
+
+.dish-sheet .option-choice,
+.dish-sheet .opening-hours-modal-close { min-height: 44px; }
+.dish-sheet .opening-hours-modal-close { min-width: 44px; }
+
 .cart-line > .cart-line-edit,
 .cart-list li > .cart-line-notes {
   grid-column: 1 / -1;

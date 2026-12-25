@@ -374,6 +374,13 @@ const WEEKDAYS: Record<string, string> = {
   mån: 'måndag', tis: 'tisdag', ons: 'onsdag', tor: 'torsdag', fre: 'fredag', lör: 'lördag', sön: 'söndag',
 }
 
+/** Morgondagens veckodag på platsen, räknad på datumet (ett dygn är 23 eller 25 timmar när klockan ställs om). */
+function tomorrow(now: Date, timeZone: string): string {
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone }).format(now)
+  return new Intl.DateTimeFormat('sv-SE', { weekday: 'long', timeZone: 'UTC' })
+    .format(new Date(Date.parse(`${today}T12:00:00Z`) + 86_400_000))
+}
+
 /**
  * Stängt för dagen eller inte öppnat än, sagt efter platsens öppettider:
  * "Beställningen öppnar 12:00" (med veckodag om det inte är i dag), eller
@@ -387,9 +394,7 @@ export function openingText(location: SiteLocation, now = new Date()): string | 
   const match = /^Öppnar (?:(.+) )?(\d{2}:\d{2})$/.exec(status.text)
   if (!match) return null
   const [, when, time] = match
-  const day = when === 'i morgon'
-    ? new Intl.DateTimeFormat('sv-SE', { weekday: 'long', timeZone }).format(new Date(now.getTime() + 86_400_000))
-    : when && (WEEKDAYS[when] ?? when)
+  const day = when === 'i morgon' ? tomorrow(now, timeZone) : when && (WEEKDAYS[when] ?? when)
   return `Beställningen öppnar ${day ? `${day} ` : ''}${time}`
 }
 
