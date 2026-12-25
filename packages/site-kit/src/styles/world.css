@@ -4052,3 +4052,55 @@ a,
     min-height: 56px;
   }
 }
+
+/* Din bokning: två lika breda knappar, 48 px. Den farliga är bara konturerad. */
+.booking-confirmation .booking-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+.booking-confirmation .booking-actions > button {
+  align-self: stretch;
+  min-height: 48px;
+  padding-inline: 10px;
+}
+
+.btn-danger-outline,
+.site .btn-danger-outline {
+  border: 1.5px solid var(--danger);
+  background: transparent;
+  color: var(--danger-ink);
+}
+
+.booking-confirm-cancel:focus {
+  outline: none;
+}
+
+.booking-confirm-cancel h2 {
+  flex-basis: 100%;
+  font-size: 1.35rem;
+}
+
+.booking-confirm-cancel > :is(.guarantee-terms, .fee-accept, .notice, .booking-actions) {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.booking-text-link {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font: 600 1rem/1.2 var(--font);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.booking-confirmation > .btn-primary {
+  text-decoration: none;
+}

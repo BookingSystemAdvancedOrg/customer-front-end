@@ -318,8 +318,9 @@ describe('BokaBordPage', () => {
       await vi.advanceTimersByTimeAsync(SLOTS_REFRESH_MS)
     })
 
-    expect(await screen.findByText('Bordet du valt har hunnit bokas. Välj bord igen.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Bord 1 · 2 platser/ })).toHaveAttribute('aria-pressed', 'false')
+    expect(await screen.findByText('Bordet du valt har hunnit bokas. Vi har valt ett annat åt dig.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Bord 1 · 2 platser/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Fortsätt med bord 1' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Bord 2 · 4 platser/ })).toBeNull()
     expect(screen.getByRole('button', { name: '18:00' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByLabelText('Namn')).toBeNull()
