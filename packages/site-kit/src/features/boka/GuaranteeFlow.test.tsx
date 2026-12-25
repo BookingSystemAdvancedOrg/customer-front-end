@@ -1,7 +1,8 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BokaBordPage from './BokaBordPage'
+import { GuaranteeStep } from './GuaranteeStep'
 import { WithSite } from '../../test/siteFixture'
 import { guestView, json, partyOf, siteConfig } from '../../test/siteData'
 import { pickOption } from '../../test/select'
@@ -154,6 +155,26 @@ describe('card guarantee', () => {
       wallets: { applePay: 'auto', googlePay: 'auto', link: 'never' },
       defaultValues: { billingDetails: { name: 'Anna', email: 'anna@example.se', phone: '+46701234567' } },
     }))
+  })
+
+  it('says when Stripe cannot be reached and tries again without reloading the page', async () => {
+    const user = userEvent.setup()
+    const load = vi.mocked((await import('@stripe/stripe-js')).loadStripe)
+    load.mockRejectedValueOnce(new Error('offline'))
+    render(
+      <WithSite config={config()}>
+        <GuaranteeStep booking={{ ...PENDING, setup: { ...PENDING.setup, stripeAccount: 'acct_offline' } } as never}
+          locationId="loc-1" publishableKey="pk_test_1" returnUrl="https://example.se" onConfirmed={() => {}} />
+      </WithSite>,
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent('Kortformuläret kunde inte laddas. Försök igen')
+    expect(screen.queryByRole('status', { name: 'Skriver ut kortformuläret' })).toBeNull()
+
+    const calls = load.mock.calls.length
+    await user.click(screen.getByRole('button', { name: 'Försök igen' }))
+    expect(await screen.findByText('Kortformulär')).toBeInTheDocument()
+    await waitFor(() => expect(load.mock.calls.length).toBe(calls + 1))
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('keeps the guest on the card step when Stripe declines', async () => {
