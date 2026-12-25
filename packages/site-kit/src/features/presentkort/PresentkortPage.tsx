@@ -323,7 +323,12 @@ const dayMonthYear = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00Z`)
 
 function ThankYou({ status, gift }: { status: Paid; gift?: Gift }) {
   const purchase = rememberedPurchase()
-  useEffect(() => () => rememberPurchase(null), [])
+  useEffect(() => {
+    // Betalt: nästa besök i fliken ska inte fråga om den betalningen igen.
+    const now = rememberedPurchase()
+    if (now?.left) rememberPurchase({ ...now, left: undefined })
+    return () => rememberPurchase(null)
+  }, [])
   return (
     <section className="page-hero page-prose presentkort-page" data-bq-theme="restaurant" aria-live="polite">
       <h1>Tack för köpet!</h1>

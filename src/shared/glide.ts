@@ -55,9 +55,13 @@ function place(bar: HTMLElement, kind: 'track' | 'bare', always?: 'always') {
   if (bar.dataset.glideOn === undefined) {
     // första gången landar pillen på plats utan att glida in från kanten
     bar.dataset.glideOn = ''
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      bar.dataset.glidePlaced = ''
-    }))
+    requestAnimationFrame(() => {
+      // Safari kan svara med måtten från innan spåret fick sin stil: mät igen när bilden är ritad.
+      place(bar, kind, always)
+      requestAnimationFrame(() => {
+        bar.dataset.glidePlaced = ''
+      })
+    })
   }
 }
 

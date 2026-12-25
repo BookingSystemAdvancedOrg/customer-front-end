@@ -116,9 +116,6 @@ export default function EvenemangDetaljPage() {
       <h1>{ev.title}</h1>
       {image ? <img className="evenemang-hero-img" src={image.src} alt={image.alt} width={1200} height={675} /> : null}
       {ev.description ? <p className="evenemang-description">{ev.description}</p> : null}
-      {returned.failed ? (
-        <Bar variant="banner" tone="danger">Betalningen gick inte igenom och inget har dragits. Försök igen, gärna med ett annat betalsätt.</Bar>
-      ) : null}
       <Purchase event={ev} failed={returned.failed} onPaid={setPaid} onStale={reload} />
     </section>
   )
@@ -137,7 +134,7 @@ function occurrenceStatus(o: PublicOccurrence, listed: number): string {
 
 const bookable = (o: PublicOccurrence) => !o.soldOut && o.salesOpen !== false && o.left > 0
 
-function Purchase({ event, failed, onPaid, onStale }: { event: PublicEvent; /** Sidan säger redan att betalningen inte gick igenom. */ failed: boolean; onPaid: (p: Paid) => void; onStale: () => void }) {
+function Purchase({ event, failed, onPaid, onStale }: { event: PublicEvent; /** Stripe skickade tillbaka gästen med en betalning som inte gick igenom. */ failed: boolean; onPaid: (p: Paid) => void; onStale: () => void }) {
   const { config, location } = useSite()
   const tz = location.timezone
   const listedFor = (o: PublicOccurrence) => listingsFor(event, o.occurrenceId).length
@@ -170,7 +167,9 @@ function Purchase({ event, failed, onPaid, onStale }: { event: PublicEvent; /** 
   const [held, setHeld] = useState<TicketCheckout | null>(null)
   // Köpet gästen lämnade för Klarna eller banken utan att betala: samma betalning igen medan platserna hålls.
   const [resumed, setResumed] = useState<RememberedPurchase | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  // Står vid betalningen när den visas igen (sidan rullar dit), annars överst i formuläret.
+  const [notice, setNotice] = useState<string | null>(
+    failed ? 'Betalningen gick inte igenom och inget har dragits. Försök igen, gärna med ett annat betalsätt.' : null)
   // Betalsteget börjar med rubriken, antalet och hur länge platserna hålls, inte mitt i betalformuläret.
   const payRef = useRef<HTMLDivElement>(null)
   const errorRef = useRef<HTMLDivElement>(null)
@@ -229,7 +228,12 @@ function Purchase({ event, failed, onPaid, onStale }: { event: PublicEvent; /** 
   }, [emailError])
 
   if (!event.occurrences.length) {
-    return <p>Det finns inga kommande tillfällen just nu.</p>
+    return (
+      <>
+        {notice ? <Bar variant="banner" tone="danger">{notice}</Bar> : null}
+        <p>Det finns inga kommande tillfällen just nu.</p>
+      </>
+    )
   }
 
   async function submit(e: FormEvent) {
@@ -498,8 +502,8 @@ function ThankYou({ status }: { status: Paid }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     heading.current?.focus()
-    // Betalt: köpet får inte längre ersättas av nästa.
-    if (purchase) rememberPurchase({ ...purchase, orderId: undefined })
+    // Betalt: köpet får inte längre ersättas av nästa, och nästa besök ska inte fråga om betalningen.
+    if (purchase) rememberPurchase({ ...purchase, orderId: undefined, left: undefined })
     return () => rememberPurchase(null)
   }, [purchase])
   const { config, location } = useSite()
