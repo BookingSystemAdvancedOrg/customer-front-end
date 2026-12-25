@@ -70,10 +70,10 @@ afterEach(() => {
 describe('OrderStatusPage', () => {
   it('reads the order with the token from the SMS link', async () => {
     renderAt('#tok-from-sms')
-    expect(await screen.findByRole('heading', { name: 'Beställning #12' })).toBeInTheDocument()
-    expect(screen.getByText('#12')).toHaveClass('order-code')
-    expect(screen.getByText('Tack! Beställningen är mottagen.')).toBeInTheDocument()
-    expect(screen.getByText(/Beräknat klar ca/)).toHaveTextContent('18:40')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Mottagen' })).toBeInTheDocument()
+    expect(screen.getByText('#12')).toHaveClass('order-code', 'order-code--waiting')
+    expect(screen.getByText('Mottagen')).toBeInTheDocument()
+    expect(screen.getByText(/^Klar ca/)).toHaveTextContent('18:40')
     const [, init] = fetchMock.mock.calls[0]
     expect((init as RequestInit).headers).toMatchObject({ 'X-Order-Token': 'tok-from-sms' })
   })
@@ -83,15 +83,15 @@ describe('OrderStatusPage', () => {
     sessionStorage.setItem(`order-token:${ID}`, 'tok-tab')
     statuses = [order({ status: 'pending_payment', number: undefined }), order({ status: 'ready' })]
     renderAt()
-    expect(await screen.findByText('Väntar på betalningen…')).toBeInTheDocument()
+    expect(await screen.findByText('Väntar på betalning')).toBeInTheDocument()
     await act(async () => {
       await vi.advanceTimersByTimeAsync(STATUS_POLL_MS)
     })
-    expect(await screen.findByText('Klar att hämta!')).toBeInTheDocument()
+    expect(await screen.findByText('Klar att hämta')).toBeInTheDocument()
     expect(screen.getByText(/Hämta hos City - Gatan 1/)).toBeInTheDocument()
   })
 
-  it('shows where the food goes: the table for a QR order, Avhämtning for pickup', async () => {
+  it('shows the table for a QR order and no pill for pickup', async () => {
     sessionStorage.setItem(`order-token:${ID}`, 'tok')
     statuses = [order({ status: 'preparing', mode: 'table', tableLabel: '3' })]
     const first = renderAt()
@@ -104,7 +104,8 @@ describe('OrderStatusPage', () => {
     named.unmount()
     statuses = [order({ status: 'preparing' })]
     renderAt()
-    expect(await screen.findByText('Avhämtning')).toHaveClass('order-place')
+    expect(await screen.findByRole('heading', { name: 'Tillagas' })).toBeInTheDocument()
+    expect(screen.queryByText('Avhämtning')).toBeNull()
   })
 
   it('names the table in the sentences: "bord 3", an own name as is, else "ditt bord"', async () => {
@@ -113,7 +114,7 @@ describe('OrderStatusPage', () => {
     for (const [tableLabel, table] of cases) {
       statuses = [order({ status: 'confirmed', mode: 'table', ...(tableLabel ? { tableLabel } : {}) })]
       const view = renderAt()
-      expect(await screen.findByText(`Tack! Vi serverar vid ${table}.`)).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: 'Mottagen' })).toBeInTheDocument()
       expect(screen.getByText(`Köket har fått beställningen. Vi sms:ar när maten lagas och kommer till ${table}.`)).toBeInTheDocument()
       expect(document.body.textContent).not.toMatch(/bord Bar|bord bord/i)
       view.unmount()
@@ -124,8 +125,8 @@ describe('OrderStatusPage', () => {
     sessionStorage.setItem(`order-token:${ID}`, 'tok')
     statuses = [order({ status: 'failed' })]
     renderAt()
-    expect(await screen.findByText('Betalningen gick inte igenom.')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Försök igen' })).toHaveAttribute('href', '/bestall')
+    expect(await screen.findByText('Betalningen gick inte igenom')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Försök betala igen' })).toHaveAttribute('href', '/bestall')
   })
 
   it('shows how the guest paid under the total, the brand left to the translator alone', async () => {
@@ -147,7 +148,7 @@ describe('OrderStatusPage', () => {
     wallet.unmount()
     statuses = [order({ paymentStatus: 'paid' })]
     renderAt()
-    expect(await screen.findByText('Tack! Beställningen är mottagen.')).toBeInTheDocument()
+    expect(await screen.findByText('Mottagen')).toBeInTheDocument()
     expect(screen.queryByText(/Betald med/)).toBeNull()
   })
 
@@ -155,7 +156,7 @@ describe('OrderStatusPage', () => {
     sessionStorage.setItem(`order-token:${ID}`, 'tok')
     statuses = [order({ status: 'pending_payment', number: undefined, paymentStatus: 'processing', paidWith: { method: 'klarna' } })]
     renderAt()
-    expect(await screen.findByText('Väntar på betalningen…')).toBeInTheDocument()
+    expect(await screen.findByText('Väntar på betalning')).toBeInTheDocument()
     expect(screen.getByText('Oftast några sekunder, ibland längre. Sidan uppdateras av sig själv.')).toBeInTheDocument()
     expect(screen.queryByText(/Betald med/)).toBeNull()
   })
@@ -165,7 +166,7 @@ describe('OrderStatusPage', () => {
       sessionStorage.setItem(`order-token:${ID}`, 'tok')
       statuses = [order({ status, paymentStatus: 'paid', paidLate: true })]
       const { container } = renderAt()
-      expect(await screen.findByText('Betalningen kom för sent.')).toBeInTheDocument()
+      expect(await screen.findByText('Betalningen kom för sent')).toBeInTheDocument()
       expect(screen.getByText(/efter beställningens dag/)).toHaveTextContent(
         'Betalningen kom in efter beställningens dag, så maten lagas inte. Kontakta restaurangen för att få pengarna tillbaka.')
       expect(screen.getByRole('link', { name: /08/ })).toHaveAttribute('href', expect.stringMatching(/^tel:/))
@@ -244,11 +245,11 @@ describe('OrderStatusPage: the guest came back without paying', () => {
   it('shows the form for the same payment after two open answers in a row', async () => {
     statuses = [open()]
     renderAt()
-    expect(await screen.findByText('Väntar på betalningen…')).toBeInTheDocument()
+    expect(await screen.findByText('Väntar på betalning')).toBeInTheDocument()
     expect(screen.queryByText(NOT_DONE)).toBeNull()
     await poll()
     expect(await screen.findByText(NOT_DONE)).toBeInTheDocument()
-    expect(screen.queryByText('Väntar på betalningen…')).toBeNull()
+    expect(screen.queryByText('Väntar på betalning')).toBeNull()
     expect(await screen.findByRole('button', { name: 'Betala 250 kr' })).toBeEnabled()
     expect(stripe.provider).toHaveBeenLastCalledWith('cs_1')
     // No new order: the page only ever reads.
@@ -258,16 +259,16 @@ describe('OrderStatusPage: the guest came back without paying', () => {
   it('never shows the form when the payment is open once and then paid', async () => {
     statuses = [open(), order({ paymentStatus: 'paid' })]
     renderAt()
-    await screen.findByText('Väntar på betalningen…')
+    await screen.findByText('Väntar på betalning')
     await poll()
-    expect(await screen.findByText('Tack! Beställningen är mottagen.')).toBeInTheDocument()
+    expect(await screen.findByText('Mottagen')).toBeInTheDocument()
     expect(stripe.mounted).not.toHaveBeenCalled()
   })
 
   it('open answers with a waiting one between them do not count as two in a row', async () => {
     statuses = [open(), waiting(), open(), waiting()]
     renderAt()
-    await screen.findByText('Väntar på betalningen…')
+    await screen.findByText('Väntar på betalning')
     await poll(3)
     expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(4)
     expect(stripe.mounted).not.toHaveBeenCalled()
@@ -276,7 +277,7 @@ describe('OrderStatusPage: the guest came back without paying', () => {
   it('keeps the form mounted between polls, past the wait limit and through one answer without the payment', async () => {
     statuses = [open(), open(), open({ clientSecret: 'cs_1' }), waiting(), open()]
     renderAt()
-    await screen.findByText('Väntar på betalningen…')
+    await screen.findByText('Väntar på betalning')
     await poll(4)
     expect(screen.getByText(NOT_DONE)).toBeInTheDocument()
     await poll(45)
@@ -289,12 +290,12 @@ describe('OrderStatusPage: the guest came back without paying', () => {
   })
 
   it.each([
-    ['paid', { paymentStatus: 'paid' }, 'Tack! Beställningen är mottagen.'],
-    ['failed', { status: 'failed' }, 'Betalningen gick inte igenom.'],
+    ['paid', { paymentStatus: 'paid' }, 'Mottagen'],
+    ['failed', { status: 'failed' }, 'Betalningen gick inte igenom'],
   ])('%s leaves the form for the normal view', async (_case, extra, text) => {
     statuses = [open(), open(), order(extra)]
     renderAt()
-    await screen.findByText('Väntar på betalningen…')
+    await screen.findByText('Väntar på betalning')
     await poll()
     await screen.findByText(NOT_DONE)
     await poll()
@@ -307,10 +308,10 @@ describe('OrderStatusPage: the guest came back without paying', () => {
     stripe.confirm.mockResolvedValue({ type: 'success', session: { status: { type: 'complete', paymentStatus: 'unpaid' } } })
     statuses = [open(), open(), waiting()]
     renderAt()
-    await screen.findByText('Väntar på betalningen…')
+    await screen.findByText('Väntar på betalning')
     await poll()
     await user.click(await screen.findByRole('button', { name: 'Betala 250 kr' }))
-    await waitFor(() => expect(screen.getByText('Väntar på betalningen…')).toBeInTheDocument(), { timeout: 3000 })
+    await waitFor(() => expect(screen.getByText('Väntar på betalning')).toBeInTheDocument(), { timeout: 3000 })
     expect(screen.queryByText(NOT_DONE)).toBeNull()
   })
 
@@ -318,11 +319,23 @@ describe('OrderStatusPage: the guest came back without paying', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     statuses = [open({ chargedAmount: 15000 })]
     renderAt()
-    await screen.findByText('Väntar på betalningen…')
+    await screen.findByText('Väntar på betalning')
     await poll()
     expect(await screen.findByRole('button', { name: 'Betala 150 kr' })).toBeInTheDocument()
     expect(screen.getByText('Presentkort').parentElement).toHaveTextContent('-100 kr')
     await user.click(screen.getByRole('button', { name: 'Ändra beställningen' }))
     expect(await screen.findByText('Beställningssidan')).toBeInTheDocument()
+  })
+})
+
+describe('OrderStatusPage: the answer first', () => {
+  it('offers the way there when the food is ready', async () => {
+    sessionStorage.setItem(`order-token:${ID}`, 'tok')
+    statuses = [order({ status: 'ready' })]
+    renderAt()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Klar att hämta' })).toBeInTheDocument()
+    expect(screen.getByText('Säg ditt namn eller #12 när du hämtar.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Visa vägen' })).toHaveAttribute('href', expect.stringContaining('query=Gatan%201'))
+    expect(screen.getByText('#12')).not.toHaveClass('order-code--waiting')
   })
 })

@@ -6,6 +6,7 @@ import { FlowSteps } from '../../shared/FlowSteps'
 import { Celebrate } from '../../shared/Celebrate'
 import { PhoneLink } from '../../shared/PhoneLink'
 import { useSite } from '../../shared/SiteContext'
+import { mapsHref } from '../../shared/maps'
 import { PaidWithNote } from '../../shared/payment/PaidWithNote'
 import { PaymentTicket } from '../../shared/payment/PaymentTicket'
 import { refundWay } from '../../shared/payment/paidWith'
@@ -28,9 +29,8 @@ function tokenFor(orderId: string): string {
   return recallToken(orderId) ?? ''
 }
 
-/** Var maten hamnar, som personalen ser det: "Bord 7", ett namngivet bord, eller Avhämtning. */
+/** Bordet på en äldre beställning från QR-koden: "Bord 7", ett namngivet bord, eller "Ditt bord". */
 function placeTitle(order: GuestOrder): string {
-  if (order.mode !== 'table') return 'Avhämtning'
   const label = order.tableLabel ?? ''
   if (!label) return 'Ditt bord'
   return /^\d/.test(label) ? `Bord ${label}` : label
@@ -48,24 +48,25 @@ function isLate(order: GuestOrder): boolean {
   return Boolean(order.paidLate) && order.status !== 'cancelled'
 }
 
+/** Svaret först: statusen som sidans rubrik. */
 function headline(order: GuestOrder): string {
-  if (isLate(order)) return 'Betalningen kom för sent.'
-  const table = tableInText(order)
+  if (isLate(order)) return 'Betalningen kom för sent'
+  const pickup = order.mode === 'pickup'
   switch (order.status) {
     case 'pending_payment':
-      return 'Väntar på betalningen…'
+      return 'Väntar på betalning'
     case 'confirmed':
-      return order.mode === 'pickup' ? 'Tack! Beställningen är mottagen.' : `Tack! Vi serverar vid ${table}.`
+      return 'Mottagen'
     case 'preparing':
-      return 'Maten tillagas.'
+      return 'Tillagas'
     case 'ready':
-      return order.mode === 'pickup' ? 'Klar att hämta!' : 'Maten är på väg till bordet.'
+      return pickup ? 'Klar att hämta' : 'På väg till bordet'
     case 'completed':
-      return order.mode === 'pickup' ? 'Hämtad - smaklig måltid!' : 'Serverad - smaklig måltid!'
+      return pickup ? 'Hämtad' : 'Serverad'
     case 'cancelled':
-      return 'Beställningen är avbruten av restaurangen.'
+      return 'Avbruten'
     case 'failed':
-      return 'Betalningen gick inte igenom.'
+      return 'Betalningen gick inte igenom'
   }
 }
 
@@ -87,10 +88,14 @@ function nextUp(order: GuestOrder): string | null {
       return order.mode === 'pickup'
         ? 'Köket har fått beställningen. Vi sms:ar när maten lagas och när den är klar att hämta.'
         : `Köket har fått beställningen. Vi sms:ar när maten lagas och kommer till ${table}.`
+    case 'cancelled':
+      return 'Beställningen är avbruten av restaurangen.'
+    case 'failed':
+      return 'Betalningen godkändes inte, så inget har dragits. Varukorgen finns kvar.'
     case 'preparing':
       return order.mode === 'pickup' ? 'Snart klart. Du får ett sms när maten går att hämta.' : 'Snart klart. Maten kommer till bordet.'
     case 'ready':
-      return order.mode === 'pickup' ? 'Säg ditt namn eller beställningsnumret när du hämtar.' : null
+      return order.mode === 'pickup' ? `Säg ditt namn eller ${order.number ? `#${order.number}` : 'beställningsnumret'} när du hämtar.` : null
     default:
       return null
   }
@@ -180,10 +185,13 @@ export default function OrderStatusPage() {
   return (
     <section className={`booking-confirmation order-status${celebrate ? ' is-success' : ''}`}>
       {celebrate && <Celebrate key={order.status} />}
-      {/* the number is what the guest says at the counter: big and green, top right */}
-      <h1 className="order-head">
-        {order?.number ? <>Beställning <span className="order-code" translate="no">#{order.number}</span></> : 'Din beställning'}
-      </h1>
+      <div className="order-head">
+        {order ? <span>Beställning</span> : <h1>Din beställning</h1>}
+        {order?.number ? (
+          <span translate="no" className={`order-code${order.status === 'cancelled' ? ' order-code--muted'
+            : !late && ['ready', 'completed'].includes(order.status) ? '' : ' order-code--waiting'}`}>#{order.number}</span>
+        ) : null}
+      </div>
       {!order && !error && (
         <div className="printing printing--inline" role="status" aria-label="Hämtar beställningen">
           <span className="printing__label">Hämtar beställningen</span>
@@ -193,10 +201,15 @@ export default function OrderStatusPage() {
       {error && <p className="notice error" role="alert">{error}</p>}
       {order && (
         <>
-          <p className="order-table-chip order-place">{placeTitle(order)}</p>
-          <p className={`booking-status${!late && ['ready', 'completed'].includes(order.status) ? ' stamp-ok' : ''}`} aria-live="polite" key={order.status}>
+          {order.mode === 'table' && <p className="order-table-chip order-place">{placeTitle(order)}</p>}
+          <h1 className={`booking-status order-state${!late && ['ready', 'completed'].includes(order.status) ? ' stamp-ok' : ''}`} aria-live="polite" key={order.status}>
             {payment ? 'Betalningen blev inte klar' : headline(order)}
-          </p>
+          </h1>
+          {!late && order.mode === 'pickup' && ['confirmed', 'preparing'].includes(order.status) && order.readyEstimate && (
+            <p className="order-eta">
+              Klar ca <strong>{clock(order.readyEstimate)}</strong>
+            </p>
+          )}
           {hint && <p className="order-next" aria-live="polite">{hint}</p>}
           {payment && (
             <PaymentTicket
@@ -218,13 +231,13 @@ export default function OrderStatusPage() {
           {!late && !['pending_payment', 'failed', 'cancelled'].includes(order.status) && (
             <FlowSteps steps={steps} current={stepIndex + 1} done={reachedAll} label="Beställning" />
           )}
-          {!late && order.mode === 'pickup' && ['confirmed', 'preparing'].includes(order.status) && order.readyEstimate && (
-            <p className="order-hint">
-              Beräknat klar ca <strong>{clock(order.readyEstimate)}</strong>.
-            </p>
-          )}
           {!late && order.status === 'ready' && order.mode === 'pickup' && order.location?.address && (
-            <p className="order-hint">{`Hämta hos ${order.location.name} - ${order.location.address}.`}</p>
+            <>
+              <p className="order-hint">{`Hämta hos ${order.location.name} - ${order.location.address}.`}</p>
+              <a className="btn-primary order-cta" href={mapsHref(order.location.address)} target="_blank" rel="noreferrer">
+                Visa vägen
+              </a>
+            </>
           )}
           {order.status === 'pending_payment' && gaveUp && (
             <p className="notice" role="status">
@@ -233,10 +246,7 @@ export default function OrderStatusPage() {
             </p>
           )}
           {order.status === 'failed' && (
-            <p className="notice error" role="status">
-              Betalningen godkändes inte, så inget har dragits. Varukorgen finns kvar:{' '}
-              <Link to="/bestall">Försök igen</Link>.
-            </p>
+            <Link className="btn-primary order-cta" to="/bestall">Försök betala igen</Link>
           )}
           {late && !refunded && (
             <p className="notice" role="status">
