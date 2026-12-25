@@ -13,6 +13,8 @@ import {
   NAME_MAX,
   NOTES_MAX,
   bookableDates,
+  closedDay,
+  nextOpenDate,
   HOLD_EXPIRED_TEXT,
   bookingErrorMessage,
   createReservation,
@@ -33,7 +35,7 @@ import {
 import type { Availability, AvailabilitySlot, GuestReservation, TableHold, TableOption, TableUnavailable } from './bookingApi'
 import { GuaranteeConfirmation, GuaranteeNotice, GuaranteeStep } from './GuaranteeStep'
 import { ApiError } from '../../shared/api'
-import { DateTiles, HoldBanner, LargerPartyNote, PartyStepper, TablePlan, TimePills } from './BookingPicker'
+import { DateTiles, HoldBanner, LargerPartyNote, NoTimes, PartyStepper, TablePlan, TimePills } from './BookingPicker'
 import { sameTables, useFloors, useTableLabels } from './pickerState'
 import { PICK_EFFECT_MS, playPickEffect } from './pickEffect'
 import { tableNames, tableTitle } from './tableNames'
@@ -115,8 +117,13 @@ export default function BokaBordPage() {
   const today = todayIn(location.timezone)
   const dates = useMemo(() => bookableDates(today), [today])
 
+  const hours = location.businessHours ?? {}
+  // Har restaurangen stängt i dag börjar väljaren på nästa öppna dag.
+  const firstDate =
+    (closedDay(hours, location.specialDays, today) && nextOpenDate(dates, today, hours, location.specialDays)) || today
+
   const [partySize, setPartySize] = useState(2)
-  const [date, setDate] = useState(today)
+  const [date, setDate] = useState(firstDate)
   // Hämta om: efter en nekad bokning (refresh) och varje minut (tick). Listan
   // som visas ligger kvar under tiden - bara en ny dag visar "Hämtar…".
   const [refresh, setRefresh] = useState(0)
@@ -190,7 +197,7 @@ export default function BokaBordPage() {
     setDeadline(null)
     setPending(null)
     setPartySize(2)
-    setDate(today)
+    setDate(firstDate)
     setStartTime(null)
     setOption(null)
     setGuest(EMPTY_GUEST)
@@ -314,7 +321,7 @@ export default function BokaBordPage() {
   const dayText = dayMessage(day, formatPhoneNational(info.phone))
   const { nameOf, planLabels } = useTableLabels(floors, slot)
   const optionLabels = option ? option.tableIds.map(nameOf) : []
-  const nextDate = dates[dates.indexOf(date) + 1] ?? null
+  const nextDate = nextOpenDate(dates, date, hours, location.specialDays)
 
   // Stegraden: var gästen är. Dag och sällskap har alltid ett giltigt val,
   // så det steget räknas som klart från början.
@@ -695,7 +702,7 @@ export default function BokaBordPage() {
           <PartyStepper value={partySize} max={maxParty} onChange={choosePartySize} />
           <LargerPartyNote max={maxParty} phone={info.phone || undefined} />
           <DateTiles dates={dates} today={today} value={date} onChange={chooseDate}
-            specialDays={location.specialDays} intlLocale={intlLocale} />
+            hours={hours} specialDays={location.specialDays} intlLocale={intlLocale} />
         </BookingStep>
 
         <BookingStep no={2} title="Välj tid" disabled={holding}>
@@ -717,13 +724,12 @@ export default function BokaBordPage() {
             <div className="notice notice--stack" role="status">
               <p>{`Inga lediga tider för ${persons(partySize)} ${formatDate(date)}.`}</p>
               <p className="cell-muted">Prova en annan dag, eller ändra antalet personer.</p>
-              {nextDate && (
-                <button type="button" className="btn-secondary btn-small" onClick={() => chooseDate(nextDate)}>
-                  Prova nästa dag
-                </button>
-              )}
               <Slot id="boka.full" props={{ locationId: location.locationId }} />
             </div>
+          )}
+          {!loadingSlots && !slotsRetry && slots.length === 0 && (
+            <NoTimes next={nextDate} onNext={chooseDate}
+              phone={day?.kind === 'no_online' ? info.phone || undefined : undefined} />
           )}
           {slotNotice?.step === 'time' && <p className="notice" role="status">{slotNotice.text}</p>}
           <TimePills slots={slots} closed={availability?.closedTimes} value={startTime} onChange={(t) => choose(() => setStartTime(t))} />

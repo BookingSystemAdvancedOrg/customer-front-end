@@ -3916,3 +3916,15 @@ a,
     text-align: start;
   }
 }
+
+/* --- Boka bord och Din bokning ------------------------------------------- */
+
+.booking-no-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.booking-no-times > * {
+  text-decoration: none;
+}

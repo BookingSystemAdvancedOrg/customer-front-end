@@ -27,7 +27,10 @@ export function siteConfig(over: Partial<SiteConfig['tenant']> = {}): SiteConfig
         phoneNumber: '08-123 456 78',
         email: 'city@testkrogen.se',
         timezone: 'Europe/Stockholm',
-        businessHours: { monday: [{ opensAt: '11:00', closesAt: '22:00' }] },
+        businessHours: Object.fromEntries(
+          ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+            .map((day) => [day, [{ opensAt: '11:00', closesAt: '22:00' }]]),
+        ),
         bookingDurationHours: 2,
         maxPartySizeOnline: 8,
       },

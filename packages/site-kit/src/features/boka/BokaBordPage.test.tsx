@@ -403,7 +403,7 @@ describe('BokaBordPage', () => {
     render(<WithSite><BokaBordPage /></WithSite>)
     expect(await screen.findByText(/Inga lediga tider för 2 personer/)).toBeInTheDocument()
     const days = within(screen.getByRole('group', { name: 'Välj datum' })).getAllByRole('button')
-    await user.click(screen.getByRole('button', { name: 'Prova nästa dag' }))
+    await user.click(screen.getByRole('button', { name: /^Visa /  }))
     expect(days[1]).toHaveAttribute('aria-pressed', 'true')
   })
 
@@ -460,6 +460,34 @@ describe('BokaBordPage', () => {
     await user.click(days[1])
     expect(await screen.findByText(/Den dagen går det inte att boka online\. Ring oss på 08-123 456 78\./))
       .toBeInTheDocument()
+  })
+
+  it('offers to call on a day that is only bookable by phone, and the next open day', async () => {
+    const user = userEvent.setup()
+    availabilityBody = { ...availability(), slots: [], day: { kind: 'no_online' } }
+    render(<WithSite><BokaBordPage /></WithSite>)
+    expect(await screen.findByRole('link', { name: 'Ring 08-123 456 78' })).toHaveAttribute('href', 'tel:+46812345678')
+    const days = within(screen.getByRole('group', { name: 'Välj datum' })).getAllByRole('button')
+    await user.click(screen.getByRole('button', { name: /^Visa / }))
+    expect(days[1]).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('starts on the next open day when the restaurant is closed today, and marks the weekday', async () => {
+    const config = siteConfig()
+    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(new Date())
+    config.locations[0].specialDays = [{ date: today, kind: 'closed' }]
+    const tomorrow = new Date(`${today}T12:00:00Z`)
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1)
+    const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
+    const dayAfter = new Date(tomorrow)
+    dayAfter.setUTCDate(dayAfter.getUTCDate() + 1)
+    delete config.locations[0].businessHours[weekdays[dayAfter.getUTCDay()]]
+    render(<WithSite config={config}><BokaBordPage /></WithSite>)
+    const days = within(screen.getByRole('group', { name: 'Välj datum' })).getAllByRole('button')
+    expect(days[1]).toHaveAttribute('aria-pressed', 'true')
+    expect(days[2]).toHaveTextContent('Stängt')
+    expect(days[2]).toBeDisabled()
+    expect(await screen.findByRole('button', { name: '18:00' })).toBeInTheDocument()
   })
 
   it('marks closed days in the date list', async () => {

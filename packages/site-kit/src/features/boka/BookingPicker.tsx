@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { Select } from '../../shared/Select'
 import { PhoneLink } from '../../shared/PhoneLink'
+import { formatPhoneNational, phoneHref } from '../../shared/phone'
+import type { BusinessHours } from '../../shared/locationApi'
 import type { FloorGroup } from '../../shared/layoutApi'
 import type { SpecialDay } from '../../shared/site'
-import { clockText, formatDate } from './bookingApi'
+import { clockText, closedDay, formatDate } from './bookingApi'
 import type { AvailabilitySlot, TableOption, TableUnavailable } from './bookingApi'
 import { FloorPlanSvg } from './FloorPlanSvg'
 import { FloorPlan3D } from './FloorPlan3D'
@@ -125,11 +127,13 @@ export function LargerPartyNote({ max, phone }: { max: number; phone?: string })
 }
 
 /** Datumraden: idag och de bokningsbara dagarna framåt, avvikande dagar märkta. */
-export function DateTiles({ dates, today, value, onChange, specialDays, intlLocale }: {
+export function DateTiles({ dates, today, value, onChange, hours = {}, specialDays, intlLocale }: {
   dates: string[]
   today: string
   value: string
   onChange: (date: string) => void
+  /** Veckoschemat: stängda veckodagar märks "Stängt". */
+  hours?: BusinessHours
   specialDays?: SpecialDay[]
   intlLocale: string
 }) {
@@ -153,9 +157,9 @@ export function DateTiles({ dates, today, value, onChange, specialDays, intlLoca
     <div className="booking-dates" role="group" aria-label="Välj datum" ref={rowRef}>
       {dates.map((d) => {
         const special = specialByDate.get(d)
-        const shut = special?.kind === 'closed'
+        const shut = closedDay(hours, specialDays, d)
         const mark = shut
-          ? special.closedIntervals?.length ? 'Fullbokat' : 'Stängt'
+          ? special?.closedIntervals?.length ? 'Fullbokat' : 'Stängt'
           : special?.kind === 'no_online' ? 'Ring oss' : null
         // En stängd (eller helt fullbokad) dag syns men går inte att välja:
         // grå, utan fokus (disabled) och aria-disabled. Den valda dagen
@@ -183,6 +187,27 @@ export function DateTiles({ dates, today, value, onChange, specialDays, intlLoca
           </button>
         )
       })}
+    </div>
+  )
+}
+
+/** En dag utan tider: hoppa till nästa öppna dag, och ring när dagen bara går att boka per telefon. */
+export function NoTimes({ next, onNext, phone }: {
+  next: string | null
+  onNext: (date: string) => void
+  phone?: string
+}) {
+  if (!next && !phone) return null
+  return (
+    <div className="booking-no-times">
+      {next && (
+        <button type="button" className="btn-secondary" onClick={() => onNext(next)}>
+          {`Visa ${formatDate(next)}`}
+        </button>
+      )}
+      {phone && (
+        <a className="btn-secondary" href={phoneHref(phone)}>{`Ring ${formatPhoneNational(phone)}`}</a>
+      )}
     </div>
   )
 }
