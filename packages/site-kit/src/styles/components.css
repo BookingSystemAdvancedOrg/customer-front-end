@@ -2566,3 +2566,168 @@
 .booking-dates .date-tile.date-tile--closed:disabled .pill-note {
   color: var(--muted, #5a534f);
 }
+
+/* Cateringens rader: antalet har en egen smal spalt längst till höger, också
+   för en rätt utan bild; paketet har "Välj" eller en stegare. */
+.catering-dishes .dish > .catering-qty {
+  grid-column: -2 / -1;
+  justify-self: end;
+  width: 84px;
+}
+
+.catering-dishes .dish > .catering-qty:has(.catering-stepper) {
+  width: auto;
+}
+
+.catering-pick {
+  width: 100%;
+  min-height: 48px;
+  align-self: center;
+}
+
+.catering-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.catering-stepper > .btn-secondary {
+  align-self: center;
+  min-width: 44px;
+  padding: 0;
+}
+
+.catering-stepper input,
+.catering-dishes .catering-stepper input {
+  width: 4.5rem;
+  min-height: 44px;
+  text-align: center;
+  appearance: textfield;
+}
+
+.catering-stepper > .link-button {
+  flex-basis: 100%;
+  min-height: 44px;
+  text-align: end;
+}
+
+/* Bredvid texten på bred skärm, med eller utan bild. */
+@media (min-width: 561px) {
+  .catering-dishes .dish > .dish-text,
+  .catering-dishes .dish > .dish-price,
+  .catering-dishes .dish > .catering-qty {
+    grid-row: 1;
+  }
+
+  .catering-dishes .dish:not(:has(.plate)) {
+    grid-template-columns: minmax(0, 1fr) auto 84px;
+  }
+}
+
+/* Paketraden: stegaren på en egen rad under texten, så att texten får plats. */
+.catering-dishes .dish.dish--sheet:has(.catering-stepper) > .catering-qty {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  justify-self: stretch;
+}
+
+/* --- Nästa steg längst ner (shared/StickyBar.tsx): en tät rad ------------- */
+.guest-bar {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: calc(64px + env(safe-area-inset-bottom, 0px));
+  padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.guest-bar p {
+  display: grid;
+  margin: 0;
+  line-height: 1.3;
+}
+
+.guest-bar .btn-primary {
+  flex-shrink: 0;
+  align-self: center;
+  min-height: 48px;
+}
+
+body:has(.guest-bar) {
+  padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+}
+
+/* --- Vitt rivet kvitto, samma i ljust och mörkt: summor och biljetter ----- */
+.guest-receipt {
+  --surface: #fbfaf6;
+  --ink: #1c1918;
+  --muted: #57504d;
+  --border: #d9d4c8;
+  --fill: #f1eee6;
+  --accent: var(--tenant-accent, #350001);
+  --accent-ink: var(--tenant-accent, #350001);
+  --on-accent: var(--tenant-on-accent, #fdfaf6);
+  --bq-ink: #1c1918;
+  --bq-muted: #57504d;
+  position: relative;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0 0 6px;
+  padding: 18px 18px 14px;
+  border-radius: var(--r-md) var(--r-md) 0 0;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: start;
+}
+
+.guest-receipt::after {
+  content: '';
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 6px;
+  background: var(--surface);
+  -webkit-mask: conic-gradient(from -45deg at 50% 100%, #000 90deg, transparent 0) 0 0 / 10px 100% repeat-x;
+  mask: conic-gradient(from -45deg at 50% 100%, #000 90deg, transparent 0) 0 0 / 10px 100% repeat-x;
+}
+
+.guest-receipt p {
+  margin: 0;
+}
+
+.guest-receipt .guest-receipt__label {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.guest-receipt .guest-receipt__big {
+  font: 700 2rem/1.15 var(--mono);
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.guest-receipt .btn-primary {
+  align-self: stretch;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 8px;
+  text-decoration: none;
+}
+
+/* Ett fält med felet under sig (utanför etiketten, så att namnet inte ändras). */
+.catering-field {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  min-width: 0;
+}
