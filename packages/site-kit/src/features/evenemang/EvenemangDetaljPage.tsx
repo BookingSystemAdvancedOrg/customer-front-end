@@ -502,8 +502,8 @@ function ThankYou({ status }: { status: Paid }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     heading.current?.focus()
-    // Betalt: köpet får inte längre ersättas av nästa.
-    if (purchase) rememberPurchase({ ...purchase, orderId: undefined })
+    // Betalt: köpet får inte längre ersättas av nästa, och nästa besök ska inte fråga om betalningen.
+    if (purchase) rememberPurchase({ ...purchase, orderId: undefined, left: undefined })
     return () => rememberPurchase(null)
   }, [purchase])
   const { config, location } = useSite()

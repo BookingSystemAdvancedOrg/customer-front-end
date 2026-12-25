@@ -246,8 +246,12 @@ describe('PresentkortPage', () => {
 
   it('shows the thank-you page after the 3-D Secure redirect', () => {
     window.history.replaceState(null, '', '/presentkort?klart=1&payment_intent=pi_1&redirect_status=succeeded')
-    window.sessionStorage.setItem('booqy-giftcard-purchase', JSON.stringify({ purchaseId: 'p', amountSek: 250, expiresAt: '2028-11-04T12:00:00Z' }))
+    // Sidan lämnades för Klarna eller banken: `left` finns kvar när svaret kommer hit.
+    window.sessionStorage.setItem('booqy-giftcard-purchase', JSON.stringify({ purchaseId: 'p', amountSek: 250, expiresAt: '2028-11-04T12:00:00Z',
+      left: { clientSecret: 'pi_1_secret', stripeAccount: 'acct_1' } }))
     site(<PresentkortPage />)
+    // Betalt: nästa besök i fliken frågar inte om samma betalning och tackar inte igen.
+    expect(window.sessionStorage.getItem('booqy-giftcard-purchase')).not.toContain('pi_1_secret')
     expect(screen.getByText('250 kr')).toBeInTheDocument()
     expect(screen.getByText('Gäller till och med 4 nov 2028')).toBeInTheDocument()
     expect(screen.getByText('Betalt')).toBeInTheDocument()

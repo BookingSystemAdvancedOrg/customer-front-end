@@ -542,9 +542,11 @@ describe('EvenemangDetaljPage', () => {
 
   it('thanks after the 3-D Secure redirect only when Stripe says it succeeded', async () => {
     window.history.replaceState(null, '', '/evenemang/ev1abcdef?klart=1&redirect_status=succeeded')
-    window.sessionStorage.setItem('booqy-ticket-purchase', JSON.stringify({ orderId: 'o', eventId: 'ev1abcdef', title: 'Vinprovning', amountSek: 900, qty: 2 }))
+    window.sessionStorage.setItem('booqy-ticket-purchase', JSON.stringify({ orderId: 'o', eventId: 'ev1abcdef', title: 'Vinprovning', amountSek: 900, qty: 2,
+      left: { clientSecret: 'pi_1_secret', stripeAccount: 'acct_1', until: '2026-11-20T18:00:00Z' } }))
     open()
     expect(screen.getByRole('heading', { name: 'Tack för köpet!' })).toBeInTheDocument()
+    expect(window.sessionStorage.getItem('booqy-ticket-purchase')).not.toContain('pi_1_secret')
     expect(screen.getByText('Vinprovning')).toBeInTheDocument()
     expect(screen.getByText('2 biljetter')).toBeInTheDocument()
     expect(screen.getByText('900 kr')).toBeInTheDocument()
