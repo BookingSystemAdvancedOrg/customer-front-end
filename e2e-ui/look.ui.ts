@@ -128,3 +128,26 @@ for (const theme of ['light', 'dark'] as const) {
     await expect.poll(() => input.evaluate((el) => getComputedStyle(el).borderTopColor)).toBe('rgb(158, 29, 38)')
   })
 }
+
+test.describe('the order summary keeps every price in one column', () => {
+  const PHOTO = 'Toast Skagen'
+  for (const width of [320, 390, 1440]) {
+    for (const [name, dishes] of [['all', [PHOTO]], ['some', [PHOTO, 'Råbiff', 'Crème brûlée']], ['no', ['Råbiff', 'Crème brûlée', 'Hembryggd']]] as const) {
+      test(`${name} photos ${width}`, async ({ page }) => {
+        await open(page, '/bestall', { width, height: 844, theme: 'light' })
+        for (const dish of dishes) await page.locator('.dish', { hasText: dish }).getByRole('button', { name: /Lägg till/ }).click()
+        await page.locator('.order-cart').getByRole('button', { name: /Fortsätt/ }).click()
+        const peek = page.locator('.checkout-peek summary')
+        if (await peek.isVisible().catch(() => false)) await peek.click()
+        const lines = page.locator('.sum-lines:visible').first()
+        await expect(lines.locator('li')).toHaveCount(dishes.length)
+        const box = await lines.evaluate((ul) => [...ul.children].map((li) => {
+          const edge = (sel: string) => li.querySelector(sel)!.getBoundingClientRect()
+          return { right: Math.round(edge('.sum-line-price').right), row: Math.round(li.getBoundingClientRect().right), text: Math.round(edge('.sum-line-text').left) }
+        }))
+        for (const line of box) expect(line.right).toBe(line.row)
+        expect(new Set(box.map((l) => l.text)).size, 'names in one column').toBe(1)
+      })
+    }
+  }
+})

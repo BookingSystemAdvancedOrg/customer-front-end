@@ -1541,6 +1541,21 @@ html[data-lg='off'] [data-glide='track'] {
   content: '';
 }
 
+/* Sammanfattningens rader: beloppet alltid i högerkanten, och namnen i linje
+   med dem som har foto */
+.sum-lines li:has(.plate-initial) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.sum-lines:has(.plate img) li:has(.plate-initial) {
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+}
+.sum-lines:has(.plate img) .sum-line-text {
+  grid-column: 2;
+}
+.sum-lines:has(.plate img) .sum-line-price {
+  grid-column: 3;
+}
+
 /* --- Öppettiderna växer ur knappen som öppnade dem ---------------------
    --origin-x/-y sätts från knappen (CustomerLayout); panelen står mitt i
    fönstret, så punkten räknas om till panelens egen ruta. Stängd krymper
