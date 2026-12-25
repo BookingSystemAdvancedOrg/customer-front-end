@@ -9,6 +9,13 @@ CSS variable or class name a site styles) is a major version.
 - Bookings past midnight: a booking that ends at midnight reads 22:00-00:00, not 22:00-23:59, when picking a table,
   paying, on the confirmation and on the booking page. Times that end after midnight (23:30-01:30) come from the API
   and need no change on the site.
+- Order status: an order that is refunded without being cancelled says how much went back and where (gift card, card or
+  Swish), with the words of the e-mail (`GuestOrder.refundedOre`). A refund the restaurant has paid by hand says so
+  (`refundHandled`).
+- Ordering: the owner can limit the orders per pickup time. Full times are not offered; when as soon as possible is full
+  the page offers the first free time, and says "Alla tider är fulla idag." when there is none (`OrderingState.reason: full`).
+
+An older backend sends none of this and everything is as before.
 
 ## 0.16.0 (unreleased)
 
