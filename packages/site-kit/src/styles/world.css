@@ -2356,6 +2356,14 @@ h1, h2, h3, h4 {
     z-index: 30;
   }
 
+  /* En avstängd knapp är genomskinlig: en tät platta under, annars syns fälten igenom. */
+  .checkout-cta:has(.checkout-next:disabled:not(.is-busy)) {
+    padding: 10px;
+    border-radius: var(--r-lg);
+    background: linear-gradient(var(--surface), var(--surface)), var(--table);
+    box-shadow: 0 0 0 1px var(--paper-line);
+  }
+
   /* Raden om att det är stängt står ovanför knappen: mer luft längst ner. */
   .checkout:has(.checkout-closed) {
     padding-bottom: calc(200px + var(--tooth-h));
@@ -3406,6 +3414,10 @@ a,
 
 .checkout-details > :is(.checkout-fold, .checkout-when):empty {
   display: none;
+}
+
+.checkout-details .booking-field small {
+  font: 400 0.85rem/1.5 var(--font);
 }
 
 .checkout-when {
