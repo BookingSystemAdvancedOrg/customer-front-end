@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BokaBordPage from './BokaBordPage'
 import { GuaranteeStep } from './GuaranteeStep'
+import { SLOW_MS } from '../../shared/payment/PaymentTicket'
 import { WithSite } from '../../test/siteFixture'
 import { guestView, json, partyOf, siteConfig } from '../../test/siteData'
 import { pickOption } from '../../test/select'
@@ -10,12 +11,13 @@ import { pickOption } from '../../test/select'
 // Stripe.js is never loaded in tests: a fake Payment Element and stripe.confirmSetup.
 const confirmSetup = vi.fn()
 const paymentElementOptions = vi.fn()
+let formLoads = true
 vi.mock('@stripe/stripe-js', () => ({ loadStripe: vi.fn(async () => ({})) }))
 vi.mock('@stripe/react-stripe-js', () => ({
   Elements: ({ children }: { children: React.ReactNode }) => <div data-testid="elements">{children}</div>,
   PaymentElement: ({ onReady, options }: { onReady?: () => void; options?: unknown }) => {
     paymentElementOptions(options)
-    onReady?.()
+    if (formLoads) onReady?.()
     return <div>Kortformulär</div>
   },
   useStripe: () => ({ confirmSetup }),
@@ -53,6 +55,7 @@ let stamped: Record<string, unknown>
 beforeEach(() => {
   confirmSetup.mockReset()
   paymentElementOptions.mockReset()
+  formLoads = true
   tableId = 'table-b'
   layoutResponse = () => json(LAYOUT)
   slotTable = { tableId: 'table-b', seats: 4 }
@@ -175,6 +178,25 @@ describe('card guarantee', () => {
     expect(await screen.findByText('Kortformulär')).toBeInTheDocument()
     await waitFor(() => expect(load.mock.calls.length).toBe(calls + 1))
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says so when the card form is slow, without telling the guest to reload the page', async () => {
+    vi.useFakeTimers()
+    try {
+      formLoads = false
+      render(
+        <WithSite config={config()}>
+          <GuaranteeStep booking={PENDING as never} locationId="loc-1" publishableKey="pk_test_1"
+            returnUrl="https://example.se" onConfirmed={() => {}} />
+        </WithSite>,
+      )
+      await act(async () => { await vi.advanceTimersByTimeAsync(SLOW_MS - 1) })
+      expect(screen.queryByText(/ovanligt lång tid/)).toBeNull()
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+      expect(screen.getByText(/ovanligt lång tid/)).not.toHaveTextContent('ladda om')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps the guest on the card step when Stripe declines', async () => {

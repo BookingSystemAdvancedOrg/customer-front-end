@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from 'react'
 import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js'
 import { useTheme } from '../../shared/theme'
 import { paymentAppearance, paymentFonts } from '../../shared/payment/appearance'
-import { PaymentPrinting, SecureNote } from '../../shared/payment/PaymentTicket'
+import { PaymentLoading, SecureNote } from '../../shared/payment/PaymentTicket'
 import { stripeFor } from '../../shared/payment/stripe'
 import {
   feeLines, formatDeadline, formatKr, fromSnapshot, hours, lateCancelApplies, NOTHING_CHARGED, persons, WAIVER,
@@ -207,7 +207,11 @@ function CardForm({
 
   return (
     <form onSubmit={submit} className="guarantee-form" aria-busy={busy || undefined}>
-      {!ready && <PaymentPrinting label="Skriver ut kortformuläret" />}
+      {!ready && (
+        // Inget råd att ladda om sidan: då tappas det hållna bordet.
+        <PaymentLoading label="Skriver ut kortformuläret"
+          slowText="Kortformuläret tar ovanligt lång tid att ladda. Kontrollera anslutningen." />
+      )}
       <div className={`pay-element${ready ? ' is-ready' : ''}`}>
       <PaymentElement
         onReady={() => setReady(true)}
