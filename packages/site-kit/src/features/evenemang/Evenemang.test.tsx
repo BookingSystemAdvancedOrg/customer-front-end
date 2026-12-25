@@ -281,6 +281,54 @@ describe('EvenemangDetaljPage', () => {
     expect(bodies()[2]).not.toHaveProperty('replacesOrderId')
   })
 
+  describe('a reload while the guest holds the last seats', () => {
+    const [first, second] = EVENT.occurrences
+    const LAST: PublicEvent = {
+      ...EVENT, occurrences: [{ ...first, left: 0, soldOut: true }, second],
+      ticketTypes: [{ ...EVENT.ticketTypes[0], left: 0, available: false }, EVENT.ticketTypes[1]],
+    }
+    const until = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString()
+
+    it('shows their own seats as free, never as Slutsålt, and the next purchase replaces the first', async () => {
+      vi.mocked(api.checkout).mockResolvedValue({ ...HELD, expiresAt: until(15) })
+      const before = open()
+      await chooseOne()
+      toPay()
+      await screen.findByRole('button', { name: 'Ändra biljetterna' })
+      before.unmount()
+      vi.mocked(api.getEvent).mockResolvedValue(LAST)
+      open()
+      expect(await screen.findByText('1 plats kvar')).toBeInTheDocument()
+      await chooseOne()
+      expect(screen.getByRole('button', { name: 'En Vuxen till' })).toBeDisabled()
+      toPay()
+      await screen.findByRole('button', { name: 'Ändra biljetterna' })
+      expect(bodies()[1].replacesOrderId).toBe(bodies()[0].orderId)
+    })
+
+    it.each([
+      ['has run out', { orderId: 'o1', minutes: -1 }],
+      ['is paid', { orderId: undefined, minutes: 10 }],
+    ])('says Slutsålt when the hold %s', async (_, { orderId, minutes }) => {
+      api.rememberPurchase({ orderId, eventId: EVENT.eventId, title: 'Vinprovning', amountSek: 450, qty: 1,
+        hold: { occurrenceId: first.occurrenceId, lines: [{ typeId: 'vuxen0001', qty: 1 }], resale: [], until: until(minutes) } })
+      vi.mocked(api.getEvent).mockResolvedValue(LAST)
+      open()
+      expect(await screen.findAllByText('Slutsålt')).toHaveLength(2)
+    })
+
+    it('keeps the listed ticket they hold, and the event out of Slutsålt in the list', async () => {
+      api.rememberPurchase({ orderId: 'o1', eventId: EVENT.eventId, title: 'Vinprovning', amountSek: 450, qty: 1,
+        hold: { occurrenceId: second.occurrenceId, lines: [], resale: [LISTINGS[0]], until: until(10) } })
+      expect(api.withOwnHold({ ...LAST, resale: [LISTINGS[1]] }).resale).toEqual([LISTINGS[1], LISTINGS[0]])
+      expect(api.withOwnHold(LAST).occurrences).toEqual(LAST.occurrences)
+      const row = { title: 'x', nextOccurrence: first.startAt, fromPriceSek: 350, soldOut: true }
+      vi.mocked(api.listEvents).mockResolvedValue({ events: [{ ...row, eventId: EVENT.eventId }, { ...row, eventId: 'ev2abcdef' }] })
+      site('/evenemang', '/evenemang', <EvenemangPage />)
+      expect(await screen.findAllByText('Slutsålt')).toHaveLength(1)
+    })
+  })
+
   it('a payment that went through is never replaced, not even after a reload', async () => {
     pay.stripe = Promise.resolve({})
     pay.confirmPayment.mockResolvedValue({ paymentIntent: { status: 'succeeded' } })
