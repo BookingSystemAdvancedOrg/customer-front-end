@@ -166,6 +166,8 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
   // Försöket vars svar försvann: servern kan ha sparat det med de här kontaktuppgifterna.
   const unanswered = useRef<{ orderId: string; contact: string } | null>(null)
   const [held, setHeld] = useState<TicketCheckout | null>(null)
+  // Betalsteget börjar med rubriken, antalet och hur länge platserna hålls, inte mitt i betalformuläret.
+  const payRef = useRef<HTMLDivElement>(null)
   const errorRef = useRef<HTMLDivElement>(null)
   const emailRef = useRef<HTMLInputElement>(null)
 
@@ -283,7 +285,7 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
 
   if (held && held.clientSecret) {
     return (
-      <div className="evenemang-pay">
+      <div ref={payRef} className="evenemang-pay">
         <h2>Betala</h2>
         <p>
           {`${total} ${total === 1 ? 'biljett' : 'biljetter'}${picked.length ? ' från andra gäster' : ''}, ${occurrence ? occurrenceText(occurrence, tz) : ''}. `}
@@ -297,6 +299,7 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
           onPaid={onPaid}
           onBack={() => { setHeld(null); setOrderId(newId()) }}
           backLabel="Ändra biljetterna"
+          topRef={payRef}
         />
       </div>
     )

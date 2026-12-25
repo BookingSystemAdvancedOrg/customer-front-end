@@ -30,6 +30,19 @@
 }
 .gift-main {
   min-width: 0;
+  container-type: inline-size;
+}
+/* En sajt kan ha en smal panel även på datorn: då bryts beloppen som på telefon. */
+@container (max-width: 520px) {
+  .gift-main .bq-bar--tab[data-bq-glide='track'] {
+    flex-wrap: wrap;
+    overflow: visible;
+    border-radius: var(--bq-radius-card);
+  }
+  .gift-main .bq-bar--tab[data-bq-glide='track'] .bq-bar__item {
+    flex: 1 1 auto;
+    padding: 0 var(--bq-space-2);
+  }
 }
 .guest-receipt.gift-card {
   align-content: start;

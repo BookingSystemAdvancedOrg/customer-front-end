@@ -207,7 +207,7 @@ function JoinForm({ onJoined }: { onJoined: (token: string) => void }) {
           </label>
         </div>
         <p className="guest-notice">
-          Vi använder ditt namn och mobilnummer för att hålla din plats i kön och sms:a när bordet är klart.
+          Vi använder ditt namn och mobilnummer för att hålla din plats i kön och sms:a när bordet är klart.{' '}
           {`Uppgifterna raderas 30 dagar efter dagen. ${config.tenant.name} är personuppgiftsansvarig.`}{' '}
           <Link to="/integritetspolicy" target="_blank" rel="noopener">Läs integritetspolicyn</Link>
         </p>

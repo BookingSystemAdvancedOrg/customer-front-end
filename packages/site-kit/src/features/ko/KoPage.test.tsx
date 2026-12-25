@@ -31,6 +31,11 @@ describe('KoPage', () => {
     expect(screen.getByText(/har ingen kö via hemsidan/)).toBeInTheDocument()
   })
 
+  it('keeps a space between the sentences about the personal data', () => {
+    page()
+    expect(document.querySelector('.guest-notice')?.textContent).toContain('är klart. Uppgifterna raderas')
+  })
+
   it('joins, keeps the token for the day and shows the position', async () => {
     vi.mocked(api.joinQueue).mockResolvedValue({ token: 'tok.mac', position: 3 })
     vi.mocked(api.queueStatus).mockResolvedValue({ status: 'waiting', position: 3, locationName: 'Bistro' })

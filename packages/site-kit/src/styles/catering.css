@@ -104,6 +104,25 @@
   }
 }
 
+/* Smalaste telefonerna: utan bilden får rättens namn plats bredvid portionerna. */
+@media (max-width: 359px) {
+  .catering-dishes .dish.dish--sheet {
+    grid-template-columns: minmax(0, 1fr) 88px;
+  }
+
+  .catering-dishes .dish.dish--sheet > .plate {
+    display: none;
+  }
+
+  .catering-dishes .dish.dish--sheet > .dish-text {
+    grid-column: 1;
+  }
+
+  .catering-dishes .dish.dish--sheet > .catering-qty {
+    grid-column: 2;
+  }
+}
+
 .catering-share {
   color: var(--muted);
   font-size: 0.88rem;
