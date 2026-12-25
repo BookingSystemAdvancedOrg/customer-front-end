@@ -129,7 +129,8 @@ for (const theme of ['light', 'dark'] as const) {
       await page.getByRole('listbox').getByRole('option', { name: '13:00' }).click()
       await cart.getByRole('button', { name: /Till kassan/ }).click()
       if (width < 900) await page.getByText('Visa beställning').click()
-      await expect(page.getByText('13:00').locator('visible=true')).toHaveCount(1)
+      // In the summary and in the list under the fields.
+      await expect(page.getByText('13:00').locator('visible=true')).toHaveCount(2)
       await shot(page, `p4-checkout-${width}-${theme}`)
 
       const line = { menuItemId: 'lunch', name: 'Dagens lunch', unitPrice: 12500, quantity: 1, total: 12500, vatRate: 6 }
@@ -146,9 +147,8 @@ for (const theme of ['light', 'dark'] as const) {
       const next = page.locator('.checkout-next')
       await page.getByLabel('Namn').fill('Anna Ek')
       await page.getByLabel(/Mobilnummer/).fill('070-123 45 67')
-      await next.click()
       await page.getByLabel(/E-post/).fill('anna@example.se')
-      await next.click()
+      await expect(page.getByRole('combobox', { name: 'Hämtas' })).toHaveText('13:00')
       await page.getByRole('checkbox', { name: /inte kan ändras/ }).check()
       await next.click()
       await expect(page.getByText(/^Hämtas 13:00 hos /)).toBeVisible()
@@ -187,4 +187,43 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByText('Beställ nu och hämta från 12:30.')).toBeVisible()
     await shot(page, `p5-before-opening-390-${theme}`)
   })
+}
+
+/** The checkout is one calm step: every field, the folded extras, the time and the terms, and it notices when ordering closes. */
+for (const theme of ['light', 'dark'] as const) {
+  for (const [width, height] of [[320, 640], [390, 844], [834, 1194], [1280, 800], [1440, 900]] as const) {
+    test(`checkout in one step ${width} ${theme}`, async ({ page }) => {
+      const state: Record<string, unknown> = { open: true, pickup: true, prepMinutes: 20, lastOrderAt: '21:45', pickupTimes: TIMES }
+      await start(page, width, height, theme, state)
+      await page.goto('/bestall')
+      await page.getByRole('button', { name: 'Lägg till Soppa' }).click()
+      const next = page.locator('.checkout-next')
+      await next.click()
+      await expect(page.getByRole('heading', { level: 1, name: 'Dina uppgifter' })).toBeFocused()
+      const full = async (name: string) => {
+        if (!SHOTS) return
+        await page.waitForTimeout(500)
+        await page.screenshot({ path: `${SHOTS}/${name}-${width}-${theme}.png`, fullPage: true })
+      }
+      await shot(page, `c1-details-${width}-${theme}`)
+      await full('c1-full')
+      await next.click()
+      await expect(page.locator('.checkout-details [aria-invalid=true]')).toHaveCount(4)
+      await expect(page.getByLabel('Namn')).toBeFocused()
+      await full('c2-errors')
+      await page.getByLabel('Namn').fill('Anna Ek')
+      await page.getByRole('button', { name: 'Allergier eller önskemål?' }).click()
+      await page.getByRole('button', { name: 'Har du ett presentkort?' }).click()
+      await expect(page.getByLabel(/Presentkortskod/)).toBeVisible()
+      await full('c3-open')
+      expect(await small(page, '.checkout-details button, .checkout-details input:not([type=checkbox])')).toEqual([])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+      Object.assign(state, { open: false, reason: 'closed', pickupTimes: [] })
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await expect(page.locator('.checkout-closed')).toBeInViewport({ ratio: 1 })
+      await expect(next).toBeDisabled()
+      await expect(page.getByLabel('Namn')).toHaveValue('Anna Ek')
+      await shot(page, `c4-closed-${width}-${theme}`)
+    })
+  }
 }
