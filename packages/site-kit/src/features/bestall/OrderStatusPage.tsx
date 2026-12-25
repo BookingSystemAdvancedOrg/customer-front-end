@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { clearCart, clock, getOrder, kronor, orderErrorMessage, recallToken } from './orderApi'
+import { clearCart, clock, getOrder, kronor, loadUnpaid, orderErrorMessage, recallToken } from './orderApi'
 import type { GuestOrder } from './orderApi'
 import { FlowSteps } from '../../shared/FlowSteps'
 import { Celebrate } from '../../shared/Celebrate'
@@ -229,7 +229,8 @@ export default function OrderStatusPage() {
         setOrder(next)
         setError(null)
         // Betald (även efter Swish/Klarna utanför sidan): varukorgen är förbrukad.
-        if (next.paymentStatus === 'paid') clearCart(locationId)
+        // Bara för flikens senaste beställning; en äldre får inte tömma en ny varukorg.
+        if (next.paymentStatus === 'paid' && loadUnpaid(locationId)?.orderId === orderId) clearCart(locationId)
         const pending = next.status === 'pending_payment'
         const open = pending ? next.payment : undefined
         differs = Boolean(open) === shown ? 0 : differs + 1
