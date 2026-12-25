@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Bar, Button, Printing } from '@booqy/brand'
 import './evenemang.css'
 import { useSite } from '../../shared/SiteContext'
-import { eventImage, isNotFound, kr, listEvents, time, type PublicEventSummary } from './eventsApi'
+import { eventImage, holdsSeats, isNotFound, kr, listEvents, time, type PublicEventSummary } from './eventsApi'
 
 type State = { kind: 'loading' } | { kind: 'ready'; events: PublicEventSummary[] } | { kind: 'error' }
 
@@ -35,7 +35,7 @@ export default function EvenemangPage() {
   useEffect(() => {
     let live = true
     listEvents(location.locationId)
-      .then((out) => live && setState({ kind: 'ready', events: Array.isArray(out?.events) ? out.events : [] }))
+      .then((out) => live && setState({ kind: 'ready', events: Array.isArray(out?.events) ? out.events.map((ev) => ({ ...ev, soldOut: ev.soldOut && !holdsSeats(ev.eventId) })) : [] }))
       .catch((err) => live && setState(isNotFound(err) ? { kind: 'ready', events: [] } : { kind: 'error' }))
     return () => {
       live = false
