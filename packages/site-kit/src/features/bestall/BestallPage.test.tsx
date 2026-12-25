@@ -1373,6 +1373,24 @@ describe('BestallPage notices by itself when ordering changes', () => {
     expect(screen.getByText('Kl. 11:30 går inte att välja längre. Nu hämtas maten kl. 18:00.')).toBeInTheDocument()
   })
 
+  it('a tab left open over night keeps the clock time the guest chose', async () => {
+    const user = userEvent.setup()
+    ordering = { ...OPEN, pickupTimes: [NOON, SIX] }
+    page()
+    await user.click(await screen.findByRole('button', { name: 'Lägg till Margherita' }))
+    await user.click(screen.getByRole('combobox', { name: 'Hämtas' }))
+    await user.click(screen.getByRole('option', { name: '18:00' }))
+    await fill(user)
+    const nextDay = (at: string) => at.replace('-16T', '-17T')
+    ordering = { ...OPEN, pickupTimes: [nextDay(NOON), nextDay(SIX)] }
+    await look()
+    expect(screen.getByRole('combobox', { name: 'Hämtas' })).toHaveTextContent('18:00')
+    expect(screen.queryByText(/går inte att välja längre/)).toBeNull()
+    await user.click(screen.getByRole('button', { name: /Till betalning/ }))
+    await screen.findByRole('heading', { name: 'Betala' })
+    expect(postedOrder().pickupAt).toBe(nextDay(SIX))
+  })
+
   it('a short pause does not leave a later time behind', async () => {
     const user = userEvent.setup()
     ordering = { ...OPEN, pickupTimes: [NOON, SIX] }

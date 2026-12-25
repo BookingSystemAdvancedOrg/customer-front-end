@@ -260,6 +260,9 @@ for (const [width, height] of [[320, 640], [390, 844], [834, 1194], [1280, 800]]
     await expect(page.locator('.checkout-details #order-error')).toHaveText('Presentkortskoden känns inte igen. Kontrollera koden.')
     await expect(page.getByLabel(/Presentkortskod/)).toBeFocused()
     await clear()
+    // The marked field shows too, below the site header.
+    const header = (await page.locator('header').first().boundingBox())!
+    expect((await page.getByLabel(/Presentkortskod/).boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height)
     await shot(page, `e2-giftcard-${width}`)
   })
 }

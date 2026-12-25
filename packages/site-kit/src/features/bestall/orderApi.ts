@@ -134,12 +134,15 @@ export interface GuestOrder {
 
 /**
  * Det läget betyder för gästen: tiderna som går att välja, tiden som gäller
- * ('' = så snart som möjligt) och om det alls går att beställa.
+ * ('' = så snart som möjligt) och om det alls går att beställa. En flik som
+ * stått öppen över natten behåller klockslaget gästen valde.
  */
-export function pickupState(ordering: OrderingState | null, wantedAt: string) {
+export function pickupState(ordering: OrderingState | null, wantedAt: string, timeZone?: string | null) {
   const open = Boolean(ordering?.open && ordering.pickup)
   const times = (ordering?.pickup && ordering.pickupTimes) || []
-  const pickupAt = times.includes(wantedAt) ? wantedAt : open ? '' : times[0] ?? ''
+  const wanted = wantedAt && (times.includes(wantedAt) ? wantedAt
+    : times.find((at) => clock(at, timeZone) === clock(wantedAt, timeZone)))
+  const pickupAt = wanted || (open ? '' : times[0] ?? '')
   return { open, times, pickupAt, canOrder: open || Boolean(pickupAt) }
 }
 

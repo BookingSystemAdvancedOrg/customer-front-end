@@ -160,15 +160,14 @@ function PickupOrder() {
   const [wantedAt, setWantedAt] = useState(() => loadPickup(locationId))
   useEffect(() => savePickup(locationId, wantedAt), [locationId, wantedAt])
   const timeZone = location.timezone
-  const { open, times, pickupAt, canOrder } = useMemo(() => pickupState(ordering, wantedAt), [ordering, wantedAt])
+  const { open, times, pickupAt, canOrder } = useMemo(() => pickupState(ordering, wantedAt, timeZone), [ordering, wantedAt, timeZone])
   // Det stängde medan gästen ville ha maten så snart som möjligt: tiden som gäller i stället
   // ('asap' när det öppnat igen och önskemålet gäller på nytt). Tiden är sidans, inte gästens val.
   const [movedTo, setMovedTo] = useState('')
   // Det öppnade medan gästen väntade på sidan.
   const [nowOpen, setNowOpen] = useState(false)
   // Tiden gästen valde erbjuds inte längre (t.ex. efter en omladdning): säg det, byt aldrig tid i tysthet.
-  const lostText = ordering && canOrder && wantedAt && wantedAt !== pickupAt
-    && !times.some((at) => clock(at, timeZone) === clock(wantedAt, timeZone))
+  const lostText = ordering && canOrder && wantedAt && (!pickupAt || clock(pickupAt, timeZone) !== clock(wantedAt, timeZone))
     ? `Kl. ${clock(wantedAt, timeZone)} går inte att välja längre. Nu hämtas maten ${pickupAt ? `kl. ${clock(pickupAt, timeZone)}` : 'så snart som möjligt'}.`
     : ordering && !wantedAt && movedTo && movedTo === (pickupAt || 'asap')
       ? pickupAt
@@ -361,13 +360,13 @@ function PickupOrder() {
     if (was.inCart.length && was.canOrder && !was.wantedAt) {
       if (was.pickupAt && was.pickupAt !== was.movedTo) setWantedAt(was.pickupAt)
       else {
-        const next = pickupState(fresh, '')
+        const next = pickupState(fresh, '', timeZone)
         moved = Boolean(next.pickupAt) && next.pickupAt !== was.pickupAt
         if (next.pickupAt) setMovedTo(next.pickupAt)
         else if (next.open && was.pickupAt) setMovedTo('asap')
       }
     }
-    const { canOrder: can } = pickupState(fresh, was.wantedAt)
+    const { canOrder: can } = pickupState(fresh, was.wantedAt, timeZone)
     if (was.ordering && was.canOrder !== can) setNowOpen(can)
     if (was.inCart.length) setKept(was.inCart.map((l) => l.id))
     if (JSON.stringify(fresh) !== JSON.stringify(was.ordering)) setOrdering(fresh)
@@ -478,11 +477,14 @@ function PickupOrder() {
       }
     }
     // Svaret från servern får inte hamna utanför skärmen eller bakom den fasta knappen.
-    if (!errorField) return void document.getElementById(ERROR_ID)?.scrollIntoView?.({ block: 'center' })
+    // Chrome svarar med ett löfte: effekten får inte lämna det vidare till React.
+    const showNote = () => void document.getElementById(ERROR_ID)?.scrollIntoView?.({ block: 'center' })
+    if (!errorField) return showNote()
     const el = errorField === 'giftCard'
       ? gift
       : errorField === 'phone' ? document.getElementById(PHONE_ID) : fieldRefs.current[errorField]
     el?.focus()
+    if (errorField === 'giftCard') showNote()
   }, [errorField, errorTick, step])
 
   // Felen under fälten; ett fel försvinner när fältet rättats.
@@ -995,7 +997,7 @@ function PickupOrder() {
                     {notesOpen || guest.notes ? (
                       <label className="booking-field">
                         <span>Allergier eller önskemål</span>
-                        <textarea rows={3} maxLength={NOTES_MAX} value={guest.notes} ref={fieldRef('notes')} autoFocus={notesOpen}
+                        <textarea rows={3} maxLength={NOTES_MAX} value={guest.notes} ref={fieldRef('notes')} autoFocus={!guest.notes}
                           {...invalid('notes')} onChange={(e) => setGuest({ ...guest, notes: e.target.value })} />
                       </label>
                     ) : (
