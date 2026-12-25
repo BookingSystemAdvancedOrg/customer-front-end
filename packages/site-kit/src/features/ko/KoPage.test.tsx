@@ -71,6 +71,56 @@ describe('KoPage', () => {
     expect(screen.getByText(/har ingen kö via hemsidan/)).toBeInTheDocument()
   })
 
+  it('shows the place from the SMS link also when the site takes no sign-ups', async () => {
+    window.location.hash = '#tok.mac'
+    vi.mocked(api.queueStatus).mockResolvedValue({ status: 'waiting', position: 2, locationName: 'Bistro' })
+    page(false)
+    expect(await screen.findByText(/Du är nummer/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Lämna kön' })).toBeInTheDocument()
+  })
+
+  it('without sign-ups from the site, a gone link says so and a finished place cannot join again', async () => {
+    window.location.hash = '#tok.mac'
+    vi.mocked(api.queueStatus).mockResolvedValue({ status: 'left', position: null, locationName: 'Bistro' })
+    const first = page(false)
+    expect(await screen.findByText('Du står inte längre i kön.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ställ dig i kö igen' })).toBeNull()
+    first.unmount()
+    vi.mocked(api.queueStatus).mockRejectedValue(new ApiError(404, 'not_found', { error: 'not_found' }))
+    page(false)
+    expect(await screen.findByText(/har ingen kö via hemsidan/)).toBeInTheDocument()
+  })
+
+  it('shows no queue at all when the plan has none, even with a link', () => {
+    window.location.hash = '#tok.mac'
+    page(true, { ...FEATURES, waitlist: false })
+    expect(screen.getByText(/har ingen kö via hemsidan/)).toBeInTheDocument()
+    expect(api.queueStatus).not.toHaveBeenCalled()
+  })
+
+  it('lets a guest with an offered table leave the queue', async () => {
+    window.location.hash = '#tok.mac'
+    vi.mocked(api.queueStatus).mockResolvedValue({
+      status: 'offered', position: null, locationName: 'Bistro', offer: { startTime: '19:00', expiresAt: '2026-11-04T17:10:00Z' },
+    })
+    vi.mocked(api.leaveQueue).mockResolvedValue(undefined as never)
+    page()
+    fireEvent.click(await screen.findByRole('button', { name: 'Lämna kön' }))
+    expect(screen.queryByRole('button', { name: 'Ta bordet' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Ja, lämna kön' }))
+    await waitFor(() => expect(api.leaveQueue).toHaveBeenCalledWith('tok.mac'))
+  })
+
+  it.each(['left', 'removed', 'seated', 'booked', 'expired'] as const)('after %s the guest can join again', async (status) => {
+    window.location.hash = '#tok.mac'
+    vi.mocked(api.queueStatus).mockResolvedValue({ status, position: null, locationName: 'Bistro' })
+    page()
+    fireEvent.click(await screen.findByRole('button', { name: 'Ställ dig i kö igen' }))
+    expect(screen.getByRole('button', { name: 'Ställ mig i kö' })).toBeInTheDocument()
+    expect(window.location.hash).toBe('')
+    expect(window.localStorage.getItem('booqy-waitlist-loc-1')).toBeNull()
+  })
+
   it('keeps a space between the sentences about the personal data', () => {
     page()
     expect(document.querySelector('.guest-notice')?.textContent).toContain('är klart. Uppgifterna raderas')

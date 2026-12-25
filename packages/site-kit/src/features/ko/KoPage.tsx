@@ -75,13 +75,27 @@ export default function KoPage() {
     return () => window.clearInterval(timer)
   }, [token, refresh, location.locationId])
 
-  if (!config.tenant.features?.waitlist || !location.waitlist?.publicJoin) {
+  // Länken i sms:et (token) gäller även när restaurangen bara lägger till gäster själv:
+  // 'publicJoin' styr om man får ställa sig i kö på sajten, inte om man får se sin plats.
+  const publicJoin = location.waitlist?.publicJoin
+  if (!config.tenant.features?.waitlist || (!token && !publicJoin)) {
     return (
       <section className="page-hero page-prose ko-page" data-bq-theme="restaurant">
         <h1>Kö</h1>
         <p>{`${location.name} har ingen kö via hemsidan just nu.`} <Link to="/boka-bord">Boka bord</Link>{phone ? <> eller ring <PhoneLink phone={phone} />.</> : '.'}</p>
       </section>
     )
+  }
+
+  function joinAgain() {
+    storeToken(location.locationId, null)
+    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
+    setToken(null)
+    setStatus(null)
+    setError(null)
+    setBooked(false)
+    setLeaving(false)
+    setLoadFailed(false)
   }
 
   async function act(fn: () => Promise<void>, fallback: string) {
@@ -98,6 +112,7 @@ export default function KoPage() {
 
   if (token && status) {
     const offered = status.status === 'offered' && status.offer
+    const done = status.status !== 'waiting' && status.status !== 'offered'
     return (
       <section className="page-hero page-prose ko-page" data-bq-theme="restaurant" aria-live="polite">
         <h1>Din plats i kön</h1>
@@ -114,13 +129,13 @@ export default function KoPage() {
         {error ? <Bar variant="banner" tone="danger">{error}</Bar> : null}
         {status.status === 'waiting' || offered ? (
           <Bar variant="action" label="Din plats i kön">
-            {offered ? (
+            {offered && !leaving ? (
               <Button variant="primary" busy={busy} busyLabel="Skickar…"
                 onClick={() => void act(async () => { await acceptTable(token); setBooked(true); await refresh() }, 'Det gick inte att ta bordet.')}>
                 Ta bordet
               </Button>
             ) : null}
-            {leaving && !offered ? (
+            {leaving ? (
               <>
                 <Button variant="secondary" busy={busy} busyLabel="Skickar…"
                   onClick={() => void act(async () => { await leaveQueue(token); setLeaving(false); await refresh() }, 'Det gick inte att lämna kön.')}>
@@ -133,6 +148,7 @@ export default function KoPage() {
             )}
           </Bar>
         ) : null}
+        {done && publicJoin ? <Button variant="primary" onClick={joinAgain}>Ställ dig i kö igen</Button> : null}
       </section>
     )
   }
@@ -155,7 +171,8 @@ export default function KoPage() {
     )
   }
 
-  return <JoinForm onJoined={(t) => { window.location.hash = t; setToken(t) }} />
+  // setStatus(null): ett sent svar om den förra platsen får inte visas som den nya.
+  return <JoinForm onJoined={(t) => { window.location.hash = t; setStatus(null); setToken(t) }} />
 }
 
 function JoinForm({ onJoined }: { onJoined: (token: string) => void }) {

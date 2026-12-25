@@ -40,8 +40,9 @@ const TicketReceive = lazy(sitePages.biljettTaEmot)
  * bokning/beställning (länkar i sms och mejl) finns alltid. Catering
  * (kalkyl -> offertförfrågan) med catering i planen; gästens sida för en
  * förfrågan (offert, BankID-signering, betalning) finns alltid.
- * Presentkort, kö (när platsen tar emot kö på sajten) och evenemang (med
- * biljettsidorna) finns bara med funktionen i planen.
+ * Presentkort, kö och evenemang (med biljettsidorna) finns bara med
+ * funktionen i planen. Utan kö från hemsidan visar /ko bara gästens plats
+ * (länken i sms:et), inget anmälningsformulär.
  */
 function App() {
   const { config, location } = useSite()
@@ -49,7 +50,8 @@ function App() {
   const ordering = config.tenant.features.ordering
   const catering = config.tenant.features.catering
   const giftCards = config.tenant.features.giftCards
-  const queue = config.tenant.features.waitlist && location.waitlist?.publicJoin
+  // /ko finns när kön ingår i planen: länken i sms:et gäller även utan kö från hemsidan.
+  const queue = config.tenant.features.waitlist
   const events = config.tenant.features.events
   // Fliken och sökträffen säger vilken sida det är ("Boka bord - Bistro X");
   // React 19 lyfter <title> till <head>.
