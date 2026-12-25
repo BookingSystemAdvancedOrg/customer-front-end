@@ -251,11 +251,16 @@ export default function BokaBordPage() {
   // blivit en bokning.
   const holdRef = useRef<TableHold | null>(null)
   const expired = useRef(false)
+  /** Släppt när sidan lämnades (pagehide), tills gästen är tillbaka. */
+  const letGone = useRef(false)
+  /** Tillbaka på sidan: rulla till bordet när det visas igen. */
+  const returned = useRef(false)
   const onExpire = useRef<() => void>(() => {})
   useEffect(() => {
     holdRef.current = hold && !booked && !pending ? hold : null
     onExpire.current = () => {
-      if (expired.current || !hold) return
+      // letGone: redan släppt när sidan lämnades, och gästen är på väg tillbaka (onBack).
+      if (expired.current || !hold || letGone.current) return
       expired.current = true
       void releaseHold(location.locationId, hold).catch(() => undefined)
       restart(HOLD_EXPIRED_TEXT)
@@ -276,20 +281,19 @@ export default function BokaBordPage() {
 
   // Släppt när sidan lämnades: kommer gästen tillbaka (sidan sparad av
   // webbläsaren) får bordet bekräftas igen. Uppgifterna ligger kvar.
-  const letGone = useRef(false)
   const onBack = useRef<() => void>(() => {})
   useEffect(() => {
     onBack.current = () => {
       if (!letGone.current) return
       letGone.current = false
-      // Klockan som gått ut under tiden får inte börja om och nollställa uppgifterna.
+      returned.current = true
+      // En nedräkning som gått ut under tiden får inte nollställa uppgifterna.
       expired.current = true
       setHold(null)
       setDeadline(null)
       setFormError(null)
       setSlotNotice({ step: 'tables', text: HOLD_LET_GO_TEXT })
       setRefresh((n) => n + 1)
-      setGlide({ to: 'time' })
     }
   })
 
@@ -297,25 +301,27 @@ export default function BokaBordPage() {
   useEffect(() => {
     const letGo = () => {
       const h = holdRef.current
-      if (h) {
-        void releaseHold(location.locationId, h, { keepalive: true }).catch(() => undefined)
-        letGone.current = true
-      }
+      if (h) void releaseHold(location.locationId, h, { keepalive: true }).catch(() => undefined)
       holdRef.current = null
+      return h
+    }
+    const leave = () => {
+      if (letGo()) letGone.current = true
     }
     const back = (e: PageTransitionEvent) => {
       if (e.persisted) onBack.current()
     }
-    window.addEventListener('pagehide', letGo)
+    window.addEventListener('pagehide', leave)
     window.addEventListener('pageshow', back)
     return () => {
-      window.removeEventListener('pagehide', letGo)
+      window.removeEventListener('pagehide', leave)
       window.removeEventListener('pageshow', back)
       letGo()
     }
   }, [location.locationId])
 
-  const choosing = enabled && !booked && !pending
+  // Medan bordet hålls hämtas inget: listan saknar gästens eget bord, och valet skulle bytas mot ett annat.
+  const choosing = enabled && !booked && !pending && !hold
   useEffect(() => {
     if (!choosing) return
     const timer = window.setInterval(() => setTick((n) => n + 1), SLOTS_REFRESH_MS)
@@ -333,7 +339,8 @@ export default function BokaBordPage() {
         if (cancelled) return
         setFetched({ key: slotsKey, availability: a, error: null })
         const cur = latest.current
-        if (!cur.startTime) return
+        // Svaret kom efter att bordet börjat hållas: se choosing.
+        if (!cur.startTime || holdRef.current) return
         const still = a.slots.find((s) => s.startTime === cur.startTime)
         if (!still) {
           setStartTime(null)
@@ -438,6 +445,13 @@ export default function BokaBordPage() {
     justHeld.current = false
     void glideTo(headRef.current, { block: 'start' }).then(() => detailsHeadRef.current?.focus({ preventScroll: true }))
   }, [hold])
+
+  // Tillbaka från en annan sida: visa bordet som ska bekräftas igen.
+  useEffect(() => {
+    if (!returned.current || hold || !slot) return
+    returned.current = false
+    void glideTo(choiceRef.current, { block: wide ? 'nearest' : 'start' })
+  }, [hold, slot, wide])
 
   /** Klickeffekten på de valda borden och deras knapp i listan. */
   function celebrate(o: TableOption) {

@@ -710,6 +710,52 @@ describe('BokaBordPage', () => {
       expect(screen.queryByText(HOLD_LET_GO_TEXT)).toBeNull()
     })
 
+    it('offers the same table again after Back, also when the lists fetched while it was held left it out', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      render(<WithSite><BokaBordPage /></WithSite>)
+      await pickTime(user)
+      await pickChip(user, /Bord 2 · 4 platser/)
+      await user.click(screen.getByRole('button', { name: 'Fortsätt med bord 2' }))
+      await screen.findByLabelText('Namn')
+
+      // Servern visar inte bordet som gästen själv håller.
+      const all = availabilityBody
+      availabilityBody = availability([{ tableId: 'table-a', seats: 2 }])
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SLOTS_REFRESH_MS * 2)
+      })
+      availabilityBody = all
+      act(() => {
+        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+      })
+
+      expect(await screen.findByText(HOLD_LET_GO_TEXT)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Fortsätt med bord 2' })).toBeInTheDocument()
+    })
+
+    it('keeps the details when the countdown runs out before the page is shown again', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      render(<WithSite><BokaBordPage /></WithSite>)
+      await chooseAndFill(user)
+
+      act(() => {
+        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15 * 60_000 + 1000)
+      })
+      act(() => {
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+      })
+
+      expect(await screen.findByText(HOLD_LET_GO_TEXT)).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /^Fortsätt med / }))
+      expect(await screen.findByLabelText('Namn')).toHaveValue('Anna')
+    })
+
     it('lets go of the tables when the guest leaves the page', async () => {
       const user = userEvent.setup()
       const { unmount } = render(<WithSite><BokaBordPage /></WithSite>)

@@ -30,9 +30,10 @@ CSS variable or class name a site styles) is a major version.
   than Swedish (the order was always sent as `sv`).
 - Order status: opening an earlier paid order no longer empties a new cart in the same tab.
 - Card guarantee: when Stripe cannot be loaded the step says so, with "Försök igen" that keeps the held table. It
-  showed the loader until the hold ran out.
+  showed the loader until the hold ran out. A form that is slow to load says so after 20 seconds.
 - Book a table: a guest who leaves the site and comes back with the Back button is asked to confirm the table again,
-  with the typed details kept. The hold was already released while the countdown went on.
+  with the typed details kept. The hold was already released while the countdown went on. The times are no longer
+  fetched while a table is held, so the guest's own table is not swapped for another one.
 
 An older backend sends none of the new fields and everything is as before.
 
