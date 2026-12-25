@@ -216,6 +216,8 @@ export default function CateringPage() {
   const [errors, setErrors] = useState<Errors>({})
   /** Paket vars antal följer antalet gäster tills gästen ändrar det. */
   const [following, setFollowing] = useState<string[]>([])
+  /** Paketets antal medan gästen skriver: ett tomt eller för litet tal får stå tills fältet lämnas. */
+  const [typing, setTyping] = useState<{ id: string; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const requestIds = useRequestId()
   const [quote, setQuote] = useState<Quote | null>(null)
@@ -347,14 +349,15 @@ export default function CateringPage() {
     clear('choice')
   }
 
-  /** Paketets minsta antal gäster. */
-  const packageMin = (id: string) => cateringMenu.packages.find((p) => `p:${p.packageId}` === id)?.minGuests || minGuests
+  /** Paketets eget minsta antal (servern kräver inget annat: 5 av 40 gäster kan få ett vegetariskt paket). */
+  const packageMin = (id: string) => cateringMenu.packages.find((p) => `p:${p.packageId}` === id)?.minGuests || 1
 
   /** Välj: paketet får antalet gäster (aldrig under minsta) och följer det tills gästen ändrar. */
   function pickPackage(id: string) {
-    setQuantities((q) => ({ ...q, [id]: Math.max(guests, packageMin(id)) }))
+    const all = guests || Math.max(minGuests, packageMin(id))
+    setQuantities((q) => ({ ...q, [id]: Math.max(all, packageMin(id)) }))
     setFollowing((f) => [...f, id])
-    if (!guests) set('guests', String(Math.max(minGuests, packageMin(id))))
+    if (!guests) set('guests', String(all))
     clear('choice')
   }
 
@@ -416,6 +419,8 @@ export default function CateringPage() {
     if (!settings) return
     const problems = check(form, guests, minGuests, chosenCount, { min: minDate, max: maxDate },
       { on: split, count: shareIds.length, sum: percentSum })
+      // Leverans och uppgifter syns först när menyn är vald: deras fel väntar tills dess.
+      .filter((p) => (chosenCount > 0 && guests >= minGuests) || [null, 'guests', 'split', 'percent'].includes(p.field))
     if (problems.length) {
       showAt(problems)
       return
@@ -553,8 +558,22 @@ export default function CateringPage() {
         <button type="button" className="btn-secondary" aria-label={n <= min ? `Ta bort ${name}` : `En gäst färre för ${name}`}
           onClick={() => setQty(id, n <= min ? 0 : n - 1)}>−</button>
         <input id={inputId} type="number" min={min} max={5000} inputMode="numeric" aria-label={inputId ? undefined : `Gäster ${name}`}
-          value={n} onChange={(e) => setQty(id, Number(e.target.value))}
-          onBlur={() => quantities[id] > 0 && quantities[id] < min && setQty(id, min)} />
+          value={typing?.id === id ? typing.text : n}
+          onChange={(e) => {
+            const text = e.target.value
+            setTyping({ id, text })
+            if (Number(text) > 0) setQty(id, Math.max(min, Number(text)))
+          }}
+          onBlur={() => {
+            if (typing?.id === id && typing.text !== '' && Number(typing.text) <= 0) setQty(id, 0)
+            setTyping(null)
+          }}
+          onKeyDown={(e) => {
+            // Enter skriver klart talet, det skickar inte förfrågan.
+            if (e.key !== 'Enter') return
+            e.preventDefault()
+            e.currentTarget.blur()
+          }} />
         <button type="button" data-more className="btn-secondary" aria-label={`En gäst till för ${name}`} onClick={() => setQty(id, n + 1)}>+</button>
         {guests >= min && n !== guests && (
           <button
@@ -943,7 +962,7 @@ export default function CateringPage() {
           )}
         </div>
 
-        <aside className="order-cart" ref={cart} aria-label="Kalkyl" aria-busy={quoting}>
+        <aside className="order-cart" ref={cart} tabIndex={-1} aria-label="Kalkyl" aria-busy={quoting}>
           <h2>Kalkyl{guests > 0 && ` · ${guests} gäster`}</h2>
           {!quote ? (
             <p className="cart-empty" role="status">
@@ -974,7 +993,7 @@ export default function CateringPage() {
           <GuestDataNotice kind="catering" />
           {fieldError('choice')}
           {error && <p className="notice error" role="alert" id={ERROR_ID}>{error}</p>}
-          <button type="submit" className={`btn-primary${busy ? ' is-busy' : ''}`} disabled={busy || chosenCount === 0}>
+          <button type="submit" className={`btn-primary${busy ? ' is-busy' : ''}`} disabled={busy}>
             {busy ? <><span className="spinner" aria-hidden="true" />Skickar förfrågan…</> : 'Skicka förfrågan'}
           </button>
         </aside>

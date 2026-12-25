@@ -2694,6 +2694,8 @@ body:has(.guest-bar) {
   background: var(--surface);
   color: var(--ink);
   text-align: start;
+  /* Skuggan följer den rivna kanten, så att kvittot syns också på ljus botten. */
+  filter: drop-shadow(0 1px 2px rgb(28 25 24 / 0.22));
 }
 
 .guest-receipt::after {

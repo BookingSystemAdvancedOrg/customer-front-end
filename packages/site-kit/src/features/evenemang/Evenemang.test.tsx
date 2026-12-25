@@ -101,6 +101,16 @@ describe('EvenemangPage', () => {
     expect(screen.getAllByRole('listitem').map((li) => li.querySelector('h2')!.textContent)).toEqual(['Vinprovning', 'Quiz'])
   })
 
+  it('one event with an unreadable date never takes the list down', async () => {
+    vi.mocked(api.listEvents).mockResolvedValue({ events: [
+      { eventId: 'ev1abcdef', title: 'Trasigt', nextOccurrence: '', fromPriceSek: 100, soldOut: false },
+      { eventId: 'ev2abcdef', title: 'Quiz', nextOccurrence: '2026-11-20T18:00:00Z', fromPriceSek: 100, soldOut: false, moreDates: 2 }] })
+    site('/evenemang', '/evenemang', <EvenemangPage />)
+    expect(await screen.findByText('Quiz')).toBeInTheDocument()
+    expect(screen.getByText('Trasigt')).toBeInTheDocument()
+    expect(screen.getByText('· +2 datum')).toBeInTheDocument()
+  })
+
   it('shows gratis, not från 0 kr, for a free event', async () => {
     vi.mocked(api.listEvents).mockResolvedValue({ events: [
       { eventId: 'ev2abcdef', title: 'Quiz', nextOccurrence: '2026-11-21T18:00:00Z', fromPriceSek: 0, soldOut: false },
@@ -389,6 +399,16 @@ describe('EvenemangDetaljPage', () => {
     expect(body.lines).toBeUndefined()
     expect(await screen.findByText(/2 biljetter från andra gäster/)).toBeInTheDocument()
     expect(screen.getByText(/Biljetterna hålls till kl. 13:15/)).toBeInTheDocument()
+  })
+
+  it('on a date with only listed tickets the gap points at them', async () => {
+    vi.mocked(api.getEvent).mockResolvedValue(WITH_RESALE)
+    open()
+    fireEvent.click((await screen.findAllByRole('radio'))[1])
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning' }))
+    const listed = screen.getByRole('group', { name: 'Biljetter från andra gäster' })
+    expect(within(listed).getByText('Välj minst en biljett')).toBeInTheDocument()
+    expect(within(listed).getAllByRole('checkbox')[0]).toHaveFocus()
   })
 
   it('never mixes listed tickets with new seats: picking one clears the other', async () => {

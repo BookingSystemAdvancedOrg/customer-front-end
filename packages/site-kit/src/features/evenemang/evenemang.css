@@ -336,3 +336,14 @@
   border-radius: var(--bq-radius-card);
   object-fit: cover;
 }
+
+/* Tack-sidan: rubriken får fokus av sidan, inte av gästen, så ingen ring. */
+.evenemang-page > h1[tabindex='-1']:focus {
+  outline: none;
+}
+.evenemang-page > .add-to-calendar {
+  margin-block: var(--bq-space-4);
+}
+.guest-receipt.evenemang-receipt {
+  margin-bottom: 20px;
+}

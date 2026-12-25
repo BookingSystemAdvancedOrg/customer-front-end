@@ -66,6 +66,11 @@ export default function PresentkortPage() {
   const [attempt, setAttempt] = useState(0)
   const [pay, setPay] = useState<{ checkout: Checkout; gift: Gift } | null>(null)
   const checkout = pay?.checkout
+  // Betalsteget börjar med kortet och "Skickas till", inte mitt i betalformuläret.
+  const payRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (checkout) payRef.current?.scrollIntoView?.({ block: 'start' })
+  }, [checkout])
   const [returned] = useState(returnedFromStripe)
   const [paid, setPaid] = useState<Paid | null>(returned.paid)
   const info = useLocationInfo()
@@ -120,7 +125,7 @@ export default function PresentkortPage() {
       ) : null}
       <p>{`Ge bort en middag hos ${config.tenant.name}. Presentkortet gäller i ${offer.validityMonths} månader och kan användas både i restaurangen och när man beställer här på hemsidan.`}</p>
       {pay ? (
-        <div className="gift-layout">
+        <div ref={payRef} className="gift-layout">
           <GiftCard {...pay.gift} months={offer.validityMonths} />
           <div className="gift-main">
             <p className="gift-sendto">Skickas till <strong translate="no">{pay.gift.sendTo}</strong></p>

@@ -74,3 +74,19 @@
   align-content: start;
   min-height: 0;
 }
+
+/* Telefon: en lång hälsning får inte skjuta ner formuläret medan gästen skriver. */
+@media (max-width: 999px) {
+  .gift-layout:has(form.gift-main) .gift-card__greeting {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}
+.gift-layout {
+  scroll-margin-top: calc(var(--header-h) + 24px);
+}
+.presentkort-page > .gift-card {
+  max-width: 420px;
+}

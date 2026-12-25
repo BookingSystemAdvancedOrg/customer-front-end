@@ -266,3 +266,13 @@
   background: transparent;
   box-shadow: none;
 }
+
+/* Fokus flyttas hit (kalkylen, betalningen) så att skärmläsaren följer med: ingen ring runt hela kortet. */
+.catering-pay {
+  scroll-margin-top: calc(var(--header-h) + 12px);
+}
+
+.catering-pay:focus,
+.order-cart:focus {
+  outline: none;
+}

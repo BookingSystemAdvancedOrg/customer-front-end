@@ -597,6 +597,14 @@ export default function CateringRequestPage() {
     wasSigning.current = isSigning
   }, [isSigning])
 
+  // Betalningen öppnas överst: den som tryckte längst ner på sidan ska se den.
+  const payRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!payment) return
+    payRef.current?.scrollIntoView?.({ block: 'start' })
+    payRef.current?.focus({ preventScroll: true })
+  }, [payment])
+
   async function pay() {
     setError(null)
     setSignPending(false)
@@ -710,6 +718,7 @@ export default function CateringRequestPage() {
             : <PaidStamp pending text="Betalningen behandlas" next="Sidan uppdateras av sig själv när den är klar." />
           )}
           {request.canPay && !awaitingConfirm && payment && (
+            <div ref={payRef} tabIndex={-1} className="catering-pay">
             <PaymentTicket
               publishableKey={config.stripe.publishableKey}
               stripeAccount={payment.stripeAccount}
@@ -726,6 +735,7 @@ export default function CateringRequestPage() {
               onBack={() => setPayment(null)}
               backLabel="Inte nu"
             />
+            </div>
           )}
           {!showOffer && (
           <dl className="booking-summary">

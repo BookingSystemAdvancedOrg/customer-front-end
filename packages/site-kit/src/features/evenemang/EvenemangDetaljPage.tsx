@@ -158,7 +158,7 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
   const [emailError, setEmailError] = useState<string | null>(null)
   const [gaps, setGaps] = useState<{ tickets?: string; name?: string; email?: string }>({})
   const nameRef = useRef<HTMLInputElement>(null)
-  const ticketsRef = useRef<HTMLFieldSetElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
   const [button, setButton] = useState<Element | null>(null)
   // Köpet som håller platser utan att vara betalt (även före en omladdning): nästa köp ersätter det.
   const [stored] = useState(rememberedPurchase)
@@ -217,7 +217,8 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
     setGaps(missing)
     if (missing.tickets || missing.name || missing.email) {
       const first = missing.tickets
-        ? ticketsRef.current?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)') ?? ticketsRef.current
+        // Ett slutsålt datum har bara andra gästers biljetter att välja.
+        ? formRef.current?.querySelector<HTMLElement>('.evenemang-types :is(button, input):not(:disabled)')
         : missing.name ? nameRef.current : emailRef.current
       first?.focus()
       return
@@ -302,6 +303,8 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
   }
 
   const onSale = event.occurrences.some(selectable)
+  const resaleOnly = listings.length > 0 && !(occurrence && bookable(occurrence))
+  const ticketsError = <small id="evenemang-tickets-error" className="field-hint error">{gaps.tickets}</small>
   const count = `${total} ${total === 1 ? 'biljett' : 'biljetter'}`
   const label = amountSek > 0 ? `Till betalning · ${kr(amountSek)}` : total > 0 ? 'Hämta biljetterna' : 'Till betalning'
   const busyLabel = picked.length ? 'Reserverar biljetterna…' : 'Reserverar platser…'
@@ -310,7 +313,7 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
   const gone = (t: PublicEvent['ticketTypes'][number]) => !t.available && !qty[t.typeId]
   const types = [...event.ticketTypes].sort((a, b) => Number(gone(a)) - Number(gone(b)))
   return (
-    <form id="biljettkop" onSubmit={submit} noValidate className="evenemang-form">
+    <form ref={formRef} id="biljettkop" onSubmit={submit} noValidate className="evenemang-form">
       <fieldset className="evenemang-fieldset">
         <legend>{event.occurrences.length > 1 ? 'Välj datum' : 'Datum'}</legend>
         <div className="evenemang-dates">
@@ -329,7 +332,7 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
         </div>
       </fieldset>
 
-      <fieldset ref={ticketsRef} tabIndex={-1} className="evenemang-fieldset" disabled={!occurrence || !bookable(occurrence)}
+      <fieldset className="evenemang-fieldset" disabled={!occurrence || !bookable(occurrence)}
         aria-describedby={gaps.tickets ? 'evenemang-tickets-error' : undefined}>
         <legend>Biljetter</legend>
         <ul className="evenemang-types">
@@ -360,7 +363,7 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
           })}
         </ul>
         <p className="cell-muted">{`Högst ${event.perOrderMax} biljetter per beställning.`}</p>
-        {gaps.tickets ? <small id="evenemang-tickets-error" className="field-hint error">{gaps.tickets}</small> : null}
+        {gaps.tickets && !resaleOnly ? ticketsError : null}
       </fieldset>
 
       {listings.length ? (
@@ -390,6 +393,7 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
               )
             })}
           </ul>
+          {gaps.tickets && resaleOnly ? ticketsError : null}
         </fieldset>
       ) : null}
 

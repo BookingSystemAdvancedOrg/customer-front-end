@@ -9,8 +9,15 @@ type State = { kind: 'loading' } | { kind: 'ready'; events: PublicEventSummary[]
 
 /** Biljettens talong: "FRE 20 NOV" i restaurangens tidszon. */
 function stub(iso: string, tz?: string | null): string[] {
-  const parts = new Intl.DateTimeFormat('sv-SE', { timeZone: tz || 'Europe/Stockholm', weekday: 'short', day: 'numeric', month: 'short' })
-    .formatToParts(new Date(iso))
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ['', '', '']
+  const format = (timeZone: string) => new Intl.DateTimeFormat('sv-SE', { timeZone, weekday: 'short', day: 'numeric', month: 'short' }).formatToParts(date)
+  let parts: Intl.DateTimeFormatPart[]
+  try {
+    parts = format(tz || 'Europe/Stockholm')
+  } catch {
+    parts = format('Europe/Stockholm')
+  }
   return (['weekday', 'day', 'month'] as const).map((type) => (parts.find((p) => p.type === type)?.value ?? '').replace('.', '').toUpperCase())
 }
 

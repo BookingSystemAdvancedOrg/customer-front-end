@@ -545,6 +545,43 @@ describe('CateringPage dishes like the menu', () => {
     expect(screen.getByLabelText('Gäster Buffé')).toHaveValue(21)
   })
 
+  it('a package can go to a few of the guests, and its number can be cleared and typed again', async () => {
+    const user = userEvent.setup()
+    api.getCateringMenu.mockResolvedValue({ dishes: [], packages: [
+      { packageId: 'p1', name: 'Buffé', dishIds: [], minGuests: 20 }, { packageId: 'p2', name: 'Vegetariskt', dishIds: [] }] })
+    renderCalculator()
+    await user.type(await screen.findByLabelText('Antal gäster'), '40')
+    await user.click(screen.getByRole('button', { name: 'Välj Vegetariskt' }))
+    const veg = screen.getByLabelText('Gäster Vegetariskt')
+    await user.clear(veg)
+    expect(veg).toBeInTheDocument()
+    await user.type(veg, '5')
+    await user.tab()
+    expect(veg).toHaveValue(5)
+    await user.click(screen.getByRole('button', { name: 'Välj Buffé' }))
+    const buffet = screen.getByLabelText('Gäster Buffé')
+    await user.clear(buffet)
+    await user.type(buffet, '3{Enter}')
+    expect(buffet).toHaveValue(20)
+    expect(api.createRequest).not.toHaveBeenCalled()
+    await waitFor(() => expect(api.getQuote.mock.lastCall?.[1].packages).toEqual([
+      { packageId: 'p1', quantity: 20 }, { packageId: 'p2', quantity: 5 }]))
+  })
+
+  it('the button is pressable from the start and asks only for what is on the page', async () => {
+    const user = userEvent.setup()
+    api.getCateringMenu.mockResolvedValue({ dishes: [DISH], packages: [] })
+    renderCalculator()
+    const guests = await screen.findByLabelText('Antal gäster')
+    await user.click(screen.getByRole('button', { name: 'Skicka förfrågan' }))
+    expect(screen.getByText('Fyll i antal gäster.')).toBeInTheDocument()
+    expect(screen.getByText('Välj minst ett paket eller en rätt.')).toBeInTheDocument()
+    expect(guests).toHaveFocus()
+    await user.type(guests, '30')
+    await user.type(screen.getByLabelText('Portioner Kycklingspett'), '30')
+    expect(await screen.findByLabelText('Namn')).not.toHaveAttribute('aria-invalid')
+  })
+
   it('says delivery is priced from the address instead of 0 kr', async () => {
     const user = userEvent.setup()
     api.getSettings.mockResolvedValue({ ...SETTINGS, delivery: true })
@@ -1049,6 +1086,8 @@ describe('CateringRequestPage', () => {
     renderGuest()
     await user.click(await screen.findByRole('button', { name: /^Betala 1\s350 kr$/ }))
     expect(api.startCheckout).toHaveBeenCalledWith('loc-1', 'req-1', 'tok-1')
+    // Betalningen öppnas överst på sidan: fokus och vyn följer med dit.
+    await waitFor(() => expect(document.activeElement).toHaveClass('catering-pay'))
     expect(assign).not.toHaveBeenCalled()
     expect(await screen.findByRole('heading', { name: 'Betala cateringen' })).toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: /^Betala 1\s350 kr$/ }))
