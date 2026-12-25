@@ -47,7 +47,7 @@ describe('bookingEvent', () => {
       start: new Date('2026-09-20T16:00:00Z'),
       end: new Date('2026-09-20T18:30:00Z'),
       location: 'Götgatan 1, Stockholm',
-      description: 'Bord för 3 personer.\nSe eller avboka: https://x.se/bokning/l/r1#t',
+      description: 'Bord för 3 personer.\nÄndra eller avboka: https://x.se/bokning/l/r1#t',
     })
   })
 

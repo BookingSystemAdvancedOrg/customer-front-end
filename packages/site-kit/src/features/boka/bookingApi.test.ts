@@ -5,6 +5,8 @@ import {
   bookableDates,
   bookingErrorMessage,
   cancelGuestReservation,
+  closedDay,
+  nextOpenDate,
   createReservation,
   dayMessage,
   formatDate,
@@ -275,5 +277,41 @@ describe('lengthText', () => {
       '60 min (Lunchbuffé), kan inte förlängas')
     expect(lengthText({ durationMinutes: 120, extendable: false, ruleName: null })).toBe('2 tim, kan inte förlängas')
     expect(lengthText({})).toBeNull()
+  })
+})
+
+describe('nextOpenDate', () => {
+  // 2026-11-14 is a Saturday; closed Sundays and Mondays.
+  const dates = bookableDates('2026-11-14', 5)
+  const hours = Object.fromEntries(
+    ['tuesday', 'wednesday', 'thursday', 'friday', 'saturday'].map((d) => [d, [{ opensAt: '11:00', closesAt: '22:00' }]]),
+  )
+
+  it('skips closed weekdays, also when today is closed', () => {
+    expect(closedDay(hours, [], '2026-11-15')).toBe(true)
+    expect(nextOpenDate(dates, '2026-11-14', hours)).toBe('2026-11-17')
+    expect(nextOpenDate(dates, '2026-11-15', hours)).toBe('2026-11-17')
+  })
+
+  it('takes a special open day on a closed weekday', () => {
+    const special = [{ date: '2026-11-16', kind: 'hours' as const, intervals: [{ opensAt: '12:00', closesAt: '20:00' }] }]
+    expect(closedDay(hours, special, '2026-11-16')).toBe(false)
+    expect(nextOpenDate(dates, '2026-11-14', hours, special)).toBe('2026-11-16')
+  })
+
+  it('skips days that are closed or only bookable by phone', () => {
+    const special = [
+      { date: '2026-11-17', kind: 'no_online' as const },
+      { date: '2026-11-18', kind: 'closed' as const },
+    ]
+    expect(nextOpenDate(dates, '2026-11-14', hours, special)).toBeNull()
+  })
+
+  it('has nothing to offer after the last bookable day', () => {
+    expect(nextOpenDate(dates, '2026-11-18', hours)).toBeNull()
+  })
+
+  it('does not call a day closed when no opening hours are known', () => {
+    expect(closedDay({}, [], '2026-11-15')).toBe(false)
   })
 })

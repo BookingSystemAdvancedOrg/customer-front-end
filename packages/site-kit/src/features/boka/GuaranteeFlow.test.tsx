@@ -80,12 +80,21 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
+/** Öppnar bordsvalet (stängt på en telefon) och trycker på bordet, om det inte redan är valt. */
+async function pickChip(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
+  const own = screen.queryByRole('button', { name: 'Välj bord själv', expanded: false })
+  if (own) await user.click(own)
+  const chip = screen.getByRole('button', { name })
+  if (chip.getAttribute('aria-pressed') !== 'true') await user.click(chip)
+  return chip
+}
+
 async function bookThree(user: ReturnType<typeof userEvent.setup>, chip: RegExp = /Bord 1 · 4 platser/) {
   render(<WithSite config={config()}><BokaBordPage /></WithSite>)
   await pickOption(user, screen.getByLabelText('Antal personer'), '3 personer')
   await user.click(await screen.findByRole('button', { name: '18:00' }))
-  await user.click(await screen.findByRole('button', { name: chip }))
-  await user.click(screen.getByRole('button', { name: 'Bekräfta bord' }))
+  await pickChip(user, chip)
+  await user.click(screen.getByRole('button', { name: /^Fortsätt med / }))
   await user.type(await screen.findByLabelText('Namn'), 'Anna')
   await user.type(screen.getByLabelText('E-post'), 'anna@example.se')
   await user.type(screen.getByLabelText('Telefon'), '0701234567')
@@ -94,6 +103,15 @@ async function bookThree(user: ReturnType<typeof userEvent.setup>, chip: RegExp 
 }
 
 describe('card guarantee', () => {
+  it('says under the party that a card is needed, with the terms behind it', async () => {
+    const user = userEvent.setup()
+    render(<WithSite config={config()}><BokaBordPage /></WithSite>)
+    expect(screen.queryByText('Kort krävs · 0 kr dras nu')).toBeNull()
+    await pickOption(user, screen.getByLabelText('Antal personer'), '3 personer')
+    expect(screen.getByText('Kort krävs · 0 kr dras nu').closest('details'))
+      .toHaveTextContent('Uteblivet besök: 200 kr/person (600 kr för 3 personer).')
+  })
+
   it('shows the terms before booking, then the card form, then the confirmation', async () => {
     const user = userEvent.setup()
     confirmSetup.mockResolvedValue({ setupIntent: { status: 'succeeded' } })
@@ -105,6 +123,9 @@ describe('card guarantee', () => {
     expect(note).toHaveTextContent('Avbokning senare än 24 timmar före: 100 kr/person (300 kr för 3 personer).')
     expect(note).toHaveTextContent('Restaurangen kan efterskänka avgiften vid sjukdom eller liknande.')
     expect(screen.getByRole('checkbox', { name: /bokningsvillkoren/ })).toBeChecked()
+    expect(screen.getByText('Uteblivet besök 600 kr · fri avbokning till 24 timmar före')).toBeInTheDocument()
+    // Villkoren står före uppgifterna.
+    expect(note.compareDocumentPosition(screen.getByLabelText('Namn')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Fortsätt till kortgaranti' }))
 
     expect(await screen.findByRole('heading', { name: 'Kortgaranti' })).toBeInTheDocument()
@@ -119,7 +140,8 @@ describe('card guarantee', () => {
     expect(confirmSetup).toHaveBeenCalledWith(expect.objectContaining({ redirect: 'if_required' }))
     const confirmCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/confirm'))!
     expect((confirmCall[1].headers as Record<string, string>)['X-Manage-Token']).toBe('tok')
-    expect(screen.getByRole('link', { name: /\/bokning\/loc-1\/r1#tok$/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ändra eller avboka' }))
+      .toHaveAttribute('href', expect.stringMatching(/\/bokning\/loc-1\/r1#tok$/))
   })
 
   it('keeps Apple Pay and Google Pay on, turns Stripe Link off and gives Stripe the booking\'s name, email and phone', async () => {
@@ -150,8 +172,8 @@ describe('card guarantee', () => {
     render(<WithSite config={config()}><BokaBordPage /></WithSite>)
     await pickOption(user, screen.getByLabelText('Antal personer'), '2 personer')
     await user.click(await screen.findByRole('button', { name: '18:00' }))
-    await user.click(screen.getByRole('button', { name: /Bord 1 · 4 platser/ }))
-    await user.click(screen.getByRole('button', { name: 'Bekräfta bord' }))
+    await pickChip(user, /Bord 1 · 4 platser/)
+    await user.click(screen.getByRole('button', { name: /^Fortsätt med / }))
     expect(await screen.findByRole('button', { name: 'Boka bordet' })).toBeInTheDocument()
     expect(screen.queryByRole('note')).toBeNull()
   })

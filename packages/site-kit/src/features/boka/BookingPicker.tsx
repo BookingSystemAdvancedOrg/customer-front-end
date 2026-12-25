@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { Select } from '../../shared/Select'
 import { PhoneLink } from '../../shared/PhoneLink'
+import { formatPhoneNational, phoneHref } from '../../shared/phone'
+import type { BusinessHours } from '../../shared/locationApi'
 import type { FloorGroup } from '../../shared/layoutApi'
 import type { SpecialDay } from '../../shared/site'
-import { clockText, formatDate } from './bookingApi'
+import { clockText, closedDay, formatDate } from './bookingApi'
 import type { AvailabilitySlot, TableOption, TableUnavailable } from './bookingApi'
 import { FloorPlanSvg } from './FloorPlanSvg'
 import { FloorPlan3D } from './FloorPlan3D'
@@ -115,7 +117,7 @@ export function PartyStepper({ id = 'party-size', value, max, onChange }: {
 /** "Fler än 8 personer? Ring 08-123 45 67." */
 export function LargerPartyNote({ max, phone }: { max: number; phone?: string }) {
   return (
-    <p className="cell-muted">
+    <p className="cell-muted booking-larger">
       {/* One text node per sentence part, so the translator gets the whole question. */}
       {phone
         ? <>{`Fler än ${max} personer? Ring `}<PhoneLink phone={phone} />.</>
@@ -125,11 +127,13 @@ export function LargerPartyNote({ max, phone }: { max: number; phone?: string })
 }
 
 /** Datumraden: idag och de bokningsbara dagarna framåt, avvikande dagar märkta. */
-export function DateTiles({ dates, today, value, onChange, specialDays, intlLocale }: {
+export function DateTiles({ dates, today, value, onChange, hours = {}, specialDays, intlLocale }: {
   dates: string[]
   today: string
   value: string
   onChange: (date: string) => void
+  /** Veckoschemat: stängda veckodagar märks "Stängt". */
+  hours?: BusinessHours
   specialDays?: SpecialDay[]
   intlLocale: string
 }) {
@@ -153,9 +157,9 @@ export function DateTiles({ dates, today, value, onChange, specialDays, intlLoca
     <div className="booking-dates" role="group" aria-label="Välj datum" ref={rowRef}>
       {dates.map((d) => {
         const special = specialByDate.get(d)
-        const shut = special?.kind === 'closed'
+        const shut = closedDay(hours, specialDays, d)
         const mark = shut
-          ? special.closedIntervals?.length ? 'Fullbokat' : 'Stängt'
+          ? special?.closedIntervals?.length ? 'Fullbokat' : 'Stängt'
           : special?.kind === 'no_online' ? 'Ring oss' : null
         // En stängd (eller helt fullbokad) dag syns men går inte att välja:
         // grå, utan fokus (disabled) och aria-disabled. Den valda dagen
@@ -183,6 +187,27 @@ export function DateTiles({ dates, today, value, onChange, specialDays, intlLoca
           </button>
         )
       })}
+    </div>
+  )
+}
+
+/** En dag utan tider: hoppa till nästa öppna dag, och ring när dagen bara går att boka per telefon. */
+export function NoTimes({ next, onNext, phone }: {
+  next: string | null
+  onNext: (date: string) => void
+  phone?: string
+}) {
+  if (!next && !phone) return null
+  return (
+    <div className="booking-no-times">
+      {next && (
+        <button type="button" className="btn-secondary" onClick={() => onNext(next)}>
+          {`Visa ${formatDate(next)}`}
+        </button>
+      )}
+      {phone && (
+        <a className="btn-secondary" href={phoneHref(phone)}>{`Ring ${formatPhoneNational(phone)}`}</a>
+      )}
     </div>
   )
 }
@@ -224,7 +249,7 @@ export function TimePills({ slots, closed = [], value, onChange }: {
 }
 
 /**
- * Planritningen (2D/3D, våningar, förklaring) och bordslistan för en vald
+ * Bordslistan och planritningen (2D/3D, våningar, förklaring) för en vald
  * tid, med förklaringen till bord som inte går att välja.
  */
 export function TablePlan({
@@ -252,6 +277,21 @@ export function TablePlan({
 }) {
   return (
     <>
+      <div className="booking-table-list" role="group" aria-label="Lediga bord">
+        {options.map((o) => (
+          <button
+            key={o.tableIds.join('+')}
+            data-option={o.tableIds.join('+')}
+            type="button"
+            className={`filter-pill${sameTables(o, option) ? ' active' : ''}`}
+            aria-pressed={sameTables(o, option)}
+            onClick={() => onPickOption(o)}
+          >
+            {tableNames(o.tableIds.map(nameOf))} · {o.seats} platser
+            {o.tableIds.length > 1 && <span className="pill-note"> · ställs ihop</span>}
+          </button>
+        ))}
+      </div>
       {floors === null && (
         <div className="printing printing--inline" role="status" aria-label="Ritar upp lokalen">
           <span className="printing__label">Ritar upp lokalen</span>
@@ -259,7 +299,7 @@ export function TablePlan({
         </div>
       )}
       {floors && floors.length === 0 && (
-        <p className="cell-muted">Planritningen kan inte visas just nu. Välj bord i listan nedanför.</p>
+        <p className="cell-muted">Planritningen kan inte visas just nu. Välj bord i listan ovanför.</p>
       )}
       {floors && floors.length > 1 && (
         <div className="filter-row" role="group" aria-label="Välj våning">
@@ -310,21 +350,6 @@ export function TablePlan({
         </>
       )}
       {tableInfo && <p className="notice table-info" role="status">{tableInfo}</p>}
-      <div className="booking-table-list" role="group" aria-label="Lediga bord">
-        {options.map((o) => (
-          <button
-            key={o.tableIds.join('+')}
-            data-option={o.tableIds.join('+')}
-            type="button"
-            className={`filter-pill${sameTables(o, option) ? ' active' : ''}`}
-            aria-pressed={sameTables(o, option)}
-            onClick={() => onPickOption(o)}
-          >
-            {tableNames(o.tableIds.map(nameOf))} · {o.seats} platser
-            {o.tableIds.length > 1 && <span className="pill-note"> · ställs ihop</span>}
-          </button>
-        ))}
-      </div>
       {unavailable.size > 0 && (
         <details className="table-reasons">
           <summary>Varför kan jag inte välja vissa bord? ({unavailable.size})</summary>

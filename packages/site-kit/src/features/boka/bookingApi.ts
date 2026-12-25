@@ -3,6 +3,9 @@ import { guestErrorPrelude, UNKNOWN_TEXT } from '../../shared/guestError'
 import { withAttribution } from '../../shared/visits'
 import { normalizePhone } from '../../shared/phone'
 import { tableTitle } from './tableNames'
+import { rangesOn } from '../../shared/locationApi'
+import type { BusinessHours, Weekday } from '../../shared/locationApi'
+import type { SpecialDay } from '../../shared/site'
 
 /**
  * Klient mot bokningsrutterna (backend docs/RESERVATIONS.md):
@@ -638,6 +641,31 @@ export function bookableDates(today: string, days = BOOKING_HORIZON_DAYS + 1): s
     const date = new Date(Date.UTC(y, m - 1, d + i))
     return date.toISOString().slice(0, 10)
   })
+}
+
+const WEEKDAYS: Weekday[] = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+
+/**
+ * Har restaurangen stängt den dagen? Avvikande dag före veckoschemat, samma
+ * regel som öppettiderna (rangesOn). Utan några öppettider alls vet vi inte,
+ * och då räknas dagen inte som stängd.
+ */
+export function closedDay(hours: BusinessHours, specialDays: SpecialDay[] | undefined, date: string): boolean {
+  const special = new Map((specialDays ?? []).map((d) => [d.date, d]))
+  if (special.get(date)?.kind === 'closed') return true
+  if (!Object.values(hours).some((ranges) => ranges?.length)) return false
+  return rangesOn(hours, special, date, WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()]).length === 0
+}
+
+/** Nästa dag efter `after` som går att boka online (inte stängd, inte bara telefon), eller null. */
+export function nextOpenDate(
+  dates: string[],
+  after: string,
+  hours: BusinessHours,
+  specialDays?: SpecialDay[],
+): string | null {
+  return dates.find((d) => d > after && !closedDay(hours, specialDays, d)
+    && !specialDays?.some((s) => s.date === d && s.kind === 'no_online')) ?? null
 }
 
 /** Summan av platser vid de valda borden. */

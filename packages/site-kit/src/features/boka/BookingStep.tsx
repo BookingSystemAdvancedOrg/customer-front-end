@@ -1,7 +1,6 @@
 import { useId, type ReactNode, type Ref } from 'react'
 
 interface Props {
-  no: number
   title: string
   /** Stänger av stegets kontroller (bordet hålls). */
   disabled?: boolean
@@ -19,7 +18,7 @@ interface Props {
  * legend, så linsen hamnade fel där. Fieldseten inuti (display: contents)
  * finns bara kvar för att disabled ska stänga av alla kontroller i steget.
  */
-export function BookingStep({ no, title, disabled, busy, enter, stepRef, titleRef, children }: Props) {
+export function BookingStep({ title, disabled, busy, enter, stepRef, titleRef, children }: Props) {
   const id = useId()
   return (
     <div
@@ -31,7 +30,6 @@ export function BookingStep({ no, title, disabled, busy, enter, stepRef, titleRe
       data-disabled={disabled || undefined}
     >
       <h2 id={id} ref={titleRef} className="booking-step-title" tabIndex={titleRef ? -1 : undefined}>
-        <span className="step-no">{no}</span>
         {title}
       </h2>
       <fieldset className="booking-step-fields" role="none" disabled={disabled}>

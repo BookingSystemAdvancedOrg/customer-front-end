@@ -12,6 +12,7 @@ import {
   bookableDates,
   bookingErrorMessage,
   confirmChange,
+  nextOpenDate,
   dayMessage,
   formatDate,
   getChangeOptions,
@@ -34,6 +35,7 @@ import {
   DateTiles,
   HoldBanner,
   LargerPartyNote,
+  NoTimes,
   PartyStepper,
   TablePlan,
   TimePills,
@@ -260,7 +262,8 @@ export function ChangeBooking({
   const dayText = dayMessage(day, phone)
   const { nameOf, planLabels } = useTableLabels(floors, slot)
   const cardRequired = Boolean(availability?.cardRequired)
-  const nextDate = dates[dates.indexOf(date) + 1] ?? null
+  const hours = loc?.businessHours ?? {}
+  const nextDate = nextOpenDate(dates, date, hours, loc?.specialDays)
   const nowTables = bookedTables(booking)
   const pickedTables = option ? tableNames(option.tableIds.map(nameOf), { word: 'bord' }) : null
 
@@ -561,15 +564,15 @@ export function ChangeBooking({
 
       <div className="booking">
         {!hold && (<>
-          <BookingStep no={1} title="Hur många och när?" disabled={holding}>
+          <BookingStep title="Hur många och när?" disabled={holding}>
             <PartyStepper id="change-party-size" value={partySize} max={maxParty}
               onChange={(n) => carry(() => setPartySize(n))} />
-            <LargerPartyNote max={maxParty} phone={rawPhone} />
-            <DateTiles dates={dates} today={today} value={date} intlLocale={intlLocale} specialDays={loc?.specialDays}
+            <DateTiles dates={dates} today={today} value={date} intlLocale={intlLocale} hours={hours} specialDays={loc?.specialDays}
               onChange={(d) => carry(() => setDate(d))} />
+            <LargerPartyNote max={maxParty} phone={rawPhone} />
           </BookingStep>
 
-          <BookingStep no={2} title="Välj tid" disabled={holding}>
+          <BookingStep title="Välj tid" disabled={holding}>
             {loadingSlots && (
               <SkelTimes />
             )}
@@ -587,19 +590,18 @@ export function ChangeBooking({
             {!loadingSlots && !current?.error && slots.length === 0 && (!day || day.kind === 'hours') && (
               <div className="notice notice--stack" role="status">
                 <p>{`Inga lediga tider för ${persons(partySize)} ${formatDate(date)}.`}</p>
-                {nextDate && (
-                  <button type="button" className="btn-secondary btn-small" onClick={() => carry(() => setDate(nextDate))}>
-                    Prova nästa dag
-                  </button>
-                )}
               </div>
+            )}
+            {!loadingSlots && !current?.retry && slots.length === 0 && (
+              <NoTimes next={nextDate} onNext={(d) => carry(() => setDate(d))}
+                phone={day?.kind === 'no_online' ? rawPhone : undefined} />
             )}
             {slotNotice?.step === 'time' && <p className="notice" role="status">{slotNotice.text}</p>}
             <TimePills slots={slots} closed={availability?.closedTimes} value={startTime} onChange={(t) => choose(() => setStartTime(t))} />
           </BookingStep>
 
           {slot && (
-            <BookingStep no={3} title="Välj ert bord" disabled={holding} stepRef={tablesRef}>
+            <BookingStep title="Välj ert bord" disabled={holding} stepRef={tablesRef}>
               {slotNotice?.step === 'tables' && <p className="notice" role="status">{slotNotice.text}</p>}
               <TablePlan
                 floors={floors}
@@ -647,7 +649,7 @@ export function ChangeBooking({
         {banner}
 
         {hold && (
-          <BookingStep no={4} title="Bekräfta ändringen" enter busy={confirming} titleRef={reviewRef}>
+          <BookingStep title="Bekräfta ändringen" enter busy={confirming} titleRef={reviewRef}>
             {compare}
             {hold.fees ? (
               <div className="guarantee-notice" role="note">
