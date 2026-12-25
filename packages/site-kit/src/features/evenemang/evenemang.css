@@ -11,6 +11,9 @@
 .evenemang-pay > .bq-btn {
   margin-block: var(--bq-space-3);
 }
+.evenemang-pay {
+  scroll-margin-top: calc(var(--header-h) + 24px);
+}
 .evenemang-description {
   white-space: pre-line;
 }

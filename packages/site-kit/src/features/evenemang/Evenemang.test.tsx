@@ -204,6 +204,26 @@ describe('EvenemangDetaljPage', () => {
     expect(ids[0]).not.toBe(ids[1])
   })
 
+  it('the payment step starts at its heading, not at the form below it', async () => {
+    pay.stripe = Promise.resolve({})
+    vi.mocked(api.checkout).mockResolvedValue({ clientSecret: 'pi_1_secret', amountSek: 450, expiresAt: '2026-11-20T18:15:00Z', stripeAccount: 'acct_1' })
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    try {
+      site('/evenemang/ev1abcdef', '/evenemang/:eventId', <EvenemangDetaljPage />,
+        { ...siteConfig({ features: FEATURES }), stripe: { publishableKey: 'pk_test_1', accountId: null } })
+      fireEvent.click(await screen.findByRole('button', { name: 'En Vuxen till' }))
+      fillBuyer()
+      fireEvent.click(screen.getAllByRole('button', { name: /Till betalning/ })[0])
+      const step = (await screen.findByRole('heading', { name: 'Betala' })).parentElement
+      // Två gånger: när steget visas, och när Stripes formulär är klart och steget har vuxit.
+      await waitFor(() => expect(scroll.mock.contexts).toEqual([step, step]))
+      expect(scroll.mock.calls).toEqual([[{ block: 'start' }], [{ block: 'start' }]])
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    }
+  })
+
   it('can buy again right after Ändra biljetterna, with a new order id and no bot check field', async () => {
     vi.mocked(api.checkout).mockResolvedValue({ clientSecret: 's', amountSek: 450, expiresAt: '2026-11-05T12:15:00Z', stripeAccount: 'a' })
     open()
@@ -275,6 +295,24 @@ describe('EvenemangDetaljPage', () => {
     fireEvent.click(payButton)
     expect(await screen.findByText('1 biljett')).toBeInTheDocument()
     await waitFor(() => expect(api.rememberedPurchase()?.orderId).toBeUndefined())
+  })
+
+  it('shows the thank you page for tickets from its heading, not where the pay button was', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    pay.stripe = Promise.resolve({})
+    pay.confirmPayment.mockResolvedValue({ paymentIntent: { status: 'succeeded' } })
+    vi.mocked(api.checkout).mockResolvedValue(HELD)
+    site('/evenemang/ev1abcdef', '/evenemang/:eventId', <EvenemangDetaljPage />,
+      { ...siteConfig({ features: FEATURES }), stripe: { publishableKey: 'pk_test_1', accountId: null } })
+    await chooseOne()
+    toPay()
+    const payButton = await screen.findByRole('button', { name: 'Betala 450 kr' })
+    await waitFor(() => expect(payButton).toBeEnabled())
+    expect(scrollTo).not.toHaveBeenCalled()
+    fireEvent.click(payButton)
+    expect(await screen.findByRole('heading', { name: 'Tack för köpet!' })).toBeInTheDocument()
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 0 }))
+    scrollTo.mockRestore()
   })
 
   it('previous_order_paid points to the e-mailed tickets and is not sent again', async () => {
