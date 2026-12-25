@@ -22,6 +22,9 @@ CSS variable or class name a site styles) is a major version.
 - A pickup time that the server refuses is changed on the same step, not back in the cart. A changed time is said until the
   guest chooses, and a dish not served at the new time stays in the cart with a text instead of leaving the order.
 - A refused gift card code is said under the field.
+- Events: a guest who reloads while holding the last tickets no longer sees "Slutsålt" for their own seats, on the event and in the list. Only the guest's own browser tab knows about the hold.
+- Events: a new choice that is refused (sold out) leaves the seats the guest already holds. Needs the application release of the same round; an older API frees them first, as before.
+- The event list shows "+2 datum" once the API sends `moreDates`.
 
 An older backend sends none of the new fields and everything is as before.
 
