@@ -6,6 +6,12 @@ CSS variable or class name a site styles) is a major version.
 
 ## 0.17.0 (unreleased)
 
+- Queue: the SMS link (`/ko#<token>`) works also when the restaurant takes no sign-ups from the website. A site must
+  register the `/ko` route whenever the plan has the queue (`features.waitlist`), not only with `publicJoin`.
+- Queue: a guest who has been offered a table can leave the queue. After leaving (or once seated, booked or expired)
+  the guest can join again.
+- The empty events page links to `/boka-bord` (it was `/boka`), and only when the restaurant has table booking.
+- Opening hours today: closing at 00:00 no longer adds an "Öppet 00:00-00:00" row to the next day.
 - Events: a guest who reloads while holding the last tickets no longer sees "Slutsålt" for their own seats, on the event and in the list. Only the guest's own browser tab knows about the hold.
 - Events: a new choice that is refused (sold out) leaves the seats the guest already holds. Needs the application release of the same round; an older API frees them first, as before.
 - The event list shows "+2 datum" once the API sends `moreDates`.
