@@ -9,6 +9,9 @@ CSS variable or class name a site styles) is a major version.
 - Events: a guest who reloads while holding the last tickets no longer sees "Slutsålt" for their own seats, on the event and in the list. Only the guest's own browser tab knows about the hold.
 - Events: a new choice that is refused (sold out) leaves the seats the guest already holds. Needs the application release of the same round; an older API frees them first, as before.
 - The event list shows "+2 datum" once the API sends `moreDates`.
+- Bookings past midnight: a booking that ends at midnight reads 22:00-00:00, not 22:00-23:59, when picking a table,
+  paying, on the confirmation and on the booking page. Times that end after midnight (23:30-01:30) come from the API
+  and need no change on the site.
 
 ## 0.16.0 (unreleased)
 
