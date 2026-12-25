@@ -519,6 +519,7 @@ body::before {
 .btn-primary,
 .btn-secondary,
 .btn,
+.bq-btn,
 .add-btn,
 .link-button {
   border-radius: var(--r-pill);

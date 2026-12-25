@@ -1385,8 +1385,8 @@ h1, h2, h3, h4 {
 }
 
 .chip.is-active {
-  background: var(--print);
-  color: var(--paper);
+  background: var(--ink);
+  color: var(--surface);
   box-shadow: none;
 }
 
@@ -1402,7 +1402,7 @@ h1, h2, h3, h4 {
 
 .chip.is-active .chip-count {
   background: transparent;
-  color: color-mix(in srgb, var(--paper) 70%, transparent);
+  color: color-mix(in srgb, var(--surface) 78%, transparent);
 }
 
 .menu-section-title {
@@ -1504,6 +1504,19 @@ h1, h2, h3, h4 {
   font-stretch: 112%;
   letter-spacing: 0.01em;
   transition: background-color 160ms var(--ease), transform 160ms var(--ease), box-shadow 160ms var(--ease), border-color 160ms var(--ease);
+}
+
+/* @booqy/brand-knappen i samma form som .btn. */
+.bq-btn {
+  border-radius: var(--r-md);
+  font-weight: 700;
+  font-stretch: 112%;
+  letter-spacing: 0.01em;
+}
+
+.bq-btn:not(.bq-btn--sm) {
+  min-height: 48px;
+  padding: 0 20px;
 }
 
 .btn-primary,
@@ -2488,8 +2501,8 @@ h1, h2, h3, h4 {
 }
 
 .floor-view-toggle button.active {
-  background: var(--print);
-  color: var(--paper);
+  background: var(--ink);
+  color: var(--surface);
   box-shadow: none;
 }
 
@@ -4033,12 +4046,39 @@ a,
   .booking-plan {
     position: sticky;
     top: calc(var(--header-h) + 16px);
-    max-height: calc(100svh - var(--header-h) - 32px);
+    /* Lika hög som fönstret rymmer: ritningen tar det som blir över, så att förklaringen alltid syns. */
+    display: flex;
+    flex-direction: column;
+    height: min(calc(100svh - var(--header-h) - 32px), 860px);
     overflow-y: auto;
   }
 
-  .booking-plan .f3d-scene {
-    height: clamp(300px, calc(100svh - var(--header-h) - 300px), 560px);
+  .booking-plan .booking-step,
+  .booking-plan .booking-picker {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+  }
+
+  .booking-plan .floor-wrap {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 220px;
+  }
+
+  .booking-plan .f3d-scene,
+  .booking-plan .floor-svg-frame {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    aspect-ratio: auto !important;
+  }
+
+  .booking-plan .floor-svg {
+    position: absolute;
+    inset: 0;
   }
 }
 

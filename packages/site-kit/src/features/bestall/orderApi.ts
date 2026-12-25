@@ -122,6 +122,8 @@ export interface GuestOrder {
   location?: { name?: string; address?: string; phoneNumber?: string | null }
   /** Hur gästen betalade (sätts när betalningen gått igenom). */
   paidWith?: PaidWith
+  /** Delen som betalades med presentkort (öre). Äldre API skickar den inte. */
+  giftCard?: { last4?: string; debitedOre?: number; refundedOre?: number }
   /** En återbetalning kom tillbaka till restaurangen (Swish nekade): restaurangen betalar tillbaka på annat sätt. */
   refundIssue?: boolean
   /** Obetald och betalningen är fortfarande öppen hos Stripe: gästen kan betala samma beställning här. */
@@ -188,6 +190,8 @@ export interface UnpaidOrder {
   requestId: string
   orderId: string
   statusToken: string
+  /** Gästen har tryckt på Betala och kan vara hos Klarna eller banken. */
+  left?: boolean
 }
 
 const unpaidKey = (locationId: string) => `${ORDER_UNPAID_PREFIX}${locationId}`
@@ -205,11 +209,31 @@ export function loadUnpaid(locationId: string): UnpaidOrder | null {
   try {
     const raw = JSON.parse(sessionStorage.getItem(unpaidKey(locationId)) ?? 'null') as Partial<UnpaidOrder> | null
     return typeof raw?.requestId === 'string' && typeof raw.orderId === 'string' && typeof raw.statusToken === 'string'
-      ? { requestId: raw.requestId, orderId: raw.orderId, statusToken: raw.statusToken }
+      ? { requestId: raw.requestId, orderId: raw.orderId, statusToken: raw.statusToken, ...(raw.left ? { left: true } : {}) }
       : null
   } catch {
     return null
   }
+}
+
+const LEFT_CHECK_MS = import.meta.env.MODE === 'test' ? 0 : 2_000
+
+/**
+ * Gästen gick till Klarna eller banken och tryckte på Tillbaka: är beställningen
+ * obetald ('unpaid') eller har betalningen kommit fram ('paid')? Null = det går
+ * inte att säga. En betalning som just godkänts kan stå som öppen några
+ * sekunder, så "obetald" kräver två svar.
+ */
+export async function leftOrderState(locationId: string, order: UnpaidOrder): Promise<'unpaid' | 'paid' | null> {
+  for (let i = 0; i < 2; i++) {
+    if (i) await new Promise((done) => setTimeout(done, LEFT_CHECK_MS))
+    const now = await getOrder(locationId, order.orderId, order.statusToken).catch(() => null)
+    if (!now || now.status === 'cancelled') return null
+    if (now.status === 'failed') return 'unpaid'
+    if (now.status !== 'pending_payment') return 'paid'
+    if (!now.payment) return null
+  }
+  return 'unpaid'
 }
 
 // --- varukorgen (per plats, finns kvar om gästen avbryter betalningen) ---------

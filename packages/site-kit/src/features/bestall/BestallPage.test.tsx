@@ -3,7 +3,7 @@ import { Route, Routes } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BestallPage from './BestallPage'
-import { clearCart, loadCart, loadUnpaid } from './orderApi'
+import { clearCart, loadCart, loadUnpaid, saveUnpaid } from './orderApi'
 import { WithSite } from '../../test/siteFixture'
 import { json, siteConfig } from '../../test/siteData'
 import { pickOption } from '../../test/select'
@@ -195,6 +195,45 @@ describe('BestallPage', () => {
     expect(await screen.findByText('Betalt')).toBeInTheDocument()
     expect(await screen.findByText('Statussidan', {}, { timeout: 3000 })).toBeInTheDocument()
     expect(sessionStorage.getItem('order-cart:loc-1')).toBeNull()
+  })
+
+  describe('back from Klarna without paying (the page loads again)', () => {
+    const NOT_PAID = 'Betalningen avbröts - inget har dragits. Din varukorg finns kvar.'
+    const back = (answer: () => Response) => {
+      const orderId = 'o'.repeat(32)
+      saveUnpaid('loc-1', { requestId: 'r'.repeat(32), orderId, statusToken: 'tok', left: true })
+      sessionStorage.setItem('order-cart:loc-1', JSON.stringify({ pizza: 1 }))
+      const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => (url.includes(orderId) ? answer() : base(url, init)))
+      render(
+        <WithSite config={config()} path="/bestall">
+          <Routes>
+            <Route path="bestall" element={<BestallPage />} />
+            <Route path="bestallning/:locationId/:orderId" element={<p>Statussidan</p>} />
+          </Routes>
+        </WithSite>,
+      )
+    }
+    const order = (extra: object) => json({ orderId: 'o'.repeat(32), locationId: 'loc-1', lines: [], totalAmount: 12500, ...extra })
+
+    it('says nothing was charged and keeps the cart', async () => {
+      back(() => order({ status: 'pending_payment', payment: { clientSecret: 'cs', stripeAccount: 'acct_1' } }))
+      expect(await screen.findByText(NOT_PAID)).toBeInTheDocument()
+      expect(loadCart('loc-1')).toEqual({ pizza: 1 })
+      expect(loadUnpaid('loc-1')).not.toHaveProperty('left')
+    })
+
+    it('goes to the order when the payment did go through', async () => {
+      back(() => order({ status: 'confirmed' }))
+      expect(await screen.findByText('Statussidan')).toBeInTheDocument()
+    })
+
+    it('claims nothing when the answer is unclear', async () => {
+      back(() => json({ error: 'down' }, 503))
+      await waitFor(() => expect(loadUnpaid('loc-1')).not.toHaveProperty('left'))
+      await screen.findByRole('button', { name: 'Lägg till Cola' })
+      expect(screen.queryByText(NOT_PAID)).toBeNull()
+    })
   })
 
   it('a payment Stripe still processes is not stamped Betalt: the status page takes over', async () => {

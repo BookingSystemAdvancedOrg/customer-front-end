@@ -45,6 +45,7 @@ import {
   loadCart,
   loadPickup,
   loadLineNotes,
+  leftOrderState,
   loadUnpaid,
   mergeLineNotes,
   openingText,
@@ -70,6 +71,7 @@ import type { CodeTerms } from '../erbjudande/offerApi'
 import { useStickyCart } from '../../shared/useStickyCart'
 import { PaymentPanel, SecureNote } from '../../shared/payment/PaymentTicket'
 import type { PayStatus } from '../../shared/payment/PaymentTicket'
+import { NOT_PAID_TEXT, useRestored } from '../../shared/payment/leftPayment'
 import { offeredMethods, redirectNote } from '../../shared/payment/checkout'
 import type { PayOutcome } from '../../shared/payment/checkout'
 import { GuestDataNotice } from '../../shared/GuestDataNotice'
@@ -214,6 +216,8 @@ function PickupOrder() {
   const [payment, setPayment] = useState<OrderCreated | null>(null)
   const [payStatus, setPayStatus] = useState<PayStatus>({ ready: false, busy: false, paid: false })
   const [checkout, setCheckout] = useState<Step>('cart')
+  // Gästen kom tillbaka från Klarna eller banken utan att betala.
+  const [notPaid, setNotPaid] = useState(false)
   const titleRef = useRef<HTMLHeadingElement>(null)
   const stepMoved = useRef(false)
   const headRef = useRef<HTMLDivElement>(null)
@@ -533,8 +537,38 @@ function PickupOrder() {
     saveUnpaid(locationId, order)
   }
 
+  /** Tillbaka från Klarna eller banken: betald går vidare till statussidan, obetald får veta att inget har dragits. */
+  function checkLeft(order: UnpaidOrder) {
+    let live = true
+    void leftOrderState(locationId, order).then((state) => {
+      if (!live) return
+      if (unpaid.current?.orderId === order.orderId) keepUnpaid({ ...order, left: undefined })
+      if (state === 'paid') navigate(`/bestallning/${encodeURIComponent(locationId)}/${encodeURIComponent(order.orderId)}`, { replace: true })
+      else setNotPaid(state === 'unpaid')
+    })
+    return () => {
+      live = false
+    }
+  }
+
+  // Sidan öppnades på nytt (varukorgen ligger kvar i fliken) ...
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => (storedUnpaid?.left ? checkLeft(storedUnpaid) : undefined), [])
+  // ... eller visades igen ur webbläsarens minne, mitt i betalsteget.
+  useRestored(() => {
+    if (unpaid.current?.left) checkLeft(unpaid.current)
+  })
+  const payBusy = payStatus.busy
+  useEffect(() => {
+    if (!payment || !unpaid.current || Boolean(unpaid.current.left) === payBusy) return
+    if (payBusy) setNotPaid(false)
+    keepUnpaid({ ...unpaid.current, left: payBusy || undefined })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [payBusy, payment])
+
   async function submit() {
     fail(null)
+    setNotPaid(false)
     if (!lines.length) return fail('Lägg till något från menyn först.')
     const gap = firstGap(guest)
     if (gap) {
@@ -650,6 +684,8 @@ function PickupOrder() {
    * nekat betalsätt har kvar maten.
    */
   const done = useCallback((order: OrderCreated, outcome: PayOutcome = 'paid') => {
+    // Statussidan följer betalningen nu, så nästa besök här ska inte fråga om den.
+    if (unpaid.current) saveUnpaid(locationId, { ...unpaid.current, left: undefined })
     if (outcome === 'paid') {
       clearCart(locationId)
       setLineNotes({})
@@ -796,6 +832,7 @@ function PickupOrder() {
                 </section>
                 <section className="checkout-block" aria-labelledby="checkout-pay">
                   <h2 id="checkout-pay" className="checkout-sub">Betala med</h2>
+                  {notPaid && <p className="notice" role="status">{NOT_PAID_TEXT}</p>}
                   <PaymentPanel
                     publishableKey={config.stripe.publishableKey}
                     stripeAccount={payment.stripeAccount ?? ''}
@@ -935,7 +972,7 @@ function PickupOrder() {
         {crumbs}
       </section>
 
-      {cancelledOrder && (
+      {(cancelledOrder || notPaid) && (
         <p className="notice" role="status">
           Betalningen avbröts - inget har dragits. Din varukorg finns kvar.
         </p>

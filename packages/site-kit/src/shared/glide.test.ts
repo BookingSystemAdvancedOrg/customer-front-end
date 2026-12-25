@@ -51,4 +51,12 @@ describe('glideTo', () => {
     await glideTo(el, { block: 'nearest' })
     expect(tops).toEqual([])
   })
+
+  it('nearest: the header height is a margin at the top only, not at the bottom', async () => {
+    const { el, tops } = setup(true)
+    el.style.scrollMarginTop = '76px'
+    await glideTo(el, { block: 'nearest' })
+    // Bottom edge at 1300 in an 800 px window, 16 px below it.
+    expect(tops).toEqual([516])
+  })
 })

@@ -501,6 +501,37 @@ describe('EvenemangDetaljPage', () => {
     expect(screen.getAllByRole('radio')[1]).toBeDisabled()
   })
 
+  describe('back from Klarna without paying (the page loads again)', () => {
+    const back = (status: string, minutes = 10) => {
+      pay.stripe = Promise.resolve({ retrievePaymentIntent: async () => ({ paymentIntent: { status } }) })
+      api.rememberPurchase({
+        orderId: 'order1', eventId: 'ev1abcdef', title: 'Vinprovning', amountSek: 900, qty: 2, startAt: '2026-11-20T18:00:00Z', endAt: '2026-11-20T21:00:00Z',
+        left: { clientSecret: 'pi_1_secret', stripeAccount: 'acct_1', until: new Date(Date.now() + minutes * 60_000).toISOString() },
+      })
+      site('/evenemang/ev1abcdef', '/evenemang/:eventId', <EvenemangDetaljPage />,
+        { ...siteConfig({ features: FEATURES }), stripe: { publishableKey: 'pk_test_1', accountId: null } })
+    }
+
+    it('says nothing was charged and shows the same payment while the seats are held', async () => {
+      back('requires_action')
+      expect(await screen.findByText('Betalningen blev inte klar och inget har dragits.')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /^Betala 900 kr/ })).toBeInTheDocument()
+      expect(screen.getByText(/2 biljetter/)).toBeInTheDocument()
+    })
+
+    it('says so above the form when the seats are no longer held', async () => {
+      back('requires_action', -1)
+      expect(await screen.findByText('Betalningen blev inte klar och inget har dragits.')).toBeInTheDocument()
+      expect(screen.getByLabelText(/^Namn/)).toBeInTheDocument()
+    })
+
+    it('thanks for a payment that went through', async () => {
+      back('succeeded')
+      expect(await screen.findByRole('heading', { name: /^Tack/ })).toBeInTheDocument()
+      expect(screen.queryByText(/inget har dragits/)).toBeNull()
+    })
+  })
+
   it('thanks after the 3-D Secure redirect only when Stripe says it succeeded', async () => {
     window.history.replaceState(null, '', '/evenemang/ev1abcdef?klart=1&redirect_status=succeeded')
     window.sessionStorage.setItem('booqy-ticket-purchase', JSON.stringify({ orderId: 'o', eventId: 'ev1abcdef', title: 'Vinprovning', amountSek: 900, qty: 2 }))

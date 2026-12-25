@@ -22,11 +22,13 @@ vi.mock('@stripe/react-stripe-js', () => ({
 }))
 
 const onBack = vi.fn()
+const onPaid = vi.fn()
+const onLeaving = vi.fn()
 function open(publishableKey: string | null = 'pk_test_1') {
   return render(
     <WithSite config={{ ...siteConfig(), stripe: { publishableKey, accountId: null } }}>
       <PaymentIntentForm clientSecret="pi_1_secret" stripeAccount="acct_1" payLabel="Betala 250 kr"
-        returnUrl="https://example.test/?klart=1" onPaid={() => {}} onBack={onBack} backLabel="Ändra" />
+        returnUrl="https://example.test/?klart=1" onPaid={onPaid} onLeaving={onLeaving} onBack={onBack} backLabel="Ändra" />
     </WithSite>,
   )
 }
@@ -112,5 +114,40 @@ describe('PaymentIntentForm', () => {
     expect(screen.getByText('Betalningen är inte tillgänglig just nu.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Ändra' }))
     expect(onBack).toHaveBeenCalled()
+  })
+
+  describe('back from Klarna with the page as it was left', () => {
+    const NOT_PAID = 'Betalningen blev inte klar och inget har dragits.'
+    async function leaveAndReturn(retrieve: () => Promise<unknown>) {
+      pay.stripe = Promise.resolve({ retrievePaymentIntent: retrieve })
+      pay.confirm.mockReturnValue(new Promise(() => {}))
+      open()
+      await screen.findByText('Stripes betalformulär')
+      act(() => pay.element!.onReady())
+      fireEvent.click(payButton())
+      expect(onLeaving).toHaveBeenLastCalledWith(true)
+      act(() => { window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })) })
+      await screen.findByText('Stripes betalformulär')
+      act(() => pay.element!.onReady())
+    }
+
+    it('says nothing was charged and lets the guest pay again', async () => {
+      await leaveAndReturn(async () => ({ paymentIntent: { status: 'requires_action' } }))
+      expect(await screen.findByText(NOT_PAID)).toBeInTheDocument()
+      expect(payButton()).toBeEnabled()
+      expect(onLeaving).toHaveBeenLastCalledWith(false)
+    })
+
+    it('goes on when the payment did go through', async () => {
+      await leaveAndReturn(async () => ({ paymentIntent: { status: 'succeeded' } }))
+      await waitFor(() => expect(onPaid).toHaveBeenCalledWith('succeeded'))
+      expect(screen.queryByText(NOT_PAID)).toBeNull()
+    })
+
+    it('never promises that nothing was charged when Stripe cannot be asked', async () => {
+      await leaveAndReturn(() => Promise.reject(new Error('offline')))
+      expect(await screen.findByText(/Vi kan inte se om betalningen gick igenom/)).toBeInTheDocument()
+      expect(screen.queryByText(NOT_PAID)).toBeNull()
+    })
   })
 })

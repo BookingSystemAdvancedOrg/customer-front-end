@@ -212,6 +212,33 @@ describe('OrderStatusPage', () => {
     )
   })
 
+  it('says what the gift card and the card paid', async () => {
+    statuses = [order({ paidWith: { method: 'card', brand: 'visa', last4: '4242' }, giftCard: { last4: 'K7QM', debitedOre: 10000 } })]
+    renderAt('#tok')
+    expect((await screen.findByText('Presentkort ****K7QM')).parentElement).toHaveTextContent('100 kr')
+    expect(screen.getByText('Visa ****4242').parentElement).toHaveTextContent('150 kr')
+  })
+
+  it('a cancelled order paid partly with a gift card: each part goes back where it came from', async () => {
+    const card = { paidWith: { method: 'card', brand: 'visa', last4: '4242' } }
+    const split = 'Hela beloppet betalas tillbaka: 100 kr till ditt presentkort ****K7QM och 150 kr till ditt kort inom några bankdagar.'
+    statuses = [order({ status: 'cancelled', ...card, giftCard: { last4: 'K7QM', debitedOre: 10000, refundedOre: 10000 } })]
+    const { unmount } = renderAt('#tok')
+    expect(await screen.findByText(/betalas tillbaka/)).toHaveTextContent(split)
+    unmount()
+    // The gift card part is not booked back yet: the same promise as the e-mail.
+    statuses = [order({ status: 'cancelled', ...card, giftCard: { last4: 'K7QM', debitedOre: 10000 } })]
+    renderAt('#tok')
+    expect(await screen.findByText(/betalas tillbaka/)).toHaveTextContent(split)
+  })
+
+  it('a cancelled order paid only with a gift card never mentions a card refund', async () => {
+    statuses = [order({ status: 'cancelled', giftCard: { last4: 'K7QM', debitedOre: 25000, refundedOre: 25000 } })]
+    renderAt('#tok')
+    expect(await screen.findByText(/förs tillbaka/)).toHaveTextContent('Hela beloppet, 250 kr, förs tillbaka till ditt presentkort ****K7QM.')
+    expect(screen.queryByText(/till ditt kort/)).toBeNull()
+  })
+
   it('a refund that came back: the restaurant pays back another way, no method promise', async () => {
     sessionStorage.setItem(`order-token:${ID}`, 'tok')
     statuses = [order({ status: 'cancelled', paymentStatus: 'refunded', paidWith: { method: 'swish' }, refundIssue: true })]
