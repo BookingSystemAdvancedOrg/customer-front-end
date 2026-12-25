@@ -85,6 +85,8 @@ function guestErrors(g: Guest): GuestErrors {
   return errors
 }
 
+export const HOLD_LET_GO_TEXT = 'Bordet hålls inte längre åt dig. Bekräfta det igen, dina uppgifter är kvar.'
+
 /** Stämmer mediafrågan? Utan matchMedia (tester, gamla webbvyer) räknas skärmen som smal. */
 function useMedia(query: string): boolean {
   return useSyncExternalStore(
@@ -272,16 +274,43 @@ export default function BokaBordPage() {
     return () => window.clearInterval(timer)
   }, [deadline])
 
+  // Släppt när sidan lämnades: kommer gästen tillbaka (sidan sparad av
+  // webbläsaren) får bordet bekräftas igen. Uppgifterna ligger kvar.
+  const letGone = useRef(false)
+  const onBack = useRef<() => void>(() => {})
+  useEffect(() => {
+    onBack.current = () => {
+      if (!letGone.current) return
+      letGone.current = false
+      // Klockan som gått ut under tiden får inte börja om och nollställa uppgifterna.
+      expired.current = true
+      setHold(null)
+      setDeadline(null)
+      setFormError(null)
+      setSlotNotice({ step: 'tables', text: HOLD_LET_GO_TEXT })
+      setRefresh((n) => n + 1)
+      setGlide({ to: 'time' })
+    }
+  })
+
   // Lämnar gästen sidan släpps borden direkt (annars när tiden gått ut).
   useEffect(() => {
     const letGo = () => {
       const h = holdRef.current
-      if (h) void releaseHold(location.locationId, h, { keepalive: true }).catch(() => undefined)
+      if (h) {
+        void releaseHold(location.locationId, h, { keepalive: true }).catch(() => undefined)
+        letGone.current = true
+      }
       holdRef.current = null
     }
+    const back = (e: PageTransitionEvent) => {
+      if (e.persisted) onBack.current()
+    }
     window.addEventListener('pagehide', letGo)
+    window.addEventListener('pageshow', back)
     return () => {
       window.removeEventListener('pagehide', letGo)
+      window.removeEventListener('pageshow', back)
       letGo()
     }
   }, [location.locationId])
@@ -516,6 +545,7 @@ export default function BokaBordPage() {
     setHolding(true)
     setFormError(null)
     setRestartNotice(null)
+    setSlotNotice(null)
     try {
       const held = await holdTables(location.locationId, {
         date,

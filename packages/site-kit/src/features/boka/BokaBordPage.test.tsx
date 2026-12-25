@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import BokaBordPage, { SLOTS_REFRESH_MS } from './BokaBordPage'
+import BokaBordPage, { HOLD_LET_GO_TEXT, SLOTS_REFRESH_MS } from './BokaBordPage'
 import { WithSite } from '../../test/siteFixture'
 import { guestView, json, partyOf, siteConfig } from '../../test/siteData'
 import { pickOption } from '../../test/select'
@@ -683,6 +683,31 @@ describe('BokaBordPage', () => {
 
       expect(await screen.findByRole('alert')).toHaveTextContent('gick ut och bordet släpptes')
       expect(screen.queryByLabelText('Namn')).toBeNull()
+    })
+
+    it('asks to confirm the table again, with the details kept, after Back from another site', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      render(<WithSite><BokaBordPage /></WithSite>)
+      await chooseAndFill(user)
+
+      // Webbläsaren sparar sidan (bakåt/framåt-cachen) och visar den igen.
+      act(() => {
+        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+      })
+
+      expect(deletes()).toHaveLength(1)
+      expect(screen.queryByRole('timer')).toBeNull()
+      expect(await screen.findByText(HOLD_LET_GO_TEXT)).toBeInTheDocument()
+      // Även efter att den gamla nedräkningen skulle ha gått ut.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15 * 60_000 + 1000)
+      })
+      await user.click(screen.getByRole('button', { name: /^Fortsätt med / }))
+      expect(await screen.findByLabelText('Namn')).toHaveValue('Anna')
+      expect(screen.getByLabelText('E-post')).toHaveValue('anna@example.se')
+      expect(screen.queryByText(HOLD_LET_GO_TEXT)).toBeNull()
     })
 
     it('lets go of the tables when the guest leaves the page', async () => {
