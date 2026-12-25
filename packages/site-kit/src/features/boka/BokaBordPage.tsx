@@ -315,6 +315,8 @@ export default function BokaBordPage() {
         if (cur.option && !(still.options ?? []).some((o) => sameTables(o, cur.option))) {
           const next = bestOption(still.options ?? [])
           setOption(next)
+          // Notisen säger att vi valt ett annat; "Välj ett annat bord" från servern gäller inte längre.
+          if (next) setFormError(null)
           setSlotNotice({
             step: 'tables',
             text: next
