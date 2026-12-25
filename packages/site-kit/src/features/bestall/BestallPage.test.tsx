@@ -3,7 +3,7 @@ import { Route, Routes } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BestallPage from './BestallPage'
-import { loadCart } from './orderApi'
+import { clearCart, loadCart, loadUnpaid } from './orderApi'
 import { WithSite } from '../../test/siteFixture'
 import { json, siteConfig } from '../../test/siteData'
 
@@ -879,6 +879,42 @@ describe('BestallPage: a resend never becomes a second order', () => {
     expect(posts()[2]).toMatchObject({ replacesOrderId: 'a'.repeat(32), replacesOrderToken: 'tok-a' })
   })
 
+  it('still replaces the unpaid order after a reload, and stores nothing about the guest', async () => {
+    orderResponse = ok('a'.repeat(32))
+    const user = userEvent.setup()
+    const page = <WithSite config={config()} path="/bestall"><BestallPage /></WithSite>
+    const first = render(page)
+    await user.click(await screen.findByRole('button', { name: 'Lägg till Cola' }))
+    await fill(user)
+    await send(user)
+    await screen.findByRole('heading', { name: 'Betala' })
+    const stored = JSON.parse(sessionStorage.getItem('order-unpaid:loc-1')!)
+    expect(stored).toEqual({ requestId: posts()[0].requestId, orderId: 'a'.repeat(32), statusToken: 'tok-a' })
+    first.unmount()
+
+    orderResponse = ok('b'.repeat(32))
+    render(page)
+    await screen.findByRole('button', { name: 'Fortsätt' })
+    await fill(user)
+    await send(user)
+    await screen.findByRole('heading', { name: 'Betala' })
+    expect(posts()[1]).toMatchObject({ replacesOrderId: 'a'.repeat(32), replacesOrderToken: 'tok-a' })
+    expect(loadUnpaid('loc-1')).toMatchObject({ orderId: 'b'.repeat(32) })
+
+    clearCart('loc-1')
+    expect(sessionStorage.getItem('order-unpaid:loc-1')).toBeNull()
+  })
+
+  it('orders and pays even when the browser refuses storage', async () => {
+    const refuse = () => { throw new DOMException('denied', 'SecurityError') }
+    const spies = (['getItem', 'setItem', 'removeItem'] as const).map((m) => vi.spyOn(Storage.prototype, m).mockImplementation(refuse))
+    orderResponse = ok('a'.repeat(32))
+    const user = await toConfirm()
+    await send(user)
+    expect(await screen.findByRole('heading', { name: 'Betala' })).toBeInTheDocument()
+    spies.forEach((s) => s.mockRestore())
+  })
+
   it('says the earlier order is already paid, links to it and stops replacing it', async () => {
     orderResponse = ok('a'.repeat(32))
     const user = await toConfirm()
@@ -890,6 +926,8 @@ describe('BestallPage: a resend never becomes a second order', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Din förra beställning är redan betald')
     expect(screen.getByRole('link', { name: 'Se din förra beställning' }))
       .toHaveAttribute('href', `/bestallning/loc-1/${'a'.repeat(32)}`)
+
+    expect(loadUnpaid('loc-1')).toBeNull()
 
     orderResponse = ok('b'.repeat(32))
     await send(user)

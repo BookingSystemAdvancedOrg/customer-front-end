@@ -97,6 +97,10 @@
   background-size: 160px 100%;
   animation: bq-busy-wave 1.1s linear infinite;
 }
+/* the strip is always in the page: nothing moves until work runs */
+.bq-bar--is-idle .bq-bar__wave {
+  animation: none;
+}
 /* done: fills the width and fades */
 .bq-bar--is-done .bq-bar__fill {
   width: 100%;

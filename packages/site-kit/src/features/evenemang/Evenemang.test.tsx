@@ -20,7 +20,10 @@ const pay = vi.hoisted(() => ({ stripe: null as Promise<object> | null, confirmP
 vi.mock('../../shared/payment/stripe', () => ({ stripeFor: () => pay.stripe }))
 vi.mock('@stripe/react-stripe-js', () => ({
   Elements: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  PaymentElement: () => <div>Stripes betalformulär</div>,
+  PaymentElement: ({ onReady }: { onReady?: () => void }) => {
+    queueMicrotask(() => onReady?.())
+    return <div>Stripes betalformulär</div>
+  },
   useStripe: () => ({ confirmPayment: pay.confirmPayment }),
   useElements: () => ({}),
 }))
@@ -199,6 +202,143 @@ describe('EvenemangDetaljPage', () => {
     const bodies = vi.mocked(api.checkout).mock.calls.map(([, b]) => b)
     expect(bodies[0].orderId).not.toBe(bodies[1].orderId)
     for (const body of bodies) expect(Object.keys(body).some((k) => /token/i.test(k))).toBe(false)
+  })
+
+  const HELD = { clientSecret: 's', amountSek: 450, expiresAt: '2026-11-05T12:15:00Z', stripeAccount: 'a' }
+  const refused = (code: string, status = 409) => new ApiError(status, code, { error: code, code })
+  const bodies = () => vi.mocked(api.checkout).mock.calls.map(([, b]) => b)
+  const toPay = () => fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 450 kr' }))
+  const chooseOne = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'En Vuxen till' }))
+    fillBuyer()
+  }
+
+  it('releases the held seats: the next checkout names the order it replaces', async () => {
+    vi.mocked(api.checkout).mockResolvedValue(HELD)
+    open()
+    await chooseOne()
+    toPay()
+    fireEvent.click(await screen.findByRole('button', { name: 'Ändra biljetterna' }))
+    toPay()
+    await screen.findByRole('button', { name: 'Ändra biljetterna' })
+    expect(bodies()[0]).not.toHaveProperty('replacesOrderId')
+    expect(bodies()[1].replacesOrderId).toBe(bodies()[0].orderId)
+  })
+
+  it('names the held order after a reload too, but only for the same event', async () => {
+    vi.mocked(api.checkout).mockResolvedValue(HELD)
+    const first = open()
+    await chooseOne()
+    toPay()
+    await screen.findByRole('button', { name: 'Ändra biljetterna' })
+    first.unmount()
+    const second = open()
+    await chooseOne()
+    toPay()
+    await screen.findByRole('button', { name: 'Ändra biljetterna' })
+    expect(bodies()[1].replacesOrderId).toBe(bodies()[0].orderId)
+    second.unmount()
+    api.rememberPurchase({ orderId: 'other', eventId: 'ev2abcdef', title: 'Quiz', amountSek: 100, qty: 1 })
+    open()
+    await chooseOne()
+    toPay()
+    await waitFor(() => expect(api.checkout).toHaveBeenCalledTimes(3))
+    expect(bodies()[2]).not.toHaveProperty('replacesOrderId')
+  })
+
+  it('a payment that went through is never replaced, not even after a reload', async () => {
+    pay.stripe = Promise.resolve({})
+    pay.confirmPayment.mockResolvedValue({ paymentIntent: { status: 'succeeded' } })
+    vi.mocked(api.checkout).mockResolvedValue(HELD)
+    const paying = () => site('/evenemang/ev1abcdef', '/evenemang/:eventId', <EvenemangDetaljPage />,
+      { ...siteConfig({ features: FEATURES }), stripe: { publishableKey: 'pk_test_1', accountId: null } })
+    paying()
+    await chooseOne()
+    toPay()
+    const payButton = await screen.findByRole('button', { name: 'Betala 450 kr' })
+    await waitFor(() => expect(payButton).toBeEnabled())
+    fireEvent.click(payButton)
+    expect(await screen.findByText(/Biljetten till Vinprovning är betald \(450 kr\)/)).toBeInTheDocument()
+    await waitFor(() => expect(api.rememberedPurchase()?.orderId).toBeUndefined())
+  })
+
+  it('previous_order_paid points to the e-mailed tickets and is not sent again', async () => {
+    vi.mocked(api.checkout).mockResolvedValueOnce(HELD).mockRejectedValueOnce(refused('previous_order_paid')).mockResolvedValue(HELD)
+    open()
+    await chooseOne()
+    toPay()
+    fireEvent.click(await screen.findByRole('button', { name: 'Ändra biljetterna' }))
+    toPay()
+    expect(await screen.findByText(/redan betalt.*Biljetterna finns i mejlet/)).toBeInTheDocument()
+    toPay()
+    await screen.findByRole('button', { name: 'Ändra biljetterna' })
+    expect(bodies()[2]).not.toHaveProperty('replacesOrderId')
+  })
+
+  const correctEmail = () => fireEvent.change(screen.getByLabelText(/^E-post/), { target: { value: 'sara.ek@example.se' } })
+
+  it('a lost answer and then a corrected e-mail: sent once more as a new order that replaces the first', async () => {
+    vi.mocked(api.checkout).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(refused('changed_retry')).mockResolvedValue(HELD)
+    open()
+    await chooseOne()
+    toPay()
+    await screen.findByRole('alert')
+    correctEmail()
+    toPay()
+    await screen.findByRole('button', { name: 'Ändra biljetterna' })
+    expect(bodies()).toHaveLength(3)
+    expect(bodies()[1].orderId).toBe(bodies()[0].orderId)
+    expect(bodies()[2].orderId).not.toBe(bodies()[0].orderId)
+    expect(bodies()[2]).toMatchObject({ replacesOrderId: bodies()[0].orderId, buyerEmail: 'sara.ek@example.se' })
+    expect(api.rememberedPurchase()?.orderId).toBe(bodies()[2].orderId)
+  })
+
+  it('a lost answer and then other tickets: the new order releases the seats the first may hold', async () => {
+    vi.mocked(api.checkout).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(HELD)
+    open()
+    await chooseOne()
+    toPay()
+    await screen.findByRole('alert')
+    fireEvent.click(screen.getByRole('button', { name: 'En Vuxen till' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 900 kr' }))
+    await screen.findByRole('button', { name: 'Ändra biljetterna' })
+    expect(bodies()[0]).not.toHaveProperty('replacesOrderId')
+    expect(bodies()[1].replacesOrderId).toBe(bodies()[0].orderId)
+  })
+
+  it('sends it again only once, and never when the tickets themselves changed', async () => {
+    vi.mocked(api.checkout).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValue(refused('changed_retry'))
+    open()
+    await chooseOne()
+    toPay()
+    await screen.findByRole('alert')
+    correctEmail()
+    toPay()
+    expect(await screen.findByText(/Biljetterna har ändrats sedan sidan laddades/)).toBeInTheDocument()
+    expect(bodies()).toHaveLength(3)
+    toPay()
+    await waitFor(() => expect(bodies()).toHaveLength(4))
+    await screen.findByRole('button', { name: 'Till betalning, 450 kr' })
+    expect(bodies()).toHaveLength(4)
+  })
+
+  it('free tickets that were already sent are never ordered twice: contact the restaurant', async () => {
+    vi.mocked(api.getEvent).mockResolvedValue({ ...EVENT, ticketTypes: [{ ...EVENT.ticketTypes[0], priceSek: 0 }] })
+    vi.mocked(api.checkout).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValue(refused('free_tickets_sent'))
+    open()
+    await chooseOne()
+    const get = async (calls: number) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Hämta biljetterna' }))
+      await waitFor(() => expect(bodies()).toHaveLength(calls))
+      await screen.findByRole('button', { name: 'Hämta biljetterna' })
+    }
+    await get(1)
+    correctEmail()
+    await get(2)
+    expect(await screen.findByText(/redan skickade till den första e-postadressen. Kontakta restaurangen/)).toBeInTheDocument()
+    await get(3)
+    expect(new Set(bodies().map((b) => b.orderId)).size).toBe(1)
   })
 
   it('keeps the choice within the seats left after the event is reloaded on sold_out', async () => {

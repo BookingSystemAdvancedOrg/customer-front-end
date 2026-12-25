@@ -27,7 +27,7 @@ import { BackButton } from '../BackButton'
  */
 
 /** Så länge utskriften får pågå innan sidan säger att något inte laddar. */
-const SLOW_MS = 20_000
+export const SLOW_MS = 20_000
 /** Stämpeln och pappersregnet hinner synas innan gästen skickas vidare. */
 const STAMP_MS = 1_200
 
@@ -42,6 +42,25 @@ export function PaymentPrinting({ label = 'Skriver ut betalningen' }: { label?: 
       <span className="printing__label">{label}</span>
       <i /><i /><i />
     </div>
+  )
+}
+
+/** Utskriften tills formuläret är klart, och efter SLOW_MS vad gästen kan göra. */
+export function PaymentLoading() {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const t = window.setTimeout(() => setSlow(true), SLOW_MS)
+    return () => window.clearTimeout(t)
+  }, [])
+  return (
+    <>
+      <PaymentPrinting />
+      {slow && (
+        <p className="notice" role="status">
+          Betalningen tar ovanligt lång tid att ladda. Kontrollera anslutningen, eller ladda om sidan.
+        </p>
+      )}
+    </>
   )
 }
 
@@ -101,18 +120,11 @@ function CheckoutForm({
   const state = useCheckoutElements()
   const [ready, setReady] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
-  const [slow, setSlow] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [outcome, setOutcome] = useState<PayOutcome | null>(null)
   // Väljs en gång när formuläret ritas (Stripe byter inte utseende i ett öppet formulär).
   const [elementOptions] = useState(() => paymentElementOptions())
-
-  useEffect(() => {
-    if (ready) return
-    const t = window.setTimeout(() => setSlow(true), SLOW_MS)
-    return () => window.clearTimeout(t)
-  }, [ready])
 
   useEffect(() => {
     onStatus?.({
@@ -164,12 +176,7 @@ function CheckoutForm({
 
   return (
     <form className="pay-form" id={formId} onSubmit={submit} noValidate aria-busy={busy || undefined}>
-      {!ready && <PaymentPrinting />}
-      {!ready && slow && (
-        <p className="notice" role="status">
-          Betalningen tar ovanligt lång tid att ladda. Kontrollera anslutningen, eller ladda om sidan.
-        </p>
-      )}
+      {!ready && <PaymentLoading />}
       <div className={`pay-element${ready ? ' is-ready' : ''}`}>
         <PaymentElement
           onReady={() => setReady(true)}

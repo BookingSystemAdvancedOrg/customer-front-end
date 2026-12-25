@@ -1,18 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Bar, Button, Printing } from '@booqy/brand'
 import './presentkort.css'
-import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js'
 import { ApiError } from '../../shared/api'
 import { PhoneLink } from '../../shared/PhoneLink'
 import { useLocationInfo } from '../../shared/useLocationInfo'
 import { useSite } from '../../shared/SiteContext'
 import { useRequestId } from '../../shared/requestId'
-import { useTheme } from '../../shared/theme'
-import { paymentAppearance, paymentFonts } from '../../shared/payment/appearance'
-import { SecureNote } from '../../shared/payment/PaymentTicket'
-import { stripeFor } from '../../shared/payment/stripe'
+import { PaymentIntentForm } from '../../shared/payment/PaymentIntentForm'
+import type { IntentPaid } from '../../shared/payment/PaymentIntentForm'
 import { validEmail } from '../boka/bookingApi'
 import {
   getOffer,
@@ -25,7 +22,7 @@ import {
   type Offer,
 } from './giftApi'
 
-type Paid = 'succeeded' | 'processing'
+type Paid = IntentPaid
 const CUSTOM = 'custom'
 
 /**
@@ -105,10 +102,20 @@ export default function PresentkortPage() {
       ) : null}
       <p>{`Ge bort en middag hos ${config.tenant.name}. Presentkortet gäller i ${offer.validityMonths} månader och kan användas både i restaurangen och när man beställer här på hemsidan.`}</p>
       {checkout ? (
-        <PayStep checkout={checkout} onPaid={setPaid} />
-      ) : (
+        <PaymentIntentForm
+          clientSecret={checkout.clientSecret}
+          stripeAccount={checkout.stripeAccount}
+          payLabel={`Betala ${kr(checkout.amountSek)}`}
+          returnUrl={`${window.location.origin}${window.location.pathname}?klart=1${window.location.hash}`}
+          onPaid={setPaid}
+          onBack={() => setCheckout(null)}
+          backLabel="Ändra"
+        />
+      ) : null}
+      {/* Ligger kvar dold under betalningen, så att Ändra har kvar det gästen fyllt i. */}
+      <div hidden={Boolean(checkout)}>
         <Details offer={offer} onCheckout={setCheckout} />
-      )}
+      </div>
       <p><Link to="/presentkort/saldo">Se saldot på ett presentkort</Link></p>
     </section>
   )
@@ -238,71 +245,6 @@ function Details({ offer, onCheckout }: { offer: Offer; onCheckout: (c: Checkout
       {error ? <Bar variant="banner" tone="danger">{error}</Bar> : null}
       <Button type="submit" variant="primary" busy={busy} busyLabel="Startar…">
         {choice === CUSTOM && !customOk ? 'Till betalning' : `Till betalning, ${kr(chosen)}`}
-      </Button>
-    </form>
-  )
-}
-
-function PayStep({ checkout, onPaid }: { checkout: Checkout; onPaid: (status: Paid) => void }) {
-  const { config } = useSite()
-  const publishableKey = config.stripe?.publishableKey ?? null
-  const stripePromise = useMemo(
-    () => (publishableKey ? stripeFor(publishableKey, checkout.stripeAccount) : null),
-    [publishableKey, checkout.stripeAccount],
-  )
-  const { theme } = useTheme()
-  const fonts = useMemo(() => paymentFonts(), [])
-  const appearance = useMemo(() => paymentAppearance(theme), [theme])
-  if (!stripePromise) {
-    return <Bar variant="banner" tone="danger">Betalningen är inte tillgänglig just nu.</Bar>
-  }
-  return (
-    <>
-      <Elements key={theme} stripe={stripePromise} options={{ clientSecret: checkout.clientSecret, appearance, fonts, loader: 'never' }}>
-        <PayForm amountSek={checkout.amountSek} onPaid={onPaid} />
-      </Elements>
-      <SecureNote />
-    </>
-  )
-}
-
-function PayForm({ amountSek, onPaid }: { amountSek: number; onPaid: (status: Paid) => void }) {
-  const stripe = useStripe()
-  const elements = useElements()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function pay(e: FormEvent) {
-    e.preventDefault()
-    if (!stripe || !elements || busy) return
-    setBusy(true)
-    setError(null)
-    const returnUrl = `${window.location.origin}${window.location.pathname}?klart=1${window.location.hash}`
-    try {
-      const result = await stripe.confirmPayment({ elements, redirect: 'if_required', confirmParams: { return_url: returnUrl } })
-      if (result.error) {
-        setError(result.error.message ?? 'Betalningen gick inte igenom. Försök igen.')
-        return
-      }
-      const status = result.paymentIntent?.status
-      if (status === 'succeeded' || status === 'processing') {
-        onPaid(status)
-        return
-      }
-      setError('Betalningen gick inte igenom. Försök igen, gärna med ett annat betalsätt.')
-    } catch {
-      setError('Betalningen gick inte att slutföra. Kontrollera anslutningen och försök igen.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <form onSubmit={pay} aria-busy={busy || undefined}>
-      <PaymentElement options={{ layout: { type: 'tabs' }, wallets: { link: 'never' } }} />
-      {error ? <Bar variant="banner" tone="danger">{error}</Bar> : null}
-      <Button type="submit" variant="primary" disabled={!stripe} busy={busy} busyLabel="Betalar…">
-        {`Betala ${kr(amountSek)}`}
       </Button>
     </form>
   )
