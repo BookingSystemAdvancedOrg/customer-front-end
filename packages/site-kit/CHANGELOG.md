@@ -14,6 +14,7 @@ CSS variable or class name a site styles) is a major version.
   (`refundHandled`).
 - Ordering: the owner can limit the orders per pickup time. Full times are not offered; when as soon as possible is full
   the page offers the first free time, and says "Alla tider är fulla idag." when there is none (`OrderingState.reason: full`).
+  A guest who goes back from payment or reloads keeps the time that their own unpaid order holds.
 - Checkout: one step, "Dina uppgifter" (name, mobile, e-mail, the time and the terms, with wishes and gift card folded),
   then payment. It was three steps ("Vem är du?", "Kvitto och önskemål", "Godkänn och betala"): a site's own browser test
   that walks through them needs updating. The gift card field keeps its place in the page (`.checkout-form .order-fields`).
