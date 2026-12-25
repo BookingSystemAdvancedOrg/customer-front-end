@@ -25,11 +25,13 @@ function requestIdKeeper() {
     /**
      * Anropet misslyckades. Ett 4xx från servern betyder att inget sparades:
      * nästa försök får ett nytt id. Annars (tidsgräns, tappat svar, 5xx, 429,
-     * säkerhetskontrollen) kan ett tidigare försök ha gått igenom: id:t står kvar.
+     * säkerhetskontrollen) kan ett tidigare försök ha gått igenom: id:t står kvar,
+     * och svaret är true. Då får bara gästen ändra innehållet.
      */
-    failed(err: unknown): void {
+    failed(err: unknown): boolean {
       if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408
         && err.status !== 429 && !botCheckMessage(err)) held = null
+      return held !== null
     },
   }
 }
