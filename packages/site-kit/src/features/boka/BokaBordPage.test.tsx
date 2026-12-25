@@ -477,6 +477,26 @@ describe('BokaBordPage', () => {
     expect(days[1]).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it.each([
+    ['19:00', true],
+    ['23:30', false],
+  ])('offers the queue for a full day only today while still open (%s)', async (clock, offered) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date(`2026-11-20T${clock}:00+01:00`))
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    availabilityBody = { ...availability(), slots: [] }
+    const config = siteConfig({ features: { reservations: true, waitlist: true } })
+    config.locations[0].waitlist = { publicJoin: true }
+    render(<WithSite config={config}><BokaBordPage /></WithSite>)
+    await screen.findByText(/Inga lediga tider/)
+    if (offered) expect(await screen.findByRole('link', { name: 'Ställ dig i kö' })).toBeInTheDocument()
+    else expect(screen.queryByRole('link', { name: 'Ställ dig i kö' })).toBeNull()
+    // En annan dag: kön gäller bara i dag.
+    await user.click(within(screen.getByRole('group', { name: 'Välj datum' })).getAllByRole('button')[2])
+    await screen.findByText(/Inga lediga tider/)
+    expect(screen.queryByRole('link', { name: 'Ställ dig i kö' })).toBeNull()
+  })
+
   it('lets the guest try again when the times could not be fetched', async () => {
     const user = userEvent.setup()
     let failing = true

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { useSite } from '../../shared/SiteContext'
 import { SkelTimes } from '../../shared/Skeleton'
 import { Slot } from '../../shared/slots'
+import { openStatus } from '../../shared/locationApi'
 import { PhoneInput } from '../../shared/PhoneInput'
 import { useLocationInfo } from '../../shared/useLocationInfo'
 import AddToCalendar from '../../shared/AddToCalendar'
@@ -134,6 +135,9 @@ export default function BokaBordPage() {
   const dates = useMemo(() => bookableDates(today), [today])
 
   const hours = location.businessHours ?? {}
+  // Kön gäller bord i dag: bara när dagens datum är valt och restaurangen är öppen eller öppnar senare i dag.
+  const status = openStatus(hours, location.specialDays, location.timezone || undefined)
+  const queueOpen = status.open || /^Öppnar \d/.test(status.text)
   // Har restaurangen stängt i dag börjar väljaren på nästa öppna dag.
   const firstDate =
     (closedDay(hours, location.specialDays, today) && nextOpenDate(dates, today, hours, location.specialDays)) || today
@@ -865,7 +869,7 @@ export default function BokaBordPage() {
             <div className="notice notice--stack" role="status">
               <p>{`Inga lediga tider för ${persons(partySize)} ${formatDate(date)}.`}</p>
               <p className="cell-muted">Prova en annan dag, eller ändra antalet personer.</p>
-              <Slot id="boka.full" props={{ locationId: location.locationId }} />
+              {date === today && queueOpen && <Slot id="boka.full" props={{ locationId: location.locationId }} />}
             </div>
           )}
           {!loadingSlots && !slotsRetry && slots.length === 0 && (

@@ -577,6 +577,14 @@ describe('EvenemangDetaljPage', () => {
       expect(screen.getByText(/2 biljetter/)).toBeInTheDocument()
     })
 
+    it("closed Klarna's page: the message stands once, at the payment the page scrolls to", async () => {
+      window.history.replaceState(null, '', '/evenemang/ev1abcdef?klart=1&redirect_status=failed')
+      back('requires_payment_method')
+      const button = await screen.findByRole('button', { name: /^Betala 900 kr/ })
+      expect(button.closest('form')).toHaveTextContent('Betalningen gick inte igenom och inget har dragits.')
+      expect(screen.getAllByText(/inget har dragits/)).toHaveLength(1)
+    })
+
     it('says so above the form when the seats are no longer held', async () => {
       back('requires_action', -1)
       expect(await screen.findByText('Betalningen blev inte klar och inget har dragits.')).toBeInTheDocument()
@@ -592,9 +600,11 @@ describe('EvenemangDetaljPage', () => {
 
   it('thanks after the 3-D Secure redirect only when Stripe says it succeeded', async () => {
     window.history.replaceState(null, '', '/evenemang/ev1abcdef?klart=1&redirect_status=succeeded')
-    window.sessionStorage.setItem('booqy-ticket-purchase', JSON.stringify({ orderId: 'o', eventId: 'ev1abcdef', title: 'Vinprovning', amountSek: 900, qty: 2 }))
+    window.sessionStorage.setItem('booqy-ticket-purchase', JSON.stringify({ orderId: 'o', eventId: 'ev1abcdef', title: 'Vinprovning', amountSek: 900, qty: 2,
+      left: { clientSecret: 'pi_1_secret', stripeAccount: 'acct_1', until: '2026-11-20T18:00:00Z' } }))
     open()
     expect(screen.getByRole('heading', { name: 'Tack för köpet!' })).toBeInTheDocument()
+    expect(window.sessionStorage.getItem('booqy-ticket-purchase')).not.toContain('pi_1_secret')
     expect(screen.getByText('Vinprovning')).toBeInTheDocument()
     expect(screen.getByText('2 biljetter')).toBeInTheDocument()
     expect(screen.getByText('900 kr')).toBeInTheDocument()
