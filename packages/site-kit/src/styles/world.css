@@ -4026,3 +4026,29 @@ a,
     margin: 0 4px;
   }
 }
+
+/* Fel under fältet; fältet hamnar fritt under sidhuvudet och den hållna raden. */
+.booking-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.booking-step :is(input, textarea) {
+  scroll-margin-top: calc(var(--header-h) + 112px);
+}
+
+@media (max-width: 600px) {
+  .booking-step-fields > .btn-primary {
+    align-self: stretch;
+    width: 100%;
+    min-height: 56px;
+  }
+}

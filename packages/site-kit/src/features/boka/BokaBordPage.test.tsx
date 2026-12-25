@@ -100,7 +100,7 @@ describe('BokaBordPage', () => {
 
     await chooseAndFill(user)
     await user.click(screen.getByRole('button', { name: 'Boka bordet' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('godkänna bokningsvillkoren')
+    expect(await screen.findByText('Godkänn bokningsvillkoren.')).toBeInTheDocument()
 
     await user.click(screen.getByRole('checkbox', { name: /bokningsvillkoren/ }))
     await user.click(screen.getByRole('button', { name: 'Boka bordet' }))
@@ -121,6 +121,32 @@ describe('BokaBordPage', () => {
     const ics = decodeURIComponent(screen.getByRole('link', { name: 'Lägg till i kalendern' }).getAttribute('href')!.split(',')[1])
     expect(ics).toContain('UID:r1@booqy.se')
     expect(ics.replace(/\r\n /g, '')).toContain('/bokning/loc-1/r1#tok123')
+  })
+
+  it('shows every fault at once under its field, and clears the one that is corrected', async () => {
+    const user = userEvent.setup()
+    render(<WithSite><BokaBordPage /></WithSite>)
+    await chooseTable(user)
+    await user.click(screen.getByRole('button', { name: /^Fortsätt med / }))
+    await user.click(await screen.findByRole('button', { name: 'Boka bordet' }))
+
+    const fields: [HTMLElement, string][] = [
+      [screen.getByLabelText('Namn'), 'Fyll i ditt namn.'],
+      [screen.getByLabelText('E-post'), 'Skriv e-posten så här: namn@exempel.se.'],
+      [screen.getByLabelText('Telefon'), 'Skriv numret så här: 070-123 45 67.'],
+      [screen.getByRole('checkbox', { name: /bokningsvillkoren/ }), 'Godkänn bokningsvillkoren.'],
+    ]
+    for (const [field, message] of fields) {
+      expect(field).toHaveAttribute('aria-invalid', 'true')
+      expect(field).toHaveAccessibleDescription(message)
+    }
+    expect(fields[0][0]).toHaveFocus()
+    // Rutan ovanför knappen är bara för serverfel.
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    await user.type(fields[0][0], 'Anna')
+    expect(screen.queryByText('Fyll i ditt namn.')).toBeNull()
+    expect(screen.getByText('Godkänn bokningsvillkoren.')).toBeInTheDocument()
   })
 
   it('says the link is copied only when the clipboard took it', async () => {
@@ -781,7 +807,7 @@ describe('BokaBordPage - a table id is never shown', () => {
     }, 201)
 
   async function book(user: ReturnType<typeof userEvent.setup>, chip: RegExp) {
-    await user.click(screen.getByRole('button', { name: chip }))
+    await pickChip(user, chip)
     await user.click(screen.getByRole('button', { name: /^Fortsätt med / }))
     await user.type(await screen.findByLabelText('Namn'), 'Anna')
     await user.type(screen.getByLabelText('E-post'), 'anna@example.se')

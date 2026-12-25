@@ -73,16 +73,17 @@ const EMPTY_GUEST: Guest = {
 
 type GuestField = 'name' | 'email' | 'phone' | 'acceptTerms'
 
-/** Fältet som är fel och texten om det, eller null. */
-function guestError(g: Guest): { field: GuestField; message: string } | null {
-  if (!g.name.trim()) return { field: 'name', message: 'Fyll i ditt namn.' }
-  if (!validEmail(g.email)) return { field: 'email', message: 'Fyll i en giltig e-postadress.' }
-  if (!normalizePhone(g.phone)) return { field: 'phone', message: 'Fyll i ett giltigt telefonnummer, t.ex. 070-123 45 67.' }
-  if (!g.acceptTerms) return { field: 'acceptTerms', message: 'Du behöver godkänna bokningsvillkoren.' }
-  return null
-}
+type GuestErrors = Partial<Record<GuestField, string>>
 
-const FORM_ERROR_ID = 'booking-form-error'
+/** Alla fel på en gång, i fältens ordning. */
+function guestErrors(g: Guest): GuestErrors {
+  const errors: GuestErrors = {}
+  if (!g.name.trim()) errors.name = 'Fyll i ditt namn.'
+  if (!validEmail(g.email)) errors.email = 'Skriv e-posten så här: namn@exempel.se.'
+  if (!normalizePhone(g.phone)) errors.phone = 'Skriv numret så här: 070-123 45 67.'
+  if (!g.acceptTerms) errors.acceptTerms = 'Godkänn bokningsvillkoren.'
+  return errors
+}
 
 /** Stämmer mediafrågan? Utan matchMedia (tester, gamla webbvyer) räknas skärmen som smal. */
 function useMedia(query: string): boolean {
@@ -168,8 +169,8 @@ export default function BokaBordPage() {
   const [view, setView] = useState<'2d' | '3d'>('3d')
   const [guest, setGuest] = useState<Guest>(EMPTY_GUEST)
   const [formError, setFormError] = useState<string | null>(null)
-  // Fältet som var fel vid senaste försöket (markeras och får fokus).
-  const [badField, setBadField] = useState<GuestField | null>(null)
+  // Felen vid senaste försöket, under sina fält. formError är för servern.
+  const [errors, setErrors] = useState<GuestErrors>({})
   const [submitting, setSubmitting] = useState(false)
   const [booked, setBooked] = useState<GuestReservation | null>(null)
   const [pending, setPending] = useState<GuestReservation | null>(null)
@@ -226,6 +227,7 @@ export default function BokaBordPage() {
     setStartTime(null)
     setOption(null)
     setGuest(EMPTY_GUEST)
+    setErrors({})
     setFormError(null)
     setSlotNotice(null)
     setRefresh((n) => n + 1)
@@ -544,11 +546,23 @@ export default function BokaBordPage() {
     void glideTo(headRef.current, { block: 'start' })
   }
 
-  /** Ändra gästens uppgifter; ett ändrat fält är inte längre markerat som fel. */
+  /** Ändra gästens uppgifter; ett rättat fält tappar sitt fel. */
   function editGuest(patch: Partial<Guest>) {
-    setGuest((g) => ({ ...g, ...patch }))
-    if (badField && badField in patch) setBadField(null)
+    const next = { ...guest, ...patch }
+    setGuest(next)
+    const now = guestErrors(next)
+    setErrors((shown) => Object.fromEntries(
+      (Object.keys(shown) as GuestField[]).filter((f) => now[f]).map((f) => [f, now[f]]),
+    ))
   }
+
+  const fieldProps = (f: GuestField) => ({
+    id: `booking-${f}`,
+    'aria-invalid': errors[f] ? true : undefined,
+    'aria-describedby': errors[f] ? `booking-${f}-error` : undefined,
+  })
+  const fieldError = (f: GuestField) =>
+    errors[f] && <p className="field-error" id={`booking-${f}-error`}>{errors[f]}</p>
 
   async function copyLink(link: string) {
     window.clearTimeout(copiedTimer.current)
@@ -578,14 +592,16 @@ export default function BokaBordPage() {
       setFormError('Bekräfta ditt bord först.')
       return
     }
-    const problem = guestError(guest)
-    if (problem) {
-      setFormError(problem.message)
-      setBadField(problem.field)
-      document.getElementById(`booking-${problem.field}`)?.focus()
+    const problems = guestErrors(guest)
+    setErrors(problems)
+    const [first] = Object.keys(problems)
+    if (first) {
+      setFormError(null)
+      const field = document.getElementById(`booking-${first}`)
+      field?.focus({ preventScroll: true })
+      field?.scrollIntoView?.({ block: 'center' })
       return
     }
-    setBadField(null)
     setSubmitting(true)
     setFormError(null)
     try {
@@ -882,20 +898,29 @@ export default function BokaBordPage() {
             {lengthText(hold) && <p className="cell-muted booking-length">{`Bokningstid: ${lengthText(hold)}.`}</p>}
             {cardNeeded && terms && <GuaranteeNotice terms={terms} partySize={partySize} />}
             <div className="booking-grid">
-              <label className="booking-field">
-                <span>Namn</span>
-                <input id="booking-name" autoComplete="name" maxLength={NAME_MAX} value={guest.name} aria-invalid={badField === 'name' || undefined} aria-describedby={badField === 'name' ? FORM_ERROR_ID : undefined}
-                  onChange={(e) => editGuest({ name: e.target.value })} />
-              </label>
-              <label className="booking-field">
-                <span>E-post</span>
-                <input id="booking-email" type="email" autoComplete="email" maxLength={EMAIL_MAX} value={guest.email} aria-invalid={badField === 'email' || undefined} aria-describedby={badField === 'email' ? FORM_ERROR_ID : undefined}
-                  onChange={(e) => editGuest({ email: e.target.value })} />
-              </label>
-              <label className="booking-field">
-                <span>Telefon</span>
-                <PhoneInput id="booking-phone" value={guest.phone} aria-invalid={badField === 'phone' || undefined} aria-describedby={badField === 'phone' ? FORM_ERROR_ID : undefined} onChange={(phone) => editGuest({ phone })} />
-              </label>
+              <div className="booking-cell">
+                <label className="booking-field">
+                  <span>Namn</span>
+                  <input {...fieldProps('name')} autoComplete="name" maxLength={NAME_MAX} value={guest.name}
+                    onChange={(e) => editGuest({ name: e.target.value })} />
+                </label>
+                {fieldError('name')}
+              </div>
+              <div className="booking-cell">
+                <label className="booking-field">
+                  <span>E-post</span>
+                  <input {...fieldProps('email')} type="email" autoComplete="email" maxLength={EMAIL_MAX} value={guest.email}
+                    onChange={(e) => editGuest({ email: e.target.value })} />
+                </label>
+                {fieldError('email')}
+              </div>
+              <div className="booking-cell">
+                <label className="booking-field">
+                  <span>Telefon</span>
+                  <PhoneInput {...fieldProps('phone')} value={guest.phone} onChange={(phone) => editGuest({ phone })} />
+                </label>
+                {fieldError('phone')}
+              </div>
               <label className="booking-field booking-field--wide">
                 <span>Meddelande till restaurangen (valfritt)</span>
                 <textarea maxLength={NOTES_MAX} rows={3} placeholder="Allergier, barnstol, firande…" value={guest.notes} onChange={(e) => setGuest({ ...guest, notes: e.target.value })} />
@@ -903,14 +928,15 @@ export default function BokaBordPage() {
             </div>
             <GuestDataNotice kind="booking" />
             <label className="booking-check">
-              <input id="booking-acceptTerms" type="checkbox" checked={guest.acceptTerms} aria-invalid={badField === 'acceptTerms' || undefined} aria-describedby={badField === 'acceptTerms' ? FORM_ERROR_ID : undefined}
+              <input {...fieldProps('acceptTerms')} type="checkbox" checked={guest.acceptTerms}
                 onChange={(e) => editGuest({ acceptTerms: e.target.checked })} />
               <span>
                 Jag godkänner <Link to="/bokningsvillkor" target="_blank">bokningsvillkoren</Link>.
               </span>
             </label>
+            {fieldError('acceptTerms')}
             <MarketingConsent value={guest.consent} onChange={(consent) => setGuest({ ...guest, consent })} />
-            {formError && <p className="notice error" role="alert" id={FORM_ERROR_ID}>{formError}</p>}
+            {formError && <p className="notice error" role="alert">{formError}</p>}
             {cardNeeded && terms && <p className="booking-card-line">{cardLine(terms, partySize)}</p>}
             <button type="submit" className={`btn-primary${submitting ? ' is-busy' : ''}`} disabled={submitting}>
               {submitting
