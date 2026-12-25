@@ -7,6 +7,7 @@ import { formatOre } from '../../shared/money'
 import { withAttribution } from '../../shared/visits'
 import { CART_KEY_PREFIX, ORDER_TOKEN_PREFIX, ORDER_UNPAID_PREFIX } from '../../shared/storageRegistry'
 import type { PaidWith } from '../../shared/payment/paidWith'
+import type { PublicMenuItem } from '../meny/menuApi'
 
 /**
  * Matbeställning (backend payment-intent / get-order, docs/ORDERS.md).
@@ -40,6 +41,8 @@ export interface OrderingState {
   closesAt?: string
   lastOrderAt?: string
   pausedUntil?: string
+  /** Tider senare i dag gästen kan välja (UTC), även när det är stängt eller pausat just nu. Saknas från en äldre backend. */
+  pickupTimes?: string[]
 }
 
 export interface OrderRequest {
@@ -51,6 +54,8 @@ export interface OrderRequest {
   phone: string
   email: string
   notes?: string
+  /** Vald hämtningstid senare i dag, en av pickupTimes. Utelämnad = så snart som möjligt. */
+  pickupAt?: string
   language: 'sv'
   acceptTerms: true
   /** Välkomsterbjudandets kod (ABCD-EFGH). */
@@ -110,6 +115,8 @@ export interface GuestOrder {
   vat?: { rate: number; gross: number; net: number; vat: number }[]
   customerName?: string
   confirmedAt?: string
+  /** Gästens valda hämtningstid; saknas = så snart som möjligt. */
+  pickupAt?: string
   readyEstimate?: string
   readyAt?: string
   location?: { name?: string; address?: string; phoneNumber?: string | null }
@@ -266,6 +273,34 @@ export function saveCart(locationId: string, cart: Cart): void {
   }
 }
 
+// --- hämtningstiden (per plats, som varukorgen) ---------------------------------
+
+const pickupKey = (locationId: string) => `${cartKey(locationId)}:pickup`
+
+/** Vald tid (UTC); '' = så snart som möjligt. */
+export function loadPickup(locationId: string): string {
+  try {
+    return sessionStorage.getItem(pickupKey(locationId)) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function savePickup(locationId: string, pickupAt: string): void {
+  try {
+    if (pickupAt) sessionStorage.setItem(pickupKey(locationId), pickupAt)
+    else sessionStorage.removeItem(pickupKey(locationId))
+  } catch {
+    // Som ovan.
+  }
+}
+
+/** Serveras rätten då? '' = just nu, som servern svarade när menyn hämtades. */
+export function servedAt(dish: PublicMenuItem, at: string, timeZone?: string | null): boolean {
+  if (!at || !dish.availability) return dish.availableNow !== false
+  return openStatus(dish.availability, [], timeZone || undefined, new Date(at)).open
+}
+
 /** Önskemål och allergi per rätt i varukorgen (gäller alla av den rätten). */
 export type LineNote = { note?: string; allergy?: string }
 export type LineNotes = Record<string, LineNote>
@@ -304,6 +339,7 @@ export function lineExtras(n: LineNote | undefined): LineNote {
 
 export function clearCart(locationId: string): void {
   saveUnpaid(locationId, null)
+  savePickup(locationId, '')
   try {
     sessionStorage.removeItem(notesKey(locationId))
   } catch {
@@ -419,6 +455,7 @@ const ORDER_ERRORS: Record<string, string> = {
   previous_order_paid:
     'Din förra beställning är redan betald och har gått till köket, så den här skickades inte. Se den förra innan du beställer igen.',
   ordering_closed: 'Vi har precis slutat ta emot beställningar för idag.',
+  pickup_time_unavailable: 'Den tiden går inte att välja längre. Välj en ny tid och försök igen.',
   ordering_paused: 'Köket har pausat beställningar en stund. Försök igen om en liten stund.',
   ordering_disabled: 'Det går inte att beställa online just nu.',
   ordering_no_payments: 'Betalningen är inte tillgänglig just nu.',

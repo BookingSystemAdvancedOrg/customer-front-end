@@ -13,6 +13,19 @@ import { refundWay } from '../../shared/payment/paidWith'
 
 /** Hur ofta sidan frågar om beställningen medan gästen väntar. */
 export const STATUS_POLL_MS = 5_000
+/** Betald för en tid mer än en timme bort: köket börjar inte än, så sidan frågar mer sällan. */
+const LATER_POLL_MS = 60_000
+
+function pollDelay(order: GuestOrder): number {
+  const later = order.status === 'confirmed' && order.pickupAt && Date.parse(order.pickupAt) - Date.now() > 3_600_000
+  return later ? LATER_POLL_MS : STATUS_POLL_MS
+}
+
+/** Den valda hämtningstiden, så länge den kan hållas (betalades det för sent gäller readyEstimate). */
+function pickupTime(order: GuestOrder): string | null {
+  if (!order.pickupAt) return null
+  return order.readyEstimate && Date.parse(order.readyEstimate) > Date.parse(order.pickupAt) ? null : clock(order.pickupAt)
+}
 /** Så länge sidan väntar på att betalningen bekräftas innan den ger upp. */
 const PAYMENT_WAIT_MS = 3 * 60_000
 
@@ -85,6 +98,7 @@ function nextUp(order: GuestOrder): string | null {
     case 'pending_payment':
       return 'Oftast några sekunder, ibland längre. Sidan uppdateras av sig själv.'
     case 'confirmed':
+      if (pickupTime(order)) return `Maten lagas till ${pickupTime(order)}. Vi sms:ar när köket börjar och när den är klar att hämta.`
       return order.mode === 'pickup'
         ? 'Köket har fått beställningen. Vi sms:ar när maten lagas och när den är klar att hämta.'
         : `Köket har fått beställningen. Vi sms:ar när maten lagas och kommer till ${table}.`
@@ -159,7 +173,7 @@ export default function OrderStatusPage() {
         }
         const waitingTooLong = pending && !open && !shown && Date.now() - waitingSince > PAYMENT_WAIT_MS
         setGaveUp(waitingTooLong)
-        if (!FINAL.has(next.status) && !isLate(next) && !waitingTooLong) timer = window.setTimeout(poll, STATUS_POLL_MS)
+        if (!FINAL.has(next.status) && !isLate(next) && !waitingTooLong) timer = window.setTimeout(poll, pollDelay(next))
       } catch (err) {
         if (cancelled) return
         setError(orderErrorMessage(err))
@@ -207,7 +221,7 @@ export default function OrderStatusPage() {
           </h1>
           {!late && order.mode === 'pickup' && ['confirmed', 'preparing'].includes(order.status) && order.readyEstimate && (
             <p className="order-eta">
-              Klar ca <strong>{clock(order.readyEstimate)}</strong>
+              {pickupTime(order) ? 'Hämtas' : 'Klar ca'} <strong>{pickupTime(order) ?? clock(order.readyEstimate)}</strong>
             </p>
           )}
           {hint && <p className="order-next" aria-live="polite">{hint}</p>}

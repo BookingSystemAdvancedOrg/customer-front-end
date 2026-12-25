@@ -79,3 +79,92 @@ for (const theme of ['light', 'dark'] as const) {
     })
   }
 }
+
+/** Pickup later the same day: the "Hämtas" list fits, the lunch dish moves the time, and the time follows to the checkout. */
+const TIMES = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(2026, 10, 14, 11, 30 + i * 15)).toISOString().replace('.000Z', 'Z'))
+
+for (const theme of ['light', 'dark'] as const) {
+  for (const [width, height] of [[320, 640], [390, 844], [834, 1194], [1440, 900]] as const) {
+    test(`pickup later the same day ${width} ${theme}`, async ({ page }) => {
+      await start(page, width, height, theme, { open: true, pickup: true, prepMinutes: 20, lastOrderAt: '21:45', pickupTimes: TIMES })
+      const lunchHours = Object.fromEntries(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map((d) => [d, [{ opensAt: '12:00', closesAt: '14:00' }]]))
+      await page.route(`${API}/locations/${LOCATION_ID}/menu**`, (route) => route.request().method() === 'OPTIONS' ? route.fallback()
+        : route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({
+          categories: [{ categoryId: 'mains', name: 'Varmrätter' }],
+          items: [
+            { menuItemId: 'soup', name: 'Soppa', description: 'Dagens.', price: 95, category: 'mains', imageKey: null, allergensNone: true },
+            { menuItemId: 'lunch', name: 'Dagens lunch', description: 'Köttbullar, gräddsås och lingon.', price: 125, category: 'mains', imageKey: null, availability: lunchHours, availableNow: false },
+          ],
+        }) }))
+      await page.goto('/bestall')
+      const cart = page.locator('.order-cart')
+      const box = cart.getByRole('combobox', { name: 'Hämtas' })
+      await expect(box).toHaveText(/Så snart som möjligt · ca 20 min/)
+      expect(await box.locator('.combo-value').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+      await shot(page, `p1-menu-${width}-${theme}`)
+      await page.getByRole('button', { name: 'Lägg till Soppa' }).click()
+      await box.scrollIntoViewIfNeeded()
+      await box.click()
+      const list = page.getByRole('listbox')
+      await expect(list.getByRole('option', { name: '12:30' })).toBeVisible()
+      const pop = (await page.locator('.combo-pop').boundingBox())!
+      expect(pop.x).toBeGreaterThanOrEqual(0)
+      expect(pop.x + pop.width).toBeLessThanOrEqual(width)
+      expect(pop.y).toBeGreaterThanOrEqual(0)
+      expect(pop.y + pop.height).toBeLessThanOrEqual(height + 0.5)
+      await shot(page, `p2-list-${width}-${theme}`)
+      await list.getByRole('option', { name: '18:00' }).click()
+      await expect(box).toHaveText('18:00')
+      await page.getByRole('button', { name: 'Hämta 12:30 och lägg till Dagens lunch' }).click()
+      await expect(box).toHaveText('12:30')
+      await box.click()
+      await page.getByRole('listbox').getByRole('option', { name: '18:00' }).click()
+      await expect(cart.getByText('Dagens lunch serveras inte kl. 18:00.')).toBeVisible()
+      await expect(cart.getByRole('button', { name: /Till kassan/ })).toBeDisabled()
+      await cart.getByRole('button', { name: /Till kassan/ }).scrollIntoViewIfNeeded()
+      await shot(page, `p3-not-served-${width}-${theme}`)
+      expect(await small(page, '.order-cart button, .order-cart summary, .dish-time')).toEqual([])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+      await box.click()
+      await page.getByRole('listbox').getByRole('option', { name: '13:00' }).click()
+      await cart.getByRole('button', { name: /Till kassan/ }).click()
+      if (width < 900) await page.getByText('Visa beställning').click()
+      await expect(page.getByText('13:00').locator('visible=true')).toHaveCount(1)
+      await shot(page, `p4-checkout-${width}-${theme}`)
+
+      const line = { menuItemId: 'lunch', name: 'Dagens lunch', unitPrice: 12500, quantity: 1, total: 12500, vatRate: 6 }
+      const orderId = 'a'.repeat(32)
+      const answer = (body: object) => ({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) })
+      let sent: { pickupAt?: string } = {}
+      await page.route(`${API}/order`, (route) => {
+        if (route.request().method() === 'OPTIONS') return route.fallback()
+        sent = route.request().postDataJSON()
+        return route.fulfill(answer({ orderId, locationId: LOCATION_ID, clientSecret: 'cs_test_x', stripeAccount: 'acct_e2e', statusToken: 'tok', totalAmount: 22000, methods: ['card'] }))
+      })
+      await page.route(`${API}/locations/${LOCATION_ID}/order-status/**`, (route) => route.request().method() === 'OPTIONS' ? route.fallback()
+        : route.fulfill(answer({ orderId, locationId: LOCATION_ID, number: 12, status: 'confirmed', paymentStatus: 'paid', mode: 'pickup', lines: [line], totalAmount: 12500, pickupAt: '2026-11-14T12:00:00Z', readyEstimate: '2026-11-14T12:00:00Z', location: { name: 'City', address: 'Gatan 1' } })))
+      const next = page.locator('.checkout-next')
+      await page.getByLabel('Namn').fill('Anna Ek')
+      await page.getByLabel(/Mobilnummer/).fill('070-123 45 67')
+      await next.click()
+      await page.getByLabel(/E-post/).fill('anna@example.se')
+      await next.click()
+      await page.getByRole('checkbox', { name: /inte kan ändras/ }).check()
+      await next.click()
+      await expect(page.getByText(/^Hämtas 13:00 hos /)).toBeVisible()
+      expect(sent.pickupAt).toBe('2026-11-14T12:00:00Z')
+      await shot(page, `p6-pay-${width}-${theme}`)
+      await page.goto(`/bestallning/${LOCATION_ID}/${orderId}#tok`)
+      await expect(page.locator('.order-eta')).toHaveText('Hämtas 13:00')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+      await shot(page, `p7-status-${width}-${theme}`)
+    })
+  }
+
+  test(`before opening: order now, collect later ${theme}`, async ({ page }) => {
+    await start(page, 390, 844, theme, { open: false, reason: 'closed', pickup: true, prepMinutes: 20, pickupTimes: TIMES })
+    await page.goto('/bestall')
+    await expect(page.getByText('Beställ nu och hämta från 12:30.')).toBeVisible()
+    await shot(page, `p5-before-opening-390-${theme}`)
+  })
+}
