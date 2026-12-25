@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { siteConfig } from '../../test/siteData'
 import { WithSite } from '../../test/siteFixture'
@@ -53,6 +53,23 @@ describe('PaymentIntentForm', () => {
     act(() => pay.element!.onReady())
     expect(screen.queryByRole('status', { name: 'Skriver ut betalningen' })).toBeNull()
     expect(payButton()).toBeEnabled()
+  })
+
+  it('scrolls itself into view, also when the form has grown: the longer form it replaces leaves a phone below it', async () => {
+    // Chrome svarar med ett löfte: det får inte bli effektens städning.
+    const scroll = vi.fn(() => Promise.resolve())
+    Element.prototype.scrollIntoView = scroll
+    try {
+      const { unmount } = open()
+      expect(scroll).toHaveBeenCalledTimes(1)
+      expect(scroll.mock.contexts[0]).toHaveClass('pay-step')
+      await screen.findByRole('status', { name: 'Skriver ut betalningen' })
+      act(() => pay.element!.onReady())
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(2))
+      expect(unmount).not.toThrow()
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    }
   })
 
   it('says so when it takes unusually long', async () => {

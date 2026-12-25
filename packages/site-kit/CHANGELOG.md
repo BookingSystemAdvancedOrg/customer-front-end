@@ -18,7 +18,7 @@ order status answers with `payment` while the payment is open (without it the pa
   as a new purchase. New texts for `previous_order_paid` and `free_tickets_sent`.
 - Tickets and gift cards share one payment form (`shared/payment/PaymentIntentForm`): it prints while Stripe
   loads, says so after 20 seconds, and when it cannot start shows "Ladda om" and the phone number. "Betala" is
-  off until the form is ready. "Ändra" on the gift card's payment step keeps what the guest typed.
+  off until the form is ready, and the step scrolls into view on a phone. "Ändra" on the gift card's payment step keeps what the guest typed.
 - `SiteProvider` inside a router adds one schema.org `Restaurant` block (JSON-LD) for the chosen location:
   name, address, phone, opening hours, menu and whether it takes bookings.
 

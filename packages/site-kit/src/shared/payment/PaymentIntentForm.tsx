@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Bar, Button } from '@booqy/brand'
 import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js'
@@ -31,7 +31,22 @@ interface Props {
   backLabel: string
 }
 
-export function PaymentIntentForm({ stripeAccount, ...form }: Props) {
+export function PaymentIntentForm(props: Props) {
+  const step = useRef<HTMLDivElement>(null)
+  const [shown, setShown] = useState(false)
+  // Formuläret innan var längre: på en telefon hamnar betalningen annars ovanför
+  // skärmen. En gång till när Stripes formulär är klart och steget har vuxit.
+  useEffect(() => {
+    step.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [shown])
+  return <div ref={step} className="pay-step"><Step {...props} onShown={() => setShown(true)} /></div>
+}
+
+interface StepProps extends Props {
+  onShown: () => void
+}
+
+function Step({ stripeAccount, ...form }: StepProps) {
   const { config } = useSite()
   const { theme } = useTheme()
   const publishableKey = config.stripe?.publishableKey ?? null
@@ -87,7 +102,7 @@ function StartFailed({ onBack, backLabel }: { onBack: () => void; backLabel: str
   )
 }
 
-function PayForm({ payLabel, returnUrl, onPaid, onBack, backLabel, onLoadFailed }: Omit<Props, 'clientSecret' | 'stripeAccount'> & {
+function PayForm({ payLabel, returnUrl, onPaid, onBack, backLabel, onShown, onLoadFailed }: Omit<StepProps, 'clientSecret' | 'stripeAccount'> & {
   onLoadFailed: () => void
 }) {
   const stripe = useStripe()
@@ -125,7 +140,7 @@ function PayForm({ payLabel, returnUrl, onPaid, onBack, backLabel, onLoadFailed 
     <form className="pay-form" onSubmit={pay} aria-busy={busy || undefined}>
       {!ready && <PaymentLoading />}
       <div className={`pay-element${ready ? ' is-ready' : ''}`}>
-        <PaymentElement options={elementOptions} onReady={() => setReady(true)} onLoadError={onLoadFailed} />
+        <PaymentElement options={elementOptions} onReady={() => { setReady(true); onShown() }} onLoadError={onLoadFailed} />
       </div>
       {error ? <Bar variant="banner" tone="danger">{error}</Bar> : null}
       <div className="pay-actions">
