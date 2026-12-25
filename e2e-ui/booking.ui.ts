@@ -177,19 +177,14 @@ for (const theme of ['light', 'dark'] as const) {
     if (width === 320 || width === 390) {
       test(`checkout steps ${width} ${theme}`, async ({ page }) => {
         await open(page, '/bestall', width, height, theme)
-        await page.getByRole('button', { name: /Råbiff/ }).first().click()
+        await page.getByRole('button', { name: 'Lägg till Råbiff' }).click()
         await page.waitForTimeout(500)
         await shot(page, '9-cart', true)
-        await page.getByRole('button', { name: 'Fortsätt' }).click()
+        await page.getByRole('button', { name: /^Till kassan/ }).click()
         await page.getByLabel('Namn').fill('Anna Andersson')
-        await page.getByLabel('Mobilnummer').fill('0701234567')
-        await shot(page, '9-who')
-        await page.getByRole('button', { name: 'Fortsätt' }).click()
+        await page.getByLabel(/^Mobilnummer/).fill('0701234567')
         await page.getByLabel(/^E-post/).fill('anna.andersson@exempel.se')
-        await shot(page, '9-receipt')
-        await page.getByRole('button', { name: 'Fortsätt' }).click()
-        await page.getByRole('button', { name: /^Till betalning/ }).waitFor()
-        await shot(page, '9-confirm', true)
+        await shot(page, '9-details', true)
 
         await page.route('**/order', (route) => route.request().method() === 'POST'
           ? route.fulfill(json({
