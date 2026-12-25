@@ -1,5 +1,6 @@
 import { fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SiteContext } from '../../shared/SiteContext'
 import { Menu } from './Menu'
@@ -18,7 +19,7 @@ vi.mock('./menuApi', async (orig) => ({
 
 const dish = { menuItemId: 'd1', name: 'Pasta', description: '', price: 120, category: 'mains', active: true, allergens: [] }
 const site = (ui: React.ReactNode) => (
-  <SiteContext.Provider value={{ config: {}, location: { locationId: 'l1' }, setLocationId: () => {} } as never}>{ui}</SiteContext.Provider>
+  <SiteContext.Provider value={{ config: { tenant: { features: {} } }, location: { locationId: 'l1' }, setLocationId: () => {} } as never}>{ui}</SiteContext.Provider>
 )
 
 describe('Menu', () => {
@@ -186,5 +187,26 @@ describe('Menu dish sheet', () => {
     await user.keyboard('{Escape}')
     expect(open).toHaveFocus()
     expect(document.querySelector('.dish-sheet-root')).toHaveClass('opening-hours-modal-root--closing')
+  })
+})
+
+describe('Menu: ordering from the start page', () => {
+  const ordering = (ui: React.ReactNode) => (
+    <MemoryRouter>
+      <SiteContext.Provider value={{ config: { tenant: { features: { ordering: true } } }, location: { locationId: 'l1', ordering: { pickup: true } }, setLocationId: () => {} } as never}>{ui}</SiteContext.Provider>
+    </MemoryRouter>
+  )
+
+  it.each([
+    ['links to the dish on Beställ', {}, true],
+    ['has no link for alcohol', { alcohol: true }, false],
+    ['has no link outside serving hours', { availableNow: false }, false],
+  ])('%s', async (_case, extra, linked) => {
+    getMenu.mockResolvedValue({ items: [{ ...dish, ...extra }], categories: [{ categoryId: 'mains', name: 'Varmrätter' }] })
+    render(ordering(<Menu />))
+    await userEvent.click(await screen.findByRole('button', { name: 'Pasta' }))
+    const link = within(screen.getByRole('dialog')).queryByRole('link', { name: 'Beställ' })
+    if (linked) expect(link).toHaveAttribute('href', '/bestall?ratt=d1')
+    else expect(link).toBeNull()
   })
 })
