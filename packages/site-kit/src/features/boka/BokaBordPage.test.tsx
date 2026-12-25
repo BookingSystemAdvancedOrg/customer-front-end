@@ -389,6 +389,10 @@ describe('BokaBordPage', () => {
   it('shows where the guest is in the flow', async () => {
     const user = userEvent.setup()
     render(<WithSite><BokaBordPage /></WithSite>)
+    // Dag och sällskap är aktuellt tills gästen rört det, inte redan klart.
+    expect(screen.getByRole('list', { name: 'Bokning: steg 1 av 5' })).toBeInTheDocument()
+    await pickOption(user, screen.getByLabelText('Antal personer'), '2 personer')
+    await pickOption(user, screen.getByLabelText('Antal personer'), '1 person')
     expect(screen.getByRole('list', { name: 'Bokning: steg 2 av 5' })).toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: '18:00' }))
     expect(screen.getByRole('list', { name: 'Bokning: steg 3 av 5' })).toBeInTheDocument()

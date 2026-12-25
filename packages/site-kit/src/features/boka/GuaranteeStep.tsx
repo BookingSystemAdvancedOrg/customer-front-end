@@ -5,7 +5,9 @@ import { useTheme } from '../../shared/theme'
 import { paymentAppearance, paymentFonts } from '../../shared/payment/appearance'
 import { PaymentPrinting, SecureNote } from '../../shared/payment/PaymentTicket'
 import { stripeFor } from '../../shared/payment/stripe'
-import { feeLines, formatDeadline, fromSnapshot, NOTHING_CHARGED, persons, WAIVER } from '../../shared/bookingTerms'
+import {
+  feeLines, formatDeadline, formatKr, fromSnapshot, hours, lateCancelApplies, NOTHING_CHARGED, persons, WAIVER,
+} from '../../shared/bookingTerms'
 import type { GuaranteeTerms } from '../../shared/site'
 import { MachineTranslationNote } from '../../shared/lang/MachineTranslationNote'
 import { ApiError } from '../../shared/api'
@@ -72,6 +74,29 @@ export function GuaranteeNotice({ terms, partySize }: { terms: GuaranteeTerms; p
       </ul>
     </div>
   )
+}
+
+/** Under antal personer, när sällskapet kräver kort: en rad, villkoren bakom den. */
+export function CardNeeded({ terms, partySize }: { terms: GuaranteeTerms; partySize: number }) {
+  return (
+    <details className="card-needed">
+      <summary>Kort krävs · 0 kr dras nu</summary>
+      <ul className="guarantee-terms">
+        {feeLines(terms, partySize).map((line) => <li key={line}>{line}</li>)}
+        <li>{WAIVER}</li>
+      </ul>
+    </details>
+  )
+}
+
+/** Raden över bokningsknappen: "Uteblivet besök 400 kr · fri avbokning till 24 timmar före". */
+export function cardLine(terms: GuaranteeTerms, partySize: number): string {
+  const late = lateCancelApplies(terms)
+  const fee = terms.noShowFeePerPerson > 0
+    ? `Uteblivet besök ${formatKr(terms.noShowFeePerPerson * partySize)}`
+    : late ? `Sen avbokning ${formatKr(terms.lateCancelFeePerPerson * partySize)}` : null
+  const free = late ? `fri avbokning till ${hours(terms.cancelCutoffHours)} före` : 'fri avbokning till bokad tid'
+  return fee ? `${fee} · ${free}` : free.charAt(0).toUpperCase() + free.slice(1)
 }
 
 /** Bekräftelsen: kortet är sparat, och vad som gäller för bokningen. */

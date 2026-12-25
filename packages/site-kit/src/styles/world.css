@@ -766,23 +766,6 @@ svg {
   letter-spacing: -0.02em;
 }
 
-.step-no {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 0.95rem;
-  font-weight: 800;
-}
-
-.booking-step[data-disabled] .step-no {
-  background: var(--fill);
-  color: var(--muted);
-}
-
 .party {
   display: flex;
   align-items: center;
@@ -2415,15 +2398,6 @@ h1, h2, h3, h4 {
   letter-spacing: -0.02em;
 }
 
-.step-no {
-  width: 30px;
-  height: 30px;
-  border-radius: var(--r-md);
-  background: var(--accent);
-  color: var(--on-accent);
-  font: 760 0.8rem/1 var(--mono);
-}
-
 .party-stepper {
   padding: 3px;
   border-radius: var(--r-md);
@@ -3927,4 +3901,33 @@ a,
 
 .booking-no-times > * {
   text-decoration: none;
+}
+
+.booking-larger {
+  margin: 0;
+  font-size: 14px;
+}
+
+.card-needed summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.card-needed summary::after {
+  content: '+';
+  margin-inline-start: 8px;
+}
+
+.card-needed[open] summary::after {
+  content: '-';
+}
+
+.booking-card-line {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
 }

@@ -33,7 +33,7 @@ import {
   validEmail,
 } from './bookingApi'
 import type { Availability, AvailabilitySlot, GuestReservation, TableHold, TableOption, TableUnavailable } from './bookingApi'
-import { GuaranteeConfirmation, GuaranteeNotice, GuaranteeStep } from './GuaranteeStep'
+import { CardNeeded, cardLine, GuaranteeConfirmation, GuaranteeNotice, GuaranteeStep } from './GuaranteeStep'
 import { ApiError } from '../../shared/api'
 import { DateTiles, HoldBanner, LargerPartyNote, NoTimes, PartyStepper, TablePlan, TimePills } from './BookingPicker'
 import { sameTables, useFloors, useTableLabels } from './pickerState'
@@ -124,6 +124,8 @@ export default function BokaBordPage() {
 
   const [partySize, setPartySize] = useState(2)
   const [date, setDate] = useState(firstDate)
+  /** Gästen har rört dag eller sällskap: då räknas första steget som klart. */
+  const [touched, setTouched] = useState(false)
   // Hämta om: efter en nekad bokning (refresh) och varje minut (tick). Listan
   // som visas ligger kvar under tiden - bara en ny dag visar "Hämtar…".
   const [refresh, setRefresh] = useState(0)
@@ -198,6 +200,7 @@ export default function BokaBordPage() {
     setPending(null)
     setPartySize(2)
     setDate(firstDate)
+    setTouched(false)
     setStartTime(null)
     setOption(null)
     setGuest(EMPTY_GUEST)
@@ -323,8 +326,7 @@ export default function BokaBordPage() {
   const optionLabels = option ? option.tableIds.map(nameOf) : []
   const nextDate = nextOpenDate(dates, date, hours, location.specialDays)
 
-  // Stegraden: var gästen är. Dag och sällskap har alltid ett giltigt val,
-  // så det steget räknas som klart från början.
+  // Stegraden: var gästen är. Första steget är aktuellt tills gästen rört det.
   const steps = useMemo(
     () => [
       { label: 'Dag & sällskap' },
@@ -336,7 +338,7 @@ export default function BokaBordPage() {
     ],
     [cardNeeded],
   )
-  const stepAt = pending ? 5 : hold ? 4 : slot ? 3 : 2
+  const stepAt = pending ? 5 : hold ? 4 : slot ? 3 : touched ? 2 : 1
 
   // Ett valt bord: sammanfattningen och Bekräfta-knappen ligger under
   // planritningen. Först får klickeffekten spela klart (en halv sekund),
@@ -395,6 +397,7 @@ export default function BokaBordPage() {
 
   function chooseDate(d: string) {
     // En annan dag har egna tider - välj tid igen.
+    setTouched(true)
     choose(() => {
       setDate(d)
       setStartTime(null)
@@ -403,6 +406,7 @@ export default function BokaBordPage() {
 
   function choosePartySize(n: number) {
     // Ett annat sällskap får andra bord (och kanske andra tider): välj om.
+    setTouched(true)
     choose(() => {
       setPartySize(n)
       setStartTime(null)
@@ -690,7 +694,6 @@ export default function BokaBordPage() {
       <section className="page-head" ref={headRef}>
         {info.name !== config.tenant.name && <p className="hero-kicker" translate="no">{info.name}</p>}
         <h1>Boka bord</h1>
-        <p className="page-lede">Välj hur många ni är, dag och tid - sedan ert bord.</p>
         <FlowSteps steps={steps} current={stepAt} label="Bokning" />
         {restartNotice && <p className="notice error" role="alert">{restartNotice}</p>}
       </section>
@@ -698,14 +701,15 @@ export default function BokaBordPage() {
       <form className="booking" onSubmit={submit} noValidate>
         {/* När bordet hålls visas bara uppgifterna - "Byt bord" tar tillbaka stegen. */}
         {!hold && (<>
-        <BookingStep no={1} title="Hur många och när?" disabled={holding}>
+        <BookingStep title="Hur många och när?" disabled={holding}>
           <PartyStepper value={partySize} max={maxParty} onChange={choosePartySize} />
-          <LargerPartyNote max={maxParty} phone={info.phone || undefined} />
+          {cardNeeded && terms && <CardNeeded terms={terms} partySize={partySize} />}
           <DateTiles dates={dates} today={today} value={date} onChange={chooseDate}
             hours={hours} specialDays={location.specialDays} intlLocale={intlLocale} />
+          <LargerPartyNote max={maxParty} phone={info.phone || undefined} />
         </BookingStep>
 
-        <BookingStep no={2} title="Välj tid" disabled={holding}>
+        <BookingStep title="Välj tid" disabled={holding}>
           {loadingSlots && (
             <SkelTimes />
           )}
@@ -736,7 +740,7 @@ export default function BokaBordPage() {
         </BookingStep>
 
         {slot && (
-          <BookingStep no={3} title="Välj ert bord" disabled={holding} stepRef={tablesRef}>
+          <BookingStep title="Välj ert bord" disabled={holding} stepRef={tablesRef}>
             <p className="cell-muted">
               Borden som lyser går att boka för ert sällskap. Tryck på ett mörkt bord så berättar vi varför det inte går.
             </p>
@@ -801,7 +805,7 @@ export default function BokaBordPage() {
         )}
 
         {hold && (
-          <BookingStep no={4} title="Dina uppgifter" enter busy={submitting} titleRef={detailsHeadRef}>
+          <BookingStep title="Dina uppgifter" enter busy={submitting} titleRef={detailsHeadRef}>
             <div className="booking-summary-line" aria-live="polite">
               <span className="summary-kicker">Ditt bord</span>
               <span>
@@ -809,6 +813,7 @@ export default function BokaBordPage() {
               </span>
             </div>
             {lengthText(hold) && <p className="cell-muted booking-length">{`Bokningstid: ${lengthText(hold)}.`}</p>}
+            {cardNeeded && terms && <GuaranteeNotice terms={terms} partySize={partySize} />}
             <div className="booking-grid">
               <label className="booking-field">
                 <span>Namn</span>
@@ -830,7 +835,6 @@ export default function BokaBordPage() {
               </label>
             </div>
             <GuestDataNotice kind="booking" />
-            {cardNeeded && terms && <GuaranteeNotice terms={terms} partySize={partySize} />}
             <label className="booking-check">
               <input id="booking-acceptTerms" type="checkbox" checked={guest.acceptTerms} aria-invalid={badField === 'acceptTerms' || undefined} aria-describedby={badField === 'acceptTerms' ? FORM_ERROR_ID : undefined}
                 onChange={(e) => editGuest({ acceptTerms: e.target.checked })} />
@@ -840,6 +844,7 @@ export default function BokaBordPage() {
             </label>
             <MarketingConsent value={guest.consent} onChange={(consent) => setGuest({ ...guest, consent })} />
             {formError && <p className="notice error" role="alert" id={FORM_ERROR_ID}>{formError}</p>}
+            {cardNeeded && terms && <p className="booking-card-line">{cardLine(terms, partySize)}</p>}
             <button type="submit" className={`btn-primary${submitting ? ' is-busy' : ''}`} disabled={submitting}>
               {submitting
                 ? <><span className="spinner" aria-hidden="true" />{cardNeeded ? 'Förbereder kortsteget…' : 'Bokar bordet…'}</>

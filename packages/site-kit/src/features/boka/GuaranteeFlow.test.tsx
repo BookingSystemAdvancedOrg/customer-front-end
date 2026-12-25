@@ -94,6 +94,15 @@ async function bookThree(user: ReturnType<typeof userEvent.setup>, chip: RegExp 
 }
 
 describe('card guarantee', () => {
+  it('says under the party that a card is needed, with the terms behind it', async () => {
+    const user = userEvent.setup()
+    render(<WithSite config={config()}><BokaBordPage /></WithSite>)
+    expect(screen.queryByText('Kort krävs · 0 kr dras nu')).toBeNull()
+    await pickOption(user, screen.getByLabelText('Antal personer'), '3 personer')
+    expect(screen.getByText('Kort krävs · 0 kr dras nu').closest('details'))
+      .toHaveTextContent('Uteblivet besök: 200 kr/person (600 kr för 3 personer).')
+  })
+
   it('shows the terms before booking, then the card form, then the confirmation', async () => {
     const user = userEvent.setup()
     confirmSetup.mockResolvedValue({ setupIntent: { status: 'succeeded' } })
@@ -105,6 +114,9 @@ describe('card guarantee', () => {
     expect(note).toHaveTextContent('Avbokning senare än 24 timmar före: 100 kr/person (300 kr för 3 personer).')
     expect(note).toHaveTextContent('Restaurangen kan efterskänka avgiften vid sjukdom eller liknande.')
     expect(screen.getByRole('checkbox', { name: /bokningsvillkoren/ })).toBeChecked()
+    expect(screen.getByText('Uteblivet besök 600 kr · fri avbokning till 24 timmar före')).toBeInTheDocument()
+    // Villkoren står före uppgifterna.
+    expect(note.compareDocumentPosition(screen.getByLabelText('Namn')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Fortsätt till kortgaranti' }))
 
     expect(await screen.findByRole('heading', { name: 'Kortgaranti' })).toBeInTheDocument()

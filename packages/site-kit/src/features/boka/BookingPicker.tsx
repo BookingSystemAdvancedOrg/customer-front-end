@@ -117,7 +117,7 @@ export function PartyStepper({ id = 'party-size', value, max, onChange }: {
 /** "Fler än 8 personer? Ring 08-123 45 67." */
 export function LargerPartyNote({ max, phone }: { max: number; phone?: string }) {
   return (
-    <p className="cell-muted">
+    <p className="cell-muted booking-larger">
       {/* One text node per sentence part, so the translator gets the whole question. */}
       {phone
         ? <>{`Fler än ${max} personer? Ring `}<PhoneLink phone={phone} />.</>

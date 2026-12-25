@@ -564,15 +564,15 @@ export function ChangeBooking({
 
       <div className="booking">
         {!hold && (<>
-          <BookingStep no={1} title="Hur många och när?" disabled={holding}>
+          <BookingStep title="Hur många och när?" disabled={holding}>
             <PartyStepper id="change-party-size" value={partySize} max={maxParty}
               onChange={(n) => carry(() => setPartySize(n))} />
-            <LargerPartyNote max={maxParty} phone={rawPhone} />
             <DateTiles dates={dates} today={today} value={date} intlLocale={intlLocale} hours={hours} specialDays={loc?.specialDays}
               onChange={(d) => carry(() => setDate(d))} />
+            <LargerPartyNote max={maxParty} phone={rawPhone} />
           </BookingStep>
 
-          <BookingStep no={2} title="Välj tid" disabled={holding}>
+          <BookingStep title="Välj tid" disabled={holding}>
             {loadingSlots && (
               <SkelTimes />
             )}
@@ -601,7 +601,7 @@ export function ChangeBooking({
           </BookingStep>
 
           {slot && (
-            <BookingStep no={3} title="Välj ert bord" disabled={holding} stepRef={tablesRef}>
+            <BookingStep title="Välj ert bord" disabled={holding} stepRef={tablesRef}>
               {slotNotice?.step === 'tables' && <p className="notice" role="status">{slotNotice.text}</p>}
               <TablePlan
                 floors={floors}
@@ -649,7 +649,7 @@ export function ChangeBooking({
         {banner}
 
         {hold && (
-          <BookingStep no={4} title="Bekräfta ändringen" enter busy={confirming} titleRef={reviewRef}>
+          <BookingStep title="Bekräfta ändringen" enter busy={confirming} titleRef={reviewRef}>
             {compare}
             {hold.fees ? (
               <div className="guarantee-notice" role="note">
