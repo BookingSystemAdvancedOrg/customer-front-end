@@ -53,6 +53,7 @@ import {
   lineKey,
   LINE_TEXT_MAX,
   parseLineKey,
+  placeOf,
   pickupState,
   saveLineNotes,
   orderErrorMessage,
@@ -64,6 +65,7 @@ import {
   stepQuantity,
   vatBreakdown,
   vatRate,
+  withOwnPlace,
 } from './orderApi'
 import type { Cart, LineNotes, OptionPick, OrderCreated, OrderingState, UnpaidOrder } from './orderApi'
 import KassanPage from './KassanPage'
@@ -236,7 +238,7 @@ function PickupOrder() {
     if (!isApiConfigured()) return
     let cancelled = false
     getOrdering(locationId)
-      .then((s) => !cancelled && setOrdering(s))
+      .then((s) => !cancelled && setOrdering(withOwnPlace(s, unpaid.current)))
       .catch((err: unknown) => {
         if (cancelled) return
         // Kända fel har ett eget svar; annars gick hämtningen fel.
@@ -385,7 +387,7 @@ function PickupOrder() {
     if (refreshing.current || current.current.quiet || unanswered.current || !isApiConfigured()) return
     refreshing.current = true
     try {
-      const fresh = await getOrdering(locationId)
+      const fresh = withOwnPlace(await getOrdering(locationId), unpaid.current)
       const old = Date.now() - menuAt.current > MENU_MAX_AGE_MS
       const fetched = old || !current.current.allDishes || fresh.open !== current.current.ordering?.open
         ? await getPublicMenuWithCategories(locationId).catch(() => null)
@@ -728,7 +730,7 @@ function PickupOrder() {
         throw err
       })
       rememberToken(created.orderId, created.statusToken)
-      keepUnpaid({ requestId, orderId: created.orderId, statusToken: created.statusToken })
+      keepUnpaid({ requestId, orderId: created.orderId, statusToken: created.statusToken, ...placeOf(pickupAt, ordering) })
       if (created.chargedAmount === 0) {
         // Inget kvar att betala. Täckte inte presentkortet allt har ett tidigare försök betalats,
         // kanske med Swish eller Klarna som inte svarat än: statussidan tömmer varukorgen när det är klart.
@@ -748,6 +750,8 @@ function PickupOrder() {
       if (err instanceof Error && /^discount_/.test(err.message)) setCode(null)
       if (err instanceof Error && ['pickup_time_unavailable', 'ordering_closed', 'ordering_paused'].includes(err.message)) {
         // Tiden har passerat eller köket har stängt eller pausat: hämta läget igen, så att gästen kan välja en ny tid.
+        // Den obetalda beställningen har släppt sin plats: tiden kan vara full på riktigt nu.
+        if (unpaid.current) keepUnpaid({ ...unpaid.current, slotAt: undefined, pickupAt: undefined })
         const fresh = await getOrdering(locationId).catch(() => null)
         if (fresh && mounted.current) {
           // Vad som serveras kan också ha ändrats: nästa fråga hämtar menyn.

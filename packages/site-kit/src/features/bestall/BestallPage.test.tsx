@@ -944,7 +944,7 @@ describe('BestallPage: a resend never becomes a second order', () => {
     await send(user)
     await screen.findByRole('heading', { name: 'Betala' })
     const stored = JSON.parse(sessionStorage.getItem('order-unpaid:loc-1')!)
-    expect(stored).toEqual({ requestId: posts()[0].requestId, orderId: 'a'.repeat(32), statusToken: 'tok-a' })
+    expect(stored).toEqual({ requestId: posts()[0].requestId, orderId: 'a'.repeat(32), statusToken: 'tok-a', slotAt: expect.stringMatching(/^[\d-]+T\d\d:(00|15|30|45):00Z$/) })
     first.unmount()
 
     orderResponse = ok('b'.repeat(32))
@@ -1268,6 +1268,36 @@ describe('BestallPage pickup later the same day', () => {
     orderResponse = () => json({ orderId: 'o'.repeat(32), locationId: 'loc-1', clientSecret: 'cs', stripeAccount: 'acct_1', statusToken: 'tok', totalAmount: 12500 }, 201)
     await user.click(screen.getByRole('button', { name: 'Till betalning · 125 kr' }))
     expect(await screen.findByText(/^Hämtas 18:00 hos /)).toBeInTheDocument()
+  })
+
+  // Egen obetald beställning räknas hos servern: den får inte ta gästens egen tid när gästen går tillbaka.
+  it('going back from payment keeps the time whose last place is the guest\'s own unpaid order', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-16T10:00:00Z'))
+    try {
+      ordering = { ...ordering, pickupTimes: [NOON, SIX] }
+      page()
+      await pickOption(user, await pickupBox(), '11:30')
+      await user.click(screen.getByRole('button', { name: 'Lägg till Margherita' }))
+      await fill(user)
+      await user.click(screen.getByRole('button', { name: 'Till betalning · 125 kr' }))
+      await screen.findByRole('heading', { name: 'Betala' })
+      const asked = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/ordering')).length
+      const before = asked()
+      ordering = { ...ordering, pickupTimes: [SIX] }
+      await user.click(screen.getByRole('button', { name: /Ändra beställningen/ }))
+      await waitFor(() => expect(asked()).toBeGreaterThan(before))
+      expect(await pickupBox()).toHaveTextContent('11:30')
+      expect(screen.queryByText(/går inte att välja längre/)).toBeNull()
+      // Någon annan hann före: servern säger nej, och tiden erbjuds inte igen.
+      orderResponse = () => json({ error: 'pickup_time_unavailable' }, 409)
+      await user.click(screen.getAllByRole('button', { name: 'En Margherita till' })[0])
+      await forward(user)
+      await user.click(screen.getByRole('button', { name: /^Till betalning/ }))
+      expect(await screen.findByText('Kl. 11:30 går inte att välja längre. Nu hämtas maten så snart som möjligt.')).toBeInTheDocument()
+    } finally {
+      vi.mocked(Date.now).mockRestore()
+    }
   })
 
   it('offers no times from an older server', async () => {

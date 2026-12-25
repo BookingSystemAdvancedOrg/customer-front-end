@@ -211,6 +211,40 @@ export interface UnpaidOrder {
   statusToken: string
   /** Gästen har tryckt på Betala och kan vara hos Klarna eller banken. */
   left?: boolean
+  /** Kvarten som beställningen räknas i hos servern, och tiden gästen valde (saknas = så snart som möjligt). */
+  slotAt?: string
+  pickupAt?: string
+}
+
+const SLOT_MS = 15 * 60_000
+/** Kvarten då något beställt nu är klart (application shared/orders.py slot_of). */
+const asapSlot = (now: number, prepMinutes = 20) =>
+  new Date(Math.floor((now + prepMinutes * 60_000) / SLOT_MS) * SLOT_MS).toISOString().replace('.000Z', 'Z')
+
+/** Platsen en ny beställning tar, sparad med den. */
+export function placeOf(pickupAt: string, ordering: OrderingState | null, now = Date.now()): Pick<UnpaidOrder, 'slotAt' | 'pickupAt'> {
+  return pickupAt ? { slotAt: pickupAt, pickupAt } : { slotAt: asapSlot(now, ordering?.prepMinutes) }
+}
+
+/**
+ * Gästens egen obetalda beställning räknas i sin tid, men servern släpper den
+ * när gästen skickar en ny: den tiden är aldrig full för gästen själv. Är den
+ * ändå det säger servern nej när beställningen skickas.
+ */
+export function withOwnPlace(ordering: OrderingState, own: UnpaidOrder | null, now = Date.now()): OrderingState {
+  if (!own?.slotAt || !ordering.pickup || ordering.reason === 'no_payments') return ordering
+  const { slotAt, pickupAt } = own
+  let mine = ordering
+  if (ordering.reason === 'full' && asapSlot(now, ordering.prepMinutes) === slotAt) {
+    mine = { ...ordering, open: true }
+    delete mine.reason
+  }
+  const kitchen = Math.max(now, Date.parse(ordering.pausedUntil ?? '') || 0)
+  const inTime = Date.parse(pickupAt ?? '') >= kitchen + (ordering.prepMinutes ?? 20) * 60_000
+  if (pickupAt && inTime && ordering.pickupTimes && !ordering.pickupTimes.includes(pickupAt)) {
+    mine = { ...mine, pickupTimes: [...ordering.pickupTimes, pickupAt].sort() }
+  }
+  return mine
 }
 
 const unpaidKey = (locationId: string) => `${ORDER_UNPAID_PREFIX}${locationId}`
@@ -228,7 +262,8 @@ export function loadUnpaid(locationId: string): UnpaidOrder | null {
   try {
     const raw = JSON.parse(sessionStorage.getItem(unpaidKey(locationId)) ?? 'null') as Partial<UnpaidOrder> | null
     return typeof raw?.requestId === 'string' && typeof raw.orderId === 'string' && typeof raw.statusToken === 'string'
-      ? { requestId: raw.requestId, orderId: raw.orderId, statusToken: raw.statusToken, ...(raw.left ? { left: true } : {}) }
+      ? { requestId: raw.requestId, orderId: raw.orderId, statusToken: raw.statusToken, ...(raw.left ? { left: true } : {}),
+        ...(typeof raw.slotAt === 'string' ? { slotAt: raw.slotAt } : {}), ...(typeof raw.pickupAt === 'string' ? { pickupAt: raw.pickupAt } : {}) }
       : null
   } catch {
     return null
