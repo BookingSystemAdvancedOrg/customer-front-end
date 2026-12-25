@@ -11,6 +11,9 @@ CSS variable or class name a site styles) is a major version.
 - Cart: 44 px stepper, "Ändra" for options (two equal lines merge and keep both allergy texts), "Till kassan · 390 kr",
   "Klar ca" and when ordering opens. Checkout errors stand under their fields, all at once.
 - Order status page: the status is the heading, then the time, "Visa vägen" or "Försök betala igen".
+- Pickup later the same day: "Hämtas" in the cart (`ordering.pickupTimes`, `pickupAt` on the order), also before
+  opening and while the kitchen has paused. A dish served at other times moves the time with it. An older backend
+  sends no times and everything is as before.
 - "Allergi? Fråga oss." when a dish has no allergen answer (`allergensNone` from the menu, optional).
 
 Needs a backend whose ticket checkout accepts `replacesOrderId` (an older one refuses the field) and whose

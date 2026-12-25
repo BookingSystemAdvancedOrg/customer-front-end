@@ -339,3 +339,31 @@ describe('OrderStatusPage: the answer first', () => {
     expect(screen.getByText('#12')).not.toHaveClass('order-code--waiting')
   })
 })
+
+describe('OrderStatusPage for pickup later the same day', () => {
+  const SIX = '2026-10-12T16:00:00Z'
+
+  it('says the chosen time, and asks the server less often while it is hours away', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-10-12T08:00:00Z') })
+    statuses = [order({ pickupAt: SIX, readyEstimate: SIX })]
+    renderAt('#tok')
+    expect(await screen.findByText(/^Hämtas/)).toHaveTextContent('Hämtas 18:00')
+    expect(screen.queryByText(/^Klar ca/)).toBeNull()
+    expect(screen.getByText('Maten lagas till 18:00. Vi sms:ar när köket börjar och när den är klar att hämta.')).toBeInTheDocument()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(STATUS_POLL_MS * 2)
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('says the new time when the payment came too late for the chosen one', async () => {
+    statuses = [order({ pickupAt: SIX, readyEstimate: '2026-10-12T16:30:00Z' })]
+    renderAt('#tok')
+    expect(await screen.findByText(/^Klar ca/)).toHaveTextContent('18:30')
+    expect(screen.queryByText(/^Hämtas/)).toBeNull()
+  })
+})
