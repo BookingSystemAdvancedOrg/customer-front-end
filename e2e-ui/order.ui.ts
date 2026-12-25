@@ -266,3 +266,27 @@ for (const [width, height] of [[320, 640], [390, 844], [834, 1194], [1280, 800]]
     await shot(page, `e2-giftcard-${width}`)
   })
 }
+/** Refunded after pickup: what went back to the gift card and the card, on the guest's own page. */
+const REFUNDED = {
+  orderId: 'o7', locationId: LOCATION_ID, number: 7, status: 'completed', paymentStatus: 'partly_refunded', mode: 'pickup',
+  lines: [{ menuItemId: 'long', name: 'Pizza Margherita', unitPrice: 14500, quantity: 2, total: 29000, vatRate: 12 }],
+  totalAmount: 29000, paidWith: { method: 'card', brand: 'visa', last4: '4242' }, refundedOre: 19000,
+  giftCard: { last4: 'K7QM', debitedOre: 10000, refundedOre: 4000 },
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  for (const [width, height] of [[390, 844], [834, 1194], [1280, 800], [1440, 900]] as const) {
+    test(`a full kitchen offers the first free time, a refund says where the money went ${width} ${theme}`, async ({ page }) => {
+      await start(page, width, height, theme, { open: false, reason: 'full', pickup: true, prepMinutes: 20, pickupTimes: TIMES })
+      await page.goto('/bestall')
+      await expect(page.getByText('Beställ nu och hämta från 12:30.')).toBeVisible()
+      await shot(page, `f1-full-${width}-${theme}`)
+      await page.route(`${API}/locations/${LOCATION_ID}/order-status/o7`, (route) => route.request().method() === 'OPTIONS' ? route.fallback()
+        : route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(REFUNDED) }))
+      await page.goto(`/bestallning/${LOCATION_ID}/o7#tok`)
+      await expect(page.getByText('Restaurangen har betalat tillbaka 230 kr: 40 kr till ditt presentkort ****K7QM och 190 kr till ditt kort inom några bankdagar.')).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+      await shot(page, `f2-refund-${width}-${theme}`)
+    })
+  }
+}

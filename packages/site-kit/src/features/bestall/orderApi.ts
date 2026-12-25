@@ -35,7 +35,8 @@ export type OrderMode = 'pickup' | 'table'
 
 export interface OrderingState {
   open: boolean
-  reason?: 'disabled' | 'no_payments' | 'paused' | 'closed'
+  /** full: så snart som möjligt har så många beställningar som köket tar; pickupTimes har de lediga tiderna. */
+  reason?: 'disabled' | 'no_payments' | 'paused' | 'closed' | 'full'
   pickup?: boolean
   prepMinutes?: number
   closesAt?: string
@@ -97,7 +98,7 @@ export interface GuestOrder {
   locationId: string
   number?: number
   status: 'pending_payment' | 'confirmed' | 'preparing' | 'ready' | 'completed' | 'cancelled' | 'failed'
-  paymentStatus?: 'processing' | 'paid' | 'failed' | 'refunded'
+  paymentStatus?: 'processing' | 'paid' | 'failed' | 'partly_refunded' | 'refunded'
   mode: OrderMode
   tableLabel?: string
   lines: {
@@ -126,6 +127,10 @@ export interface GuestOrder {
   giftCard?: { last4?: string; debitedOre?: number; refundedOre?: number }
   /** En återbetalning kom tillbaka till restaurangen (Swish nekade): restaurangen betalar tillbaka på annat sätt. */
   refundIssue?: boolean
+  /** Med refundIssue: restaurangen säger att den har betalat. */
+  refundHandled?: boolean
+  /** Återbetalt samma väg som gästen betalade (öre), utan presentkortets del. Äldre API skickar den inte. */
+  refundedOre?: number
   /** Obetald och betalningen är fortfarande öppen hos Stripe: gästen kan betala samma beställning här. */
   payment?: { clientSecret: string; stripeAccount: string; chargedAmount?: number }
   /** Betalningen kom in efter beställningens dag: maten lagas inte och restaurangen betalar tillbaka. */
@@ -439,6 +444,8 @@ export function closedMessage(state: OrderingState, phone: string): string {
       return `Köket har fullt upp just nu - beställ igen efter ${clock(state.pausedUntil)}.`
     case 'closed':
       return 'Vi tar inte emot beställningar just nu (utanför öppettiderna).'
+    case 'full':
+      return 'Alla tider är fulla idag.'
     default:
       return `Det går inte att beställa online just nu.${phone ? ` Ring oss på ${phone}.` : ''}`
   }
