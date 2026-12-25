@@ -108,7 +108,7 @@ describe('EvenemangPage', () => {
     site('/evenemang', '/evenemang', <EvenemangPage />)
     expect(await screen.findByText('Quiz')).toBeInTheDocument()
     expect(screen.getByText('Trasigt')).toBeInTheDocument()
-    expect(screen.getByText('· +2 datum')).toBeInTheDocument()
+    expect(screen.getByText(', +2 datum')).toBeInTheDocument()
   })
 
   it('shows gratis, not från 0 kr, for a free event', async () => {
