@@ -42,6 +42,7 @@ import {
   kronor,
   loadCart,
   loadLineNotes,
+  loadUnpaid,
   lineExtras,
   lineKey,
   LINE_TEXT_MAX,
@@ -50,11 +51,12 @@ import {
   orderErrorMessage,
   rememberToken,
   saveCart,
+  saveUnpaid,
   stepQuantity,
   vatBreakdown,
   vatRate,
 } from './orderApi'
-import type { Cart, LineNotes, OptionPick, OrderCreated, OrderingState } from './orderApi'
+import type { Cart, LineNotes, OptionPick, OrderCreated, OrderingState, UnpaidOrder } from './orderApi'
 import KassanPage from './KassanPage'
 import { checkCode, codeErrorMessage, discounted, normalizeCode } from '../erbjudande/offerApi'
 import type { CodeTerms } from '../erbjudande/offerApi'
@@ -169,7 +171,9 @@ function PickupOrder() {
   const [busy, setBusy] = useState(false)
   const requestIds = useRequestId()
   // Senaste beställningen som väntar på betalning: ändrar gästen den släpper servern den gamla.
-  const unpaid = useRef<{ requestId: string; orderId: string; statusToken: string } | null>(null)
+  // Den ligger även i fliken, så att det gäller efter en omladdning.
+  const [storedUnpaid] = useState(() => loadUnpaid(locationId))
+  const unpaid = useRef(storedUnpaid)
   // Servern säger att den redan är betald: länken till den visas vid felet.
   const [paidOrderId, setPaidOrderId] = useState<string | null>(null)
   // Beställningen är registrerad: betalningskvittot visas (steg 3).
@@ -433,6 +437,11 @@ function PickupOrder() {
     go(STEP_ORDER[Math.max(0, STEP_ORDER.indexOf(step) - 1)])
   }
 
+  function keepUnpaid(order: UnpaidOrder | null) {
+    unpaid.current = order
+    saveUnpaid(locationId, order)
+  }
+
   async function submit() {
     fail(null)
     if (!lines.length) return fail('Lägg till något från menyn först.')
@@ -487,7 +496,7 @@ function PickupOrder() {
         throw err
       })
       rememberToken(created.orderId, created.statusToken)
-      unpaid.current = { requestId, orderId: created.orderId, statusToken: created.statusToken }
+      keepUnpaid({ requestId, orderId: created.orderId, statusToken: created.statusToken })
       if (created.chargedAmount === 0) {
         // Inget kvar att betala. Täckte inte presentkortet allt har ett tidigare försök betalats,
         // kanske med Swish eller Klarna som inte svarat än: statussidan tömmer varukorgen när det är klart.
@@ -501,7 +510,7 @@ function PickupOrder() {
     } catch (err) {
       fail(orderErrorMessage(err), isGiftCardError(err) ? 'giftCard' : null)
       if (previous && err instanceof Error && err.message === 'previous_order_paid') {
-        unpaid.current = null
+        keepUnpaid(null)
         setPaidOrderId(previous.orderId)
       }
       if (err instanceof Error && /^discount_/.test(err.message)) setCode(null)

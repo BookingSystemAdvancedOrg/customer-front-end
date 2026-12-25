@@ -3,7 +3,7 @@ import { guestErrorPrelude, UNKNOWN_TEXT } from '../../shared/guestError'
 import { clock } from '../../shared/clock'
 import { formatOre } from '../../shared/money'
 import { withAttribution } from '../../shared/visits'
-import { CART_KEY_PREFIX, ORDER_TOKEN_PREFIX } from '../../shared/storageRegistry'
+import { CART_KEY_PREFIX, ORDER_TOKEN_PREFIX, ORDER_UNPAID_PREFIX } from '../../shared/storageRegistry'
 import type { PaidWith } from '../../shared/payment/paidWith'
 
 /**
@@ -115,6 +115,8 @@ export interface GuestOrder {
   paidWith?: PaidWith
   /** En återbetalning kom tillbaka till restaurangen (Swish nekade): restaurangen betalar tillbaka på annat sätt. */
   refundIssue?: boolean
+  /** Obetald och betalningen är fortfarande öppen hos Stripe: gästen kan betala samma beställning här. */
+  payment?: { clientSecret: string; stripeAccount: string; chargedAmount?: number }
   /** Betalningen kom in efter beställningens dag: maten lagas inte och restaurangen betalar tillbaka. */
   paidLate?: boolean
 }
@@ -166,6 +168,36 @@ export function rememberToken(orderId: string, token: string): void {
 export function recallToken(orderId: string): string | null {
   try {
     return sessionStorage.getItem(tokenKey(orderId))
+  } catch {
+    return null
+  }
+}
+
+// --- den obetalda beställningen (per plats): nästa beställning ersätter den ----
+
+export interface UnpaidOrder {
+  requestId: string
+  orderId: string
+  statusToken: string
+}
+
+const unpaidKey = (locationId: string) => `${ORDER_UNPAID_PREFIX}${locationId}`
+
+export function saveUnpaid(locationId: string, order: UnpaidOrder | null): void {
+  try {
+    if (order) sessionStorage.setItem(unpaidKey(locationId), JSON.stringify(order))
+    else sessionStorage.removeItem(unpaidKey(locationId))
+  } catch {
+    // Som ovan: utan lagring ersätts den bara tills sidan laddas om.
+  }
+}
+
+export function loadUnpaid(locationId: string): UnpaidOrder | null {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(unpaidKey(locationId)) ?? 'null') as Partial<UnpaidOrder> | null
+    return typeof raw?.requestId === 'string' && typeof raw.orderId === 'string' && typeof raw.statusToken === 'string'
+      ? { requestId: raw.requestId, orderId: raw.orderId, statusToken: raw.statusToken }
+      : null
   } catch {
     return null
   }
@@ -269,6 +301,7 @@ export function lineExtras(n: LineNote | undefined): LineNote {
 }
 
 export function clearCart(locationId: string): void {
+  saveUnpaid(locationId, null)
   try {
     sessionStorage.removeItem(notesKey(locationId))
   } catch {

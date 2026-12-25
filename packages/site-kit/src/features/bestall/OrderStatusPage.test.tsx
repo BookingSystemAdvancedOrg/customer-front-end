@@ -1,8 +1,29 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useEffect } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import OrderStatusPage, { STATUS_POLL_MS } from './OrderStatusPage'
-import { json } from '../../test/siteData'
+import { SiteContext } from '../../shared/SiteContext'
+import { json, siteConfig } from '../../test/siteData'
+
+const stripe = vi.hoisted(() => ({ confirm: vi.fn(), provider: vi.fn(), mounted: vi.fn() }))
+vi.mock('@stripe/stripe-js', () => ({ loadStripe: vi.fn(async () => ({})) }))
+vi.mock('@stripe/react-stripe-js/checkout', () => ({
+  CheckoutElementsProvider: ({ children, options }: { children: React.ReactNode; options: { clientSecret: string } }) => {
+    stripe.provider(options.clientSecret)
+    return <div>{children}</div>
+  },
+  PaymentElement: ({ onReady }: { onReady?: () => void }) => {
+    useEffect(() => {
+      stripe.mounted()
+      onReady?.()
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
+    return <div>Stripes betalformulär</div>
+  },
+  useCheckoutElements: () => ({ type: 'success', checkout: { confirm: stripe.confirm } }),
+}))
 
 const ID = 'o'.repeat(32)
 let fetchMock: ReturnType<typeof vi.fn>
@@ -19,17 +40,22 @@ function order(extra: Record<string, unknown> = {}) {
 
 function renderAt(hash = '') {
   window.history.replaceState(null, '', `/bestallning/loc-1/${ID}${hash}`)
+  const config = { ...siteConfig(), stripe: { publishableKey: 'pk_test_1', accountId: 'acct_1' } }
   return render(
     <MemoryRouter initialEntries={[`/bestallning/loc-1/${ID}`]}>
-      <Routes>
-        <Route path="bestallning/:locationId/:orderId" element={<OrderStatusPage />} />
-      </Routes>
+      <SiteContext.Provider value={{ config, location: config.locations[0], setLocationId: () => {} }}>
+        <Routes>
+          <Route path="bestallning/:locationId/:orderId" element={<OrderStatusPage />} />
+          <Route path="bestall" element={<p>Beställningssidan</p>} />
+        </Routes>
+      </SiteContext.Provider>
     </MemoryRouter>,
   )
 }
 
 beforeEach(() => {
   sessionStorage.clear()
+  vi.clearAllMocks()
   statuses = [order()]
   fetchMock = vi.fn(async () => json(statuses.length > 1 ? statuses.shift() : statuses[0]))
   vi.stubGlobal('fetch', fetchMock)
@@ -199,5 +225,104 @@ describe('OrderStatusPage', () => {
     renderAt()
     expect(screen.getByRole('alert')).toHaveTextContent('Länken är ofullständig')
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('OrderStatusPage: the guest came back without paying', () => {
+  const PAYMENT = { clientSecret: 'cs_1', stripeAccount: 'acct_1', methods: ['card', 'swish'], chargedAmount: 25000 }
+  const open = (extra: Record<string, unknown> = {}) =>
+    order({ status: 'pending_payment', number: undefined, paymentStatus: 'processing', payment: { ...PAYMENT, ...extra } })
+  const waiting = () => order({ status: 'pending_payment', number: undefined, paymentStatus: 'processing' })
+  const poll = (times = 1) => act(async () => { await vi.advanceTimersByTimeAsync(STATUS_POLL_MS * times) })
+  const NOT_DONE = 'Betalningen blev inte klar'
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    sessionStorage.setItem(`order-token:${ID}`, 'tok')
+  })
+
+  it('shows the form for the same payment after two open answers in a row', async () => {
+    statuses = [open()]
+    renderAt()
+    expect(await screen.findByText('Väntar på betalningen…')).toBeInTheDocument()
+    expect(screen.queryByText(NOT_DONE)).toBeNull()
+    await poll()
+    expect(await screen.findByText(NOT_DONE)).toBeInTheDocument()
+    expect(screen.queryByText('Väntar på betalningen…')).toBeNull()
+    expect(await screen.findByRole('button', { name: 'Betala 250 kr' })).toBeEnabled()
+    expect(stripe.provider).toHaveBeenLastCalledWith('cs_1')
+    // No new order: the page only ever reads.
+    expect(fetchMock.mock.calls.every(([, init]) => ((init as RequestInit).method ?? 'GET') === 'GET')).toBe(true)
+  })
+
+  it('never shows the form when the payment is open once and then paid', async () => {
+    statuses = [open(), order({ paymentStatus: 'paid' })]
+    renderAt()
+    await screen.findByText('Väntar på betalningen…')
+    await poll()
+    expect(await screen.findByText('Tack! Beställningen är mottagen.')).toBeInTheDocument()
+    expect(stripe.mounted).not.toHaveBeenCalled()
+  })
+
+  it('open answers with a waiting one between them do not count as two in a row', async () => {
+    statuses = [open(), waiting(), open(), waiting()]
+    renderAt()
+    await screen.findByText('Väntar på betalningen…')
+    await poll(3)
+    expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(4)
+    expect(stripe.mounted).not.toHaveBeenCalled()
+  })
+
+  it('keeps the form mounted between polls, past the wait limit and through one answer without the payment', async () => {
+    statuses = [open(), open(), open({ clientSecret: 'cs_1' }), waiting(), open()]
+    renderAt()
+    await screen.findByText('Väntar på betalningen…')
+    await poll(4)
+    expect(screen.getByText(NOT_DONE)).toBeInTheDocument()
+    await poll(45)
+    const calls = fetchMock.mock.calls.length
+    await poll(2)
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(calls)
+    expect(screen.getByText(NOT_DONE)).toBeInTheDocument()
+    expect(screen.queryByText(/Vi har inte fått besked/)).toBeNull()
+    expect(stripe.mounted).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['paid', { paymentStatus: 'paid' }, 'Tack! Beställningen är mottagen.'],
+    ['failed', { status: 'failed' }, 'Betalningen gick inte igenom.'],
+  ])('%s leaves the form for the normal view', async (_case, extra, text) => {
+    statuses = [open(), open(), order(extra)]
+    renderAt()
+    await screen.findByText('Väntar på betalningen…')
+    await poll()
+    await screen.findByText(NOT_DONE)
+    await poll()
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(screen.queryByText('Stripes betalformulär')).toBeNull()
+  })
+
+  it('after the payment is confirmed here it waits for the server without the form', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    stripe.confirm.mockResolvedValue({ type: 'success', session: { status: { type: 'complete', paymentStatus: 'unpaid' } } })
+    statuses = [open(), open(), waiting()]
+    renderAt()
+    await screen.findByText('Väntar på betalningen…')
+    await poll()
+    await user.click(await screen.findByRole('button', { name: 'Betala 250 kr' }))
+    await waitFor(() => expect(screen.getByText('Väntar på betalningen…')).toBeInTheDocument(), { timeout: 3000 })
+    expect(screen.queryByText(NOT_DONE)).toBeNull()
+  })
+
+  it('charges only what the gift card left, and leads back to change the order', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    statuses = [open({ chargedAmount: 15000 })]
+    renderAt()
+    await screen.findByText('Väntar på betalningen…')
+    await poll()
+    expect(await screen.findByRole('button', { name: 'Betala 150 kr' })).toBeInTheDocument()
+    expect(screen.getByText('Presentkort').parentElement).toHaveTextContent('-100 kr')
+    await user.click(screen.getByRole('button', { name: 'Ändra beställningen' }))
+    expect(await screen.findByText('Beställningssidan')).toBeInTheDocument()
   })
 })
