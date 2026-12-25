@@ -56,6 +56,8 @@ export interface HeaderSizes {
   burger: number
   /** The booking button; 0 or absent when the page has none. */
   cta?: number
+  /** Fullest level allowed. Phones start at 2: the dark mode switch lives in the drawer, so the menu button must stay. */
+  min?: HeaderFit
 }
 
 /** Width the row needs at a level, with the name at its minimum (or in full with `fullName`). */
@@ -83,7 +85,7 @@ export function baseAvailable(s: HeaderSizes): number {
 /** The fullest level that fits in `available`, with the slack and name rules of pickHeaderFit. */
 function fullestFit(s: HeaderSizes, available: number, current: HeaderFit, slack: number): HeaderFit {
   const room = (level: HeaderFit) => available - (level < current ? slack : 0)
-  for (let level = 0 as HeaderFit; level < HEADER_FIT_MAX; level = (level + 1) as HeaderFit) {
+  for (let level = s.min ?? (0 as HeaderFit); level < HEADER_FIT_MAX; level = (level + 1) as HeaderFit) {
     if (requiredWidth(level, s) > room(level)) continue
     const fullChip = level === 0 || level === 2
     if (fullChip && requiredWidth(level, s, true) > room(level)) {
@@ -111,7 +113,7 @@ function fullestFit(s: HeaderSizes, available: number, current: HeaderFit, slack
 export function pickHeaderFit(s: HeaderSizes, current: HeaderFit = 0, slack = FIT_SLACK): HeaderFit {
   if (!(s.available > 0)) return current
   const atBase = fullestFit(s, baseAvailable(s), current, slack)
-  if (atBase <= 1) return atBase
+  if (atBase <= 1 || (s.min ?? 0) > 1) return atBase
   const room = s.available - (1 < current ? slack : 0)
   if (requiredWidth(1, s) <= room) return 1
   return atBase
@@ -256,15 +258,17 @@ export function measureHeader(r: HeaderFitRefs): HeaderSizes {
  * Every part stays measurable, and a part change that only follows a level
  * change keeps the slack (decideHeaderFit), so it cannot loop.
  */
-export function useHeaderFit(refs: HeaderFitRefs, contentKey: string): HeaderFit {
+export function useHeaderFit(refs: HeaderFitRefs, contentKey: string, min: HeaderFit = 0): HeaderFit {
   const [fit, setFit] = useState<HeaderFit>(0)
   const fitRef = useRef<HeaderFit>(0)
   const refsRef = useRef(refs)
   refsRef.current = refs
+  const minRef = useRef(min)
+  minRef.current = min
   const memoryRef = useRef(new Map<HeaderFit, HeaderSizes>())
 
   const decide = () => {
-    const s = measureHeader(refsRef.current)
+    const s = { ...measureHeader(refsRef.current), min: minRef.current }
     const next = decideHeaderFit(s, fitRef.current, memoryRef.current)
     return { s, next }
   }
@@ -286,7 +290,7 @@ export function useHeaderFit(refs: HeaderFitRefs, contentKey: string): HeaderFit
       fitRef.current = next
       setFit(next)
     }
-  }, [contentKey])
+  }, [contentKey, min])
 
   useLayoutEffect(() => {
     const r = refsRef.current

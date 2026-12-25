@@ -157,6 +157,7 @@ export function CustomerLayout() {
       cta: ctaRef,
     },
     [tenant.name, tenant.branding.logoUrl ?? '', status.text, cta ? ctaLabel : '', ...ROW_NAV.map((n) => n.label)].join('|'),
+    phone ? 2 : 0,
   )
   const navInRow = fit <= 1
   const chipInRow = fit <= 3
