@@ -347,6 +347,9 @@ function PickupOrder() {
     }
   })
   const refreshing = useRef(false)
+  // Svaret på beställningen gick förlorat: den kan redan finnas, betald med presentkortet. Skickas den om
+  // oförändrad svarar servern med samma beställning, så sidan ändrar varken tiden eller rätterna själv.
+  const unanswered = useRef(false)
 
   /**
    * Ta emot ett nytt läge. Tiden gästen ser gäller tills den går ut, och byts
@@ -379,7 +382,7 @@ function PickupOrder() {
    * varukorgen; ett fel lämnar sidan som den är, och servern prövar ändå beställningen när den skickas.
    */
   async function refresh() {
-    if (refreshing.current || current.current.quiet || !isApiConfigured()) return
+    if (refreshing.current || current.current.quiet || unanswered.current || !isApiConfigured()) return
     refreshing.current = true
     try {
       const fresh = await getOrdering(locationId)
@@ -389,19 +392,24 @@ function PickupOrder() {
         : null
       const was = current.current
       // Beställningen skickas eller betalas: tiden på skärmen är den som gäller.
-      if (!mounted.current || was.quiet) return
+      if (!mounted.current || was.quiet || unanswered.current) return
       adopt(fresh)
       setStateError(null)
       if (fetched) {
         menuAt.current = Date.now()
         setAllDishes(fetched.items)
         setCategories(fetched.categories)
+        // Rutan visar en rätt som tagits bort eller fått andra val: den kan inte läggas till längre.
+        const same = (dish: PublicMenuItem) => fetched.items.some((d) => d.menuItemId === dish.menuItemId
+          && JSON.stringify([d.price, d.options]) === JSON.stringify([dish.price, dish.options]))
+        setPicking((prev) => (prev && same(prev.dish) ? prev : null))
         // Rätten togs bort från menyn: säg det, och ta bort raden så att den inte kommer tillbaka osagt.
         const gone = was.inCart.filter((l) => !fetched.items.some((d) => d.menuItemId === l.id && validPicks(d, l.picks)))
         if (gone.length) {
           const keys = new Set(gone.map((l) => l.key))
           setCart((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => !keys.has(key))))
-          setPicking(null)
+          setPaidOrderId(null)
+          setErrorField((field) => (field === 'giftCard' ? null : field))
           setError(MENU_ITEM_REMOVED)
           if (gone.length === was.inCart.length) {
             stepMoved.current = true
@@ -706,9 +714,10 @@ function PickupOrder() {
           ...(previous && previous.requestId !== requestId
             ? { replacesOrderId: previous.orderId, replacesOrderToken: previous.statusToken } : {}),
         })
+        unanswered.current = false
         return { requestId, created }
       } catch (err) {
-        requestIds.failed(err)
+        unanswered.current = requestIds.failed(err)
         throw err
       }
     }

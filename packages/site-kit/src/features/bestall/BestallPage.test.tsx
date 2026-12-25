@@ -1490,6 +1490,53 @@ describe('BestallPage notices by itself when ordering changes', () => {
     expect(loadCart('loc-1')).toEqual({ lunch: 1 })
   })
 
+  it('a lost answer: the page changes nothing by itself, so sending again is the same order', async () => {
+    const user = userEvent.setup()
+    ordering = { ...OPEN, pickupTimes: [NOON, SIX] }
+    orderResponse = () => { throw new TypeError('Failed to fetch') }
+    page()
+    await user.click(await screen.findByRole('button', { name: 'Lägg till Margherita' }))
+    await fill(user)
+    const send = () => user.click(screen.getByRole('button', { name: /Till betalning/ }))
+    await send()
+    await waitFor(() => expect(screen.getByRole('button', { name: /Till betalning/ })).toBeEnabled())
+    const first = postedOrder()
+    const asked = calls('/ordering')
+    // Nätet kommer tillbaka och köket har hunnit stänga.
+    ordering = { ...OPEN, open: false, reason: 'closed', pickupTimes: [SIX] }
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+      await new Promise((done) => setTimeout(done, 20))
+    })
+    await look()
+    expect(calls('/ordering')).toBe(asked)
+    orderResponse = () => json({ orderId: 'o'.repeat(32), locationId: 'loc-1', clientSecret: 'cs', stripeAccount: 'acct_1', statusToken: 'tok', totalAmount: 12500 }, 201)
+    await send()
+    await screen.findByRole('heading', { name: 'Betala' })
+    const posts = fetchMock.mock.calls.filter(([url, init]) => String(url).endsWith('/order') && init?.method === 'POST')
+      .map(([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>)
+    expect(posts).toHaveLength(2)
+    expect(posts[1]).toEqual(first)
+  })
+
+  it('closes the sheet of a dish that was taken off the menu', async () => {
+    const user = userEvent.setup()
+    let items = MENU.items
+    const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => (url.endsWith('/menu') ? json({ items }) : base(url, init)))
+    page()
+    await user.click(await screen.findByRole('button', { name: 'Margherita' }))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 11 * 60_000)
+    items = MENU.items.map((d) => ({ ...d }))
+    await look()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    items = MENU.items.filter((d) => d.menuItemId !== 'pizza')
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 22 * 60_000)
+    await look()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
   it('never asks from a hidden tab or during payment, and a failed question changes nothing', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
