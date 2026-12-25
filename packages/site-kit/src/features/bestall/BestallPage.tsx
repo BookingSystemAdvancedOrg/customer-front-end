@@ -203,6 +203,7 @@ function PickupOrder() {
   const [errorTick, setErrorTick] = useState(0)
   const fieldRefs = useRef<Partial<Record<Field, HTMLInputElement | HTMLTextAreaElement | null>>>({})
   const giftRef = useRef<HTMLDivElement>(null)
+  const whenRef = useRef<HTMLDivElement>(null)
   const [loadError, setLoadError] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -476,7 +477,8 @@ function PickupOrder() {
         gift.removeAttribute('aria-describedby')
       }
     }
-    if (!errorField) return
+    // Svaret från servern får inte hamna utanför skärmen eller bakom den fasta knappen.
+    if (!errorField) return void document.getElementById(ERROR_ID)?.scrollIntoView?.({ block: 'center' })
     const el = errorField === 'giftCard'
       ? gift
       : errorField === 'phone' ? document.getElementById(PHONE_ID) : fieldRefs.current[errorField]
@@ -740,7 +742,10 @@ function PickupOrder() {
           // Vad som serveras kan också ha ändrats: nästa fråga hämtar menyn.
           menuAt.current = 0
           // Bytt till en senare tid sägs det bredvid tiden; "slutat för idag" stämmer då inte.
-          if (adopt(fresh)) fail(null)
+          if (adopt(fresh)) {
+            fail(null)
+            whenRef.current?.scrollIntoView?.({ block: 'center' })
+          }
         }
       }
       if (err instanceof Error && (err.message === 'menu_item_unavailable' || /^option_/.test(err.message))) {
@@ -879,6 +884,21 @@ function PickupOrder() {
   /** Valen och antalet på raden som ändras. */
   const editing = (key: string) => ({ picks: parseLineKey(key).picks, quantity: cart[key] })
 
+  /** Svaret från servern: under presentkortet när det gäller koden, annars under uppgifterna. */
+  const errorNote = error && !tooLarge && (
+    <p className="notice error" role="alert" id={ERROR_ID}>
+      {error}
+      {paidOrderId && (
+        <>
+          {' '}
+          <Link to={`/bestallning/${encodeURIComponent(locationId)}/${encodeURIComponent(paidOrderId)}`}>
+            Se din förra beställning
+          </Link>
+        </>
+      )}
+    </p>
+  )
+
   const crumbs = <FlowSteps steps={STEPS} current={stepAt} label="Beställning" />
 
   if (payment || step !== 'cart') {
@@ -987,8 +1007,9 @@ function PickupOrder() {
                     <div className="checkout-fold" ref={giftRef}>
                       <Slot id="bestall.checkout.giftcard" props={{ value: giftCardCode, onChange: setGiftCardCode, totalOre: total }} />
                     </div>
+                    {errorField === 'giftCard' && errorNote}
 
-                    <div className="checkout-when">
+                    <div className="checkout-when" ref={whenRef}>
                       {pickupRow || (ready && <dl className="cart-ready">{ready}</dl>)}
                       {lostText && <p className="field-error" role="alert">{lostText}</p>}
                       {unservedText && <p className="field-error" id="order-unserved" role="alert">{unservedText}</p>}
@@ -1020,19 +1041,7 @@ function PickupOrder() {
                     kontakta restaurangen.
                   </p>
                 )}
-                {error && !tooLarge && (
-                  <p className="notice error" role="alert" id={ERROR_ID}>
-                    {error}
-                    {paidOrderId && (
-                      <>
-                        {' '}
-                        <Link to={`/bestallning/${encodeURIComponent(locationId)}/${encodeURIComponent(paidOrderId)}`}>
-                          Se din förra beställning
-                        </Link>
-                      </>
-                    )}
-                  </p>
-                )}
+                {errorField !== 'giftCard' && errorNote}
 
               </form>
             )}

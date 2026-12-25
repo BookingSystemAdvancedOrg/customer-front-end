@@ -227,3 +227,39 @@ for (const theme of ['light', 'dark'] as const) {
     })
   }
 }
+
+/** What the server refuses is said where the guest looks: under the gift card, or above the fixed button. */
+for (const [width, height] of [[320, 640], [390, 844], [834, 1194], [1280, 800]] as const) {
+  test(`a refused order is said in view ${width}`, async ({ page }) => {
+    await start(page, width, height, width === 390 ? 'dark' : 'light', { open: true, pickup: true, prepMinutes: 20, pickupTimes: TIMES })
+    let error = 'payment_unavailable'
+    await page.route(`${API}/order`, (route) => route.request().method() === 'OPTIONS' ? route.fallback()
+      : route.fulfill({ status: 409, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ error }) }))
+    await page.goto('/bestall')
+    await page.getByRole('button', { name: 'Lägg till Soppa' }).click()
+    const next = page.locator('.checkout-next')
+    await next.click()
+    await page.getByLabel('Namn').fill('Anna Ek')
+    await page.getByLabel(/Mobilnummer/).fill('070-123 45 67')
+    await page.getByLabel(/E-post/).fill('anna@example.se')
+    await page.getByRole('button', { name: 'Har du ett presentkort?' }).click()
+    await page.getByLabel(/Presentkortskod/).fill('ABCD-ABCD-ABCD-ABCD')
+    await page.getByRole('checkbox', { name: /inte kan ändras/ }).check()
+    const clear = async () => {
+      const note = page.locator('#order-error')
+      await expect(note).toBeInViewport({ ratio: 1 })
+      const [a, b] = [(await note.boundingBox())!, (await next.boundingBox())!]
+      expect(a.y + a.height <= b.y || a.x + a.width <= b.x).toBe(true)
+    }
+    await next.click()
+    await expect(page.getByText('Betalningen är inte tillgänglig just nu. Försök igen om en stund.')).toBeVisible()
+    await clear()
+    await shot(page, `e1-refused-${width}`)
+    error = 'gift_card_not_found'
+    await next.click()
+    await expect(page.locator('.checkout-details #order-error')).toHaveText('Presentkortskoden känns inte igen. Kontrollera koden.')
+    await expect(page.getByLabel(/Presentkortskod/)).toBeFocused()
+    await clear()
+    await shot(page, `e2-giftcard-${width}`)
+  })
+}

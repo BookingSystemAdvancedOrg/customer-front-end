@@ -11,7 +11,9 @@ CSS variable or class name a site styles) is a major version.
   that walks through them needs updating. The gift card field keeps its place in the page (`.checkout-form .order-fields`).
 - Ordering page: it notices by itself when ordering opens, pauses or closes and when a pickup time runs out (when the tab is
   shown again and once a minute while it is visible, never during payment). The cart, the typed text and the focus stay.
-- A pickup time that the server refuses is changed on the same step, not back in the cart.
+- A pickup time that the server refuses is changed on the same step, not back in the cart. A changed time is said until the
+  guest chooses, and a dish not served at the new time stays in the cart with a text instead of leaving the order.
+- A refused gift card code is said under the field.
 
 ## 0.16.0 (unreleased)
 
