@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, RefObject } from 'react'
 import { Bar, Button } from '@booqy/brand'
 import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js'
 import { BackButton } from '../BackButton'
@@ -29,16 +29,20 @@ interface Props {
   onPaid: (status: IntentPaid) => void
   onBack: () => void
   backLabel: string
+  /** Betalstegets början (rubrik, kvitto) när den ligger ovanför formuläret: dit rullar sidan. */
+  topRef?: RefObject<HTMLElement | null>
 }
 
-export function PaymentIntentForm(props: Props) {
+export function PaymentIntentForm({ topRef, ...props }: Props) {
   const step = useRef<HTMLDivElement>(null)
   const [shown, setShown] = useState(false)
   // Formuläret innan var längre: på en telefon hamnar betalningen annars ovanför
-  // skärmen. En gång till när Stripes formulär är klart och steget har vuxit.
+  // skärmen. En gång till när Stripes formulär är klart och steget har vuxit:
+  // webbläsaren kan då ha flyttat sidan så att rubriken hamnat under sidhuvudet.
   useEffect(() => {
-    step.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [shown])
+    if (topRef?.current) topRef.current.scrollIntoView?.({ block: 'start' })
+    else step.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [shown, topRef])
   return <div ref={step} className="pay-step"><Step {...props} onShown={() => setShown(true)} /></div>
 }
 
