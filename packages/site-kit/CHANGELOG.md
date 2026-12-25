@@ -8,6 +8,8 @@ CSS variable or class name a site styles) is a major version.
 
 - Event tickets and gift cards: the payment step starts at its heading (what is bought, how long the seats are held).
   It could end up under the site header when Stripe's form had loaded. `PaymentIntentForm` takes an optional `topRef`.
+- After paying on the gift card, ticket or order status page, the page shows the answer from its heading. It stayed
+  scrolled to the pay button, with "Tack för köpet!" or the order number above the screen.
 
 ## 0.15.0 (unreleased)
 

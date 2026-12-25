@@ -303,7 +303,8 @@ describe('OrderStatusPage: the guest came back without paying', () => {
     expect(screen.queryByText('Stripes betalformulär')).toBeNull()
   })
 
-  it('after the payment is confirmed here it waits for the server without the form', async () => {
+  it('after the payment is confirmed here it waits for the server without the form, from the top of the page', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     stripe.confirm.mockResolvedValue({ type: 'success', session: { status: { type: 'complete', paymentStatus: 'unpaid' } } })
     statuses = [open(), open(), waiting()]
@@ -313,6 +314,8 @@ describe('OrderStatusPage: the guest came back without paying', () => {
     await user.click(await screen.findByRole('button', { name: 'Betala 250 kr' }))
     await waitFor(() => expect(screen.getByText('Väntar på betalning')).toBeInTheDocument(), { timeout: 3000 })
     expect(screen.queryByText(NOT_DONE)).toBeNull()
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0 })
+    scrollTo.mockRestore()
   })
 
   it('charges only what the gift card left, and leads back to change the order', async () => {

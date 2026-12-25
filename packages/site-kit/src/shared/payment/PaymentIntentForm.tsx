@@ -33,7 +33,7 @@ interface Props {
   topRef?: RefObject<HTMLElement | null>
 }
 
-export function PaymentIntentForm({ topRef, ...props }: Props) {
+export function PaymentIntentForm({ topRef, onPaid, ...props }: Props) {
   const step = useRef<HTMLDivElement>(null)
   const [shown, setShown] = useState(false)
   // Formuläret innan var längre: på en telefon hamnar betalningen annars ovanför
@@ -43,7 +43,12 @@ export function PaymentIntentForm({ topRef, ...props }: Props) {
     if (topRef?.current) topRef.current.scrollIntoView?.({ block: 'start' })
     else step.current?.scrollIntoView?.({ block: 'nearest' })
   }, [shown, topRef])
-  return <div ref={step} className="pay-step"><Step {...props} onShown={() => setShown(true)} /></div>
+  // Tack-sidan tar över och är kortare: gästen ska se den från rubriken, inte där betalknappen satt.
+  const paid = (status: IntentPaid) => {
+    onPaid(status)
+    window.scrollTo({ top: 0 })
+  }
+  return <div ref={step} className="pay-step"><Step {...props} onPaid={paid} onShown={() => setShown(true)} /></div>
 }
 
 interface StepProps extends Props {
