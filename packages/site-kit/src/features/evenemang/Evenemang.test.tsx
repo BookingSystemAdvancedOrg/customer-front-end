@@ -294,6 +294,19 @@ describe('EvenemangDetaljPage', () => {
     expect(api.rememberedPurchase()?.orderId).toBe(bodies()[2].orderId)
   })
 
+  it('a lost answer and then other tickets: the new order releases the seats the first may hold', async () => {
+    vi.mocked(api.checkout).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(HELD)
+    open()
+    await chooseOne()
+    toPay()
+    await screen.findByRole('alert')
+    fireEvent.click(screen.getByRole('button', { name: 'En Vuxen till' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 900 kr' }))
+    await screen.findByRole('button', { name: 'Ändra biljetterna' })
+    expect(bodies()[0]).not.toHaveProperty('replacesOrderId')
+    expect(bodies()[1].replacesOrderId).toBe(bodies()[0].orderId)
+  })
+
   it('sends it again only once, and never when the tickets themselves changed', async () => {
     vi.mocked(api.checkout).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValue(refused('changed_retry'))
     open()

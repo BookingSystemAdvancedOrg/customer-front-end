@@ -84,6 +84,10 @@
 .pay-step > .bq-btn {
   justify-self: start;
 }
+/* Telefonnumret i felet delas aldrig på två rader. */
+.pay-step a[href^='tel:'] {
+  white-space: nowrap;
+}
 
 .pay-form .notice {
   margin-bottom: 0;

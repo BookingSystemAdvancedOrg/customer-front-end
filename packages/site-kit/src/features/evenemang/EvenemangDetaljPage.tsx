@@ -237,6 +237,8 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
     } catch (err) {
       const lost = !(err instanceof ApiError) || err.status >= 500
       if (lost && unanswered.current?.orderId !== id) unanswered.current = { orderId: id, contact }
+      // Det kan ändå hålla platser: väljer gästen om ersätter nästa köp det (servern bortser från ett okänt id).
+      if (lost) unpaid.current ??= id
       const code = codeOf(err)
       const msg = eventsErrorMessage(err, 'Det gick inte att starta köpet. Försök igen.')
       if (code === 'invalid_email') setEmailError(msg)
