@@ -113,7 +113,7 @@ describe('SMS cancel link (?steg=avboka)', () => {
     await user.click(await screen.findByRole('button', { name: 'Behåll bokningen' }))
     const add = await screen.findByRole('link', { name: 'Lägg till i kalendern' })
     const ics = decodeURIComponent(add.getAttribute('href')!.split(',')[1]).replace(/\r?\n /g, '')
-    expect(ics).toMatch(/Se eller avboka: http\S*#tok/)
+    expect(ics).toMatch(/Ändra eller avboka: http\S*#tok/)
     expect(ics).not.toContain('steg')
   })
 

@@ -140,7 +140,8 @@ describe('card guarantee', () => {
     expect(confirmSetup).toHaveBeenCalledWith(expect.objectContaining({ redirect: 'if_required' }))
     const confirmCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/confirm'))!
     expect((confirmCall[1].headers as Record<string, string>)['X-Manage-Token']).toBe('tok')
-    expect(screen.getByRole('link', { name: /\/bokning\/loc-1\/r1#tok$/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ändra eller avboka' }))
+      .toHaveAttribute('href', expect.stringMatching(/\/bokning\/loc-1\/r1#tok$/))
   })
 
   it('keeps Apple Pay and Google Pay on, turns Stripe Link off and gives Stripe the booking\'s name, email and phone', async () => {

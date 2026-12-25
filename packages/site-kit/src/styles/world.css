@@ -4104,3 +4104,49 @@ a,
 .booking-confirmation > .btn-primary {
   text-decoration: none;
 }
+
+/* Bekräftelsen: ryms på en telefonskärm. */
+.booking-manage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+}
+
+.booking-manage > .btn-secondary {
+  align-self: center;
+}
+
+.booking-manage > p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.booking-manage > p:empty {
+  display: none;
+}
+
+.booking-confirmation.is-success .booking-sent {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .booking-confirmation.is-success {
+    gap: 8px;
+    padding-block: 14px 20px;
+  }
+
+  .booking-confirmation.is-success h1 {
+    font-size: 1.7rem;
+  }
+
+  .booking-confirmation.is-success .booking-summary {
+    gap: 2px;
+    padding: 10px 12px;
+  }
+
+  .booking-confirmation.is-success .booking-summary > div {
+    padding-block: 2px;
+  }
+}

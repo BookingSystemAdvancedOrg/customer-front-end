@@ -187,6 +187,16 @@ export default function BokaBordPage() {
   const copiedTimer = useRef<number | undefined>(undefined)
   const manageLinkRef = useRef<HTMLAnchorElement>(null)
   useEffect(() => () => window.clearTimeout(copiedTimer.current), [])
+  // Gick kopieringen inte visas adressen, markerad, så att gästen kan kopiera den själv.
+  useEffect(() => {
+    const el = manageLinkRef.current
+    const selection = window.getSelection()
+    if (!copyFailed || !el || !selection) return
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    selection.removeAllRanges()
+    selection.addRange(range)
+  }, [copyFailed])
   const secondsLeft = deadline === null ? null : Math.max(0, Math.ceil((deadline - now) / 1000))
   const headRef = useRef<HTMLElement>(null)
   const confirmRef = useRef<HTMLDivElement>(null)
@@ -575,14 +585,6 @@ export default function BokaBordPage() {
       // Ingen Clipboard API (http, äldre webbvyer) eller nekad: gästen kopierar själv.
       setCopied(false)
       setCopyFailed(true)
-      const el = manageLinkRef.current
-      const selection = window.getSelection()
-      if (el && selection) {
-        const range = document.createRange()
-        range.selectNodeContents(el)
-        selection.removeAllRanges()
-        selection.addRange(range)
-      }
     }
   }
 
@@ -724,25 +726,19 @@ export default function BokaBordPage() {
           })}
         />
         <GuaranteeConfirmation booking={booked} />
-        <div className="next-up">
-          <h2>Vad händer nu</h2>
-          <ol>
-            <li>Vi mejlar en bekräftelse till <strong>{guest.email.trim()}</strong> inom några minuter.</li>
-            <li>I mejlet finns en länk där du kan se eller avboka bokningen.</li>
-          </ol>
-        </div>
+        <p className="booking-sent">Bekräftelsen skickas till <strong translate="no">{guest.email.trim()}</strong></p>
         {link && (
           <div className="booking-manage">
-            <p>
-              Du kan också spara länken här:
-            </p>
-            <p className="booking-manage-link">
-              <a ref={manageLinkRef} href={link}>{link}</a>
-            </p>
-            <button type="button" className="btn-secondary" onClick={() => void copyLink(link)}>
+            <a className="btn-secondary btn-outline" href={link}>Ändra eller avboka</a>
+            <button type="button" className="booking-text-link" onClick={() => void copyLink(link)}>
               {copied ? 'Länken är kopierad' : 'Kopiera länken'}
             </button>
             <p className="cell-muted" role="status">{copyFailed ? 'Markera länken och kopiera den.' : ''}</p>
+            {copyFailed && (
+              <p className="booking-manage-link">
+                <a ref={manageLinkRef} href={link}>{link}</a>
+              </p>
+            )}
           </div>
         )}
         <p className="cell-muted">

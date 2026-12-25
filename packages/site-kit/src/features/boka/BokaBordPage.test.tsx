@@ -117,7 +117,11 @@ describe('BokaBordPage', () => {
     expect(JSON.parse(post[1].body)).not.toHaveProperty('marketingConsent')
     expect(JSON.parse(post[1].body)).not.toHaveProperty('marketingOptIn')
     expect((post[1].headers as Record<string, string>)['X-Manage-Token']).toBe('tok123')
-    expect(screen.getByRole('link', { name: /\/bokning\/loc-1\/r1#tok123$/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ändra eller avboka' }))
+      .toHaveAttribute('href', expect.stringMatching(/\/bokning\/loc-1\/r1#tok123$/))
+    // Adressen skrivs inte ut: den visas bara om kopieringen misslyckas.
+    expect(screen.queryByText(/bokning\/loc-1\/r1#tok123/)).toBeNull()
+    expect(screen.getByText('anna@example.se').closest('p')).toHaveTextContent('Bekräftelsen skickas till anna@example.se')
     const ics = decodeURIComponent(screen.getByRole('link', { name: 'Lägg till i kalendern' }).getAttribute('href')!.split(',')[1])
     expect(ics).toContain('UID:r1@booqy.se')
     expect(ics.replace(/\r\n /g, '')).toContain('/bokning/loc-1/r1#tok123')
@@ -160,6 +164,7 @@ describe('BokaBordPage', () => {
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'))
     await user.click(screen.getByRole('button', { name: 'Kopiera länken' }))
     expect(await screen.findByText('Markera länken och kopiera den.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /\/bokning\/loc-1\/r1#tok123$/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Länken är kopierad' })).toBeNull()
 
     write.mockResolvedValueOnce(undefined)

@@ -160,7 +160,7 @@ export function bookingTerms(t: GuaranteeTerms | null, ctx: TermsContext): Terms
                 : []),
             ]
           : ['Du kan avboka kostnadsfritt fram till bokad tid.']),
-        `Avboka via länken "Se eller avboka din bokning" i bekräftelsemejlet${ctx.phone ? ` eller ring oss på ${ctx.phone}` : ''}.`,
+        `Avboka via länken "Ändra eller avboka din bokning" i bekräftelsemejlet${ctx.phone ? ` eller ring oss på ${ctx.phone}` : ''}.`,
       ],
     },
     {
