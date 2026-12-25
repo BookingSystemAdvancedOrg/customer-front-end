@@ -9,11 +9,11 @@ const FILENAME = 'bokning.ics'
  * Kalender öppnar den), Android får Google Kalender. Den lilla länken under
  * är det andra alternativet.
  */
-export default function AddToCalendar({ event }: { event: CalendarEvent }) {
+export default function AddToCalendar({ event, fileName = FILENAME }: { event: CalendarEvent; fileName?: string }) {
   const target = useMemo(() => calendarTarget(), [])
   const ics = useMemo(() => icsDataUrl(buildIcs(event)), [event])
   const google = useMemo(() => googleCalendarUrl(event), [event])
-  const icsLink = { href: ics, download: FILENAME }
+  const icsLink = { href: ics, download: fileName }
   const googleLink = { href: google, target: '_blank', rel: 'noopener noreferrer' }
 
   return (
