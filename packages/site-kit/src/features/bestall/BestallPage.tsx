@@ -953,7 +953,7 @@ function PickupOrder() {
 
                     <div className="checkout-when">
                       {pickupRow || (ready && <dl className="cart-ready">{ready}</dl>)}
-                      {lostText && !error && <p className="field-error" role="alert">{lostText}</p>}
+                      {lostText && <p className="field-error" role="alert">{lostText}</p>}
                       {unservedText && <p className="field-error" id="order-unserved" role="alert">{unservedText}</p>}
                     </div>
 
@@ -1224,7 +1224,7 @@ function PickupOrder() {
                   </div>
                 )}
                 {pickupRow || (ready && <dl className="cart-ready">{ready}</dl>)}
-                {lostText && !error && <p className="field-error" role="alert">{lostText}</p>}
+                {lostText && <p className="field-error" role="alert">{lostText}</p>}
                 {unservedText && <p className="field-error" id="order-unserved" role="alert">{unservedText}</p>}
                 <div className="cart-total">
                   <span>Totalt</span>

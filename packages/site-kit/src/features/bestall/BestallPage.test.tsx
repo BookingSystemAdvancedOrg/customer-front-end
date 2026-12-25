@@ -331,9 +331,10 @@ describe('BestallPage', () => {
     expect(screen.getByRole('list', { name: 'Beställning: steg 1 av 4' })).toBeInTheDocument()
     await forward(user)
     expect(screen.getByRole('list', { name: 'Beställning: steg 2 av 4' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Tillbaka' }))
+    await user.click(screen.getByRole('button', { name: 'Ändra varukorgen' }))
     await fill(user)
-    expect(screen.getByRole('list', { name: 'Beställning: steg 3 av 4' })).toBeInTheDocument()
+    // Betala är nuvarande steg först när beställningen är registrerad.
+    expect(screen.getByRole('list', { name: 'Beställning: steg 2 av 4' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Till betalning/ }))
     expect(await screen.findByRole('heading', { name: 'Betala' })).toBeInTheDocument()
     expect(screen.getByRole('list', { name: 'Beställning: steg 3 av 4' })).toBeInTheDocument()
@@ -1258,6 +1259,7 @@ describe('BestallPage pickup later the same day', () => {
     ordering = { ...ordering, pickupTimes: [SIX] }
     await user.click(screen.getByRole('button', { name: 'Till betalning · 125 kr' }))
     expect(await screen.findByText('Den tiden går inte att välja längre. Välj en ny tid och försök igen.')).toBeInTheDocument()
+    expect(screen.getByText('Kl. 11:30 går inte att välja längre. Nu hämtas maten så snart som möjligt.')).toBeInTheDocument()
     await user.click(await pickupBox())
     expect(screen.queryByRole('option', { name: '11:30' })).toBeNull()
     await user.click(screen.getByRole('option', { name: '18:00' }))
