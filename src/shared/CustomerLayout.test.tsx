@@ -287,6 +287,15 @@ describe('the booking button in the header', () => {
     expect(cta()).toHaveClass('is-waiting')
   })
 
+  it('keeps the menu button on a phone even when every tab would fit: dark mode is only in the menu', async () => {
+    vi.stubGlobal('matchMedia', (media: string) => ({ matches: media.includes('480'), media, addEventListener() {}, removeEventListener() {} }))
+    const header = await renderSite('Bo', 1, '/kontakt', { reservations: false, giftCards: false, events: false })
+    resize(2000)
+    expect(header.dataset.fit).toBe('2')
+    fireEvent.click(screen.getByRole('button', { name: 'Öppna meny' }))
+    expect(screen.getByRole('switch', { name: 'Mörkt läge' })).toBeInTheDocument()
+  })
+
   it('on a phone says Boka, and dark mode is a switch in the menu', async () => {
     vi.stubGlobal('matchMedia', (media: string) => ({ matches: media.includes('480'), media, addEventListener() {}, removeEventListener() {} }))
     await renderSite('Restaurant 1', 1, '/kontakt')
