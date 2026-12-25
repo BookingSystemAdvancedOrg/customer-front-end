@@ -297,6 +297,24 @@ describe('EvenemangDetaljPage', () => {
     await waitFor(() => expect(api.rememberedPurchase()?.orderId).toBeUndefined())
   })
 
+  it('shows the thank you page for tickets from its heading, not where the pay button was', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    pay.stripe = Promise.resolve({})
+    pay.confirmPayment.mockResolvedValue({ paymentIntent: { status: 'succeeded' } })
+    vi.mocked(api.checkout).mockResolvedValue(HELD)
+    site('/evenemang/ev1abcdef', '/evenemang/:eventId', <EvenemangDetaljPage />,
+      { ...siteConfig({ features: FEATURES }), stripe: { publishableKey: 'pk_test_1', accountId: null } })
+    await chooseOne()
+    toPay()
+    const payButton = await screen.findByRole('button', { name: 'Betala 450 kr' })
+    await waitFor(() => expect(payButton).toBeEnabled())
+    expect(scrollTo).not.toHaveBeenCalled()
+    fireEvent.click(payButton)
+    expect(await screen.findByRole('heading', { name: 'Tack för köpet!' })).toBeInTheDocument()
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 0 }))
+    scrollTo.mockRestore()
+  })
+
   it('previous_order_paid points to the e-mailed tickets and is not sent again', async () => {
     vi.mocked(api.checkout).mockResolvedValueOnce(HELD).mockRejectedValueOnce(refused('previous_order_paid')).mockResolvedValue(HELD)
     open()
