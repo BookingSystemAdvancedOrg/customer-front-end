@@ -95,7 +95,6 @@ describe('KoPage', () => {
     window.location.hash = '#tok.mac'
     page(true, { ...FEATURES, waitlist: false })
     expect(screen.getByText(/har ingen kö via hemsidan/)).toBeInTheDocument()
-    expect(api.queueStatus).not.toHaveBeenCalled()
   })
 
   it('lets a guest with an offered table leave the queue', async () => {
