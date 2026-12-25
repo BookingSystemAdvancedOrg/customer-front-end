@@ -3273,7 +3273,7 @@ a,
     gap: 0;
   }
 
-  .flow-step.is-current .flow-no {
+  .flow-step + .flow-step.is-current .flow-no {
     margin-inline-end: 8px;
   }
 }

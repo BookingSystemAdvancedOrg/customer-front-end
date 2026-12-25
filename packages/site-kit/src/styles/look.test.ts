@@ -22,6 +22,13 @@ describe('kit look', () => {
     expect(rules(world, '.flow-step.is-done .flow-no')).toMatch(/color: var\(--surface\)/)
   })
 
+  it('has one gap between the number and the name of the current step on phones, also on the first step', () => {
+    // Step one keeps the row's 8 px gap; the others lost it and get a margin instead. Both on step one made 16 px.
+    expect(rules(world, '.flow-step + .flow-step')).toMatch(/gap: 0/)
+    expect(rules(world, '.flow-step + .flow-step.is-current .flow-no')).toMatch(/margin-inline-end: 8px/)
+    expect(rules(world, '.flow-step.is-current .flow-no')).not.toMatch(/margin/)
+  })
+
   it('stops the booking steps under the sticky header when the page glides to them', () => {
     for (const s of ['.page-head', '.booking-step', '.booking-confirm-tables']) {
       expect(rules(world, s), s).toMatch(/scroll-margin-top: calc\(var\(--header-h\) \+ 12px\)/)

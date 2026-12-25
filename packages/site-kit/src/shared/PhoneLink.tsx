@@ -6,10 +6,10 @@ type Props = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href' | 'children'> 
   phone: string
 }
 
-/** Ett klickbart nummer: visas "070-174 06 05", ringer "tel:+46701740605". */
-export function PhoneLink({ phone, ...rest }: Props) {
+/** Ett klickbart nummer: visas "070-174 06 05", ringer "tel:+46701740605". Bryts aldrig mitt i numret. */
+export function PhoneLink({ phone, style, ...rest }: Props) {
   return (
-    <a href={phoneHref(phone)} translate="no" dir="ltr" {...rest}>
+    <a href={phoneHref(phone)} translate="no" dir="ltr" style={{ whiteSpace: 'nowrap', ...style }} {...rest}>
       {formatPhoneNational(phone)}
     </a>
   )
