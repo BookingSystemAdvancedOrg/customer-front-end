@@ -6,6 +6,13 @@ CSS variable or class name a site styles) is a major version.
 
 ## 0.15.0 (unreleased)
 
+- Ordering: a dish opens in one sheet (`DishSheet`, now with `allergenLine` and `extra`) with its options, a
+  quantity stepper and "Lägg till · 165 kr"; the start page's sheet has "Beställ" (`/bestall?ratt={id}`).
+- Cart: 44 px stepper, "Ändra" for options (two equal lines merge and keep both allergy texts), "Till kassan · 390 kr",
+  "Klar ca" and when ordering opens. Checkout errors stand under their fields, all at once.
+- Order status page: the status is the heading, then the time, "Visa vägen" or "Försök betala igen".
+- "Allergi? Fråga oss." when a dish has no allergen answer (`allergensNone` from the menu, optional).
+
 Needs a backend whose ticket checkout accepts `replacesOrderId` (an older one refuses the field) and whose
 order status answers with `payment` while the payment is open (without it the page waits as before).
 
@@ -38,6 +45,7 @@ order status answers with `payment` while the payment is open (without it the pa
   numbered circles on the steps are gone (`.step-no` is no longer used). The confirmation has "Ändra eller avboka".
 - Din bokning: "Ändra bokning" and "Avboka" sit under the summary, the cancel question stands under the status.
 - `AddToCalendar` takes `variant` ('filled', 'outline', 'link') and `fileName`.
+
 
 ## 0.14.0 (2026-12-23)
 
