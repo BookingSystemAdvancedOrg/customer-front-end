@@ -4,6 +4,12 @@ All notable changes to `@booqy/site-kit`. Semver: removing or renaming
 anything exported from `index.ts`, `testing.ts` or `styles.css` (including a
 CSS variable or class name a site styles) is a major version.
 
+## Unreleased
+
+- Welcome coupon: each error stands under the field or box it concerns (`.offer-error`, now up to three), and
+  "Skicka koden" looks and is pressable from the start (no `aria-disabled`). Consent, terms and errors are 14 px in
+  full ink; faulty fields use `--danger`. A site that styles `.offer-submit[aria-disabled]` can drop that rule.
+
 ## 0.14.0 (2026-12-23)
 
 Needs a backend that accepts `requestId`, `replacesOrderId` and `replacesOrderToken`: an older one

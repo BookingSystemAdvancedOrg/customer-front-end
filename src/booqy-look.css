@@ -71,7 +71,7 @@
    kortfältet inuti följer kvittot temat: Stripes fält läser sidans toner. */
 :root,
 :root[data-theme='light'],
-:root[data-theme='dark'] :is(.opening-hours-modal-panel, .offer-ticket, .hold-banner, .booking-confirmation:not(.guarantee-step, :has(.pay-ticket))) {
+:root[data-theme='dark'] :is(.opening-hours-modal-panel, .offer-ticket, .hold-banner, .contact-hours, .booking-confirmation:not(.guarantee-step, :has(.pay-ticket))) {
   --paper: var(--bq-snow);
   --paper-2: #f6f1ea;
   --paper-line: #e3d6c4;
@@ -165,10 +165,12 @@
   --lg-solid: var(--surface);
   --lg-scrim: var(--scrim);
   --lg-ink: var(--ink);
-  font-family: var(--font);
-  font-stretch: 100%;
   color-scheme: light;
   accent-color: #1a120e;
+}
+:root {
+  font-family: var(--font);
+  font-stretch: 100%;
 }
 
 :root[data-theme='dark'] {
@@ -357,9 +359,10 @@ body::before {
   background: var(--wall-tint);
   color: var(--ink);
 }
+/* sidan man är på: en ton, inte fylld (bokningsknappen är den enda fyllda) */
 .site .site-header-nav a[aria-current='page'] {
-  background: var(--pill-bg);
-  color: var(--on-accent);
+  background: var(--wall-tint-2);
+  color: var(--ink);
 }
 .site .open-chip {
   min-height: 38px;
@@ -469,7 +472,7 @@ body::before {
 .booking-confirmation,
 .catering-details,
 .page-prose,
-.contact-form,
+.contact-card,
 .checkout,
 .catering-request > section {
   border: 0;
@@ -482,7 +485,7 @@ body::before {
 .booking-confirmation::after,
 .catering-details::after,
 .page-prose::after,
-.contact-form::after,
+.contact-card::after,
 .checkout::after {
   display: none;
 }
@@ -997,7 +1000,7 @@ html[data-lg='off'] [data-glide='track'] {
 }
 /* Vitt papper i båda temana: de ljusa tonerna står överst i filen, här det
    som site-kit och brand sätter för mörkt läge. */
-:root[data-theme='dark'] :is(.opening-hours-modal-panel, .offer-ticket, .hold-banner, .booking-confirmation:not(.guarantee-step, :has(.pay-ticket))) {
+:root[data-theme='dark'] :is(.opening-hours-modal-panel, .offer-ticket, .hold-banner, .contact-hours, .booking-confirmation:not(.guarantee-step, :has(.pay-ticket))) {
   --ok: #2c6a3f;
   --ok-ink: #245735;
   --ok-soft: #e3efe6;
@@ -1029,7 +1032,7 @@ html[data-lg='off'] [data-glide='track'] {
 .booking-step,
 .catering-details,
 .page-prose,
-.contact-form,
+.contact-card,
 .checkout,
 .catering-request > section {
   isolation: isolate;
@@ -1038,18 +1041,18 @@ html[data-lg='off'] [data-glide='track'] {
 }
 /* Läsytor: mitten är nästan tät så att rummets ränder inte stör texten, och
    den böjda kanten är inte bredare än kortets luft (18 px på telefon). */
-.site :is(.menu, .order-menu, .order-cart, .booking-step, .catering-details, .page-prose, .contact-form, .checkout, .catering-request > section, .site-footer) {
+.site :is(.menu, .order-menu, .order-cart, .booking-step, .catering-details, .page-prose, .contact-card, .checkout, .catering-request > section, .site-footer) {
   --glass-text-bg: rgb(var(--bq-snow-rgb) / 0.95);
 }
-:root[data-theme='dark'] .site :is(.menu, .order-menu, .order-cart, .booking-step, .catering-details, .page-prose, .contact-form, .checkout, .catering-request > section, .site-footer) {
+:root[data-theme='dark'] .site :is(.menu, .order-menu, .order-cart, .booking-step, .catering-details, .page-prose, .contact-card, .checkout, .catering-request > section, .site-footer) {
   --glass-text-bg: rgb(26 18 14 / 0.94);
 }
-.site :is(.menu, .order-menu, .order-cart, .booking-step, .catering-details, .page-prose, .contact-form, .checkout, .catering-request > section, .site-footer)[data-glass] {
+.site :is(.menu, .order-menu, .order-cart, .booking-step, .catering-details, .page-prose, .contact-card, .checkout, .catering-request > section, .site-footer)[data-glass] {
   --lg-veil-center: 0.95;
   --lg-flat: var(--glass-text-bg);
   --lg-bezel: 18px;
 }
-:root[data-theme='dark'] .site :is(.menu, .order-menu, .order-cart, .booking-step, .catering-details, .page-prose, .contact-form, .checkout, .catering-request > section, .site-footer)[data-glass] {
+:root[data-theme='dark'] .site :is(.menu, .order-menu, .order-cart, .booking-step, .catering-details, .page-prose, .contact-card, .checkout, .catering-request > section, .site-footer)[data-glass] {
   --lg-veil-center: 0.94;
 }
 .site .site-footer {
@@ -1333,7 +1336,7 @@ html[data-lg='off'] [data-glide='track'] {
   .booking-step,
   .catering-details,
   .page-prose,
-  .contact-form,
+  .contact-card,
   .checkout,
   .catering-request > section,
   .bq-bar--tab[data-bq-glide='track'] {
@@ -1411,7 +1414,7 @@ html[data-lg='off'] [data-glide='track'] {
    namnen. Vinrött bara för stämpeln och Slutsålt. ------------------------- */
 :root,
 :root[data-theme='light'],
-:root[data-theme='dark'] :is(.opening-hours-modal-panel, .offer-ticket, .hold-banner, .booking-confirmation:not(.guarantee-step, :has(.pay-ticket))) {
+:root[data-theme='dark'] :is(.opening-hours-modal-panel, .offer-ticket, .hold-banner, .contact-hours, .booking-confirmation:not(.guarantee-step, :has(.pay-ticket))) {
   --muted: #6b5d52;
   --wine: #350001;
 }
@@ -1467,8 +1470,6 @@ html[data-lg='off'] [data-glide='track'] {
 
 /* --- Etiketter: meningsform, inte versaler. Versal mono bara där skrivaren
    skriver på kvittot: öppettiderna i sidfoten och summorna. ------------- */
-.contact-form-field label,
-.site .contact-form-field label,
 .site .site-footer h3,
 .menu-heading,
 .booking-field > span:first-child,

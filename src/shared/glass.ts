@@ -14,7 +14,8 @@ import type { LiquidGlassOptions } from '@booqy/brand'
  *
  * Kvittopapper (som på booqy.se) är bara laddningen (.printing), biljetterna,
  * stämpeln, välkomstkupongen (.offer-ticket), bekräftelsen
- * (.booking-confirmation), det hållna bordet (.hold-banner) och dialogerna
+ * (.booking-confirmation), det hållna bordet (.hold-banner), kontaktsidans öppettider
+ * (.contact-hours) och dialogerna
  * (.opening-hours-modal-panel); de står inte här. Där glaset kostar för
  * mycket (html[data-lg='off'], mindre transparens) stänger motorn av linsen
  * och tonen i booqy-look.css står kvar.
@@ -26,7 +27,7 @@ export const GLASS_REGISTRY: NonNullable<LiquidGlassOptions['registry']> = {
     '.bq-card__main',
     '.bq-card__stub',
     {
-      selector: '.menu, .order-menu, .order-cart, .booking-step, .catering-details, .page-prose, .contact-form, .checkout, .catering-request > section',
+      selector: '.menu, .order-menu, .order-cart, .booking-step, .catering-details, .page-prose, .contact-card, .checkout, .catering-request > section',
       shape: 'sliced',
     },
   ],

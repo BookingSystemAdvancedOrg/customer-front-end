@@ -14,10 +14,14 @@ import {
   trackPage,
   useLocationInfo,
   useSite,
+  useTheme,
 } from '@booqy/site-kit'
 import { BooqyWordmark } from './BooqyWordmark'
 import { useHeaderFit } from './headerFit'
+import { useHeroActionsGone } from './heroActions'
+import { mapsHref } from './maps'
 import { PrintingReceipt } from './PrintingReceipt'
+import { useMedia } from './useMedia'
 
 /** Öppettiderna växer ur knappen som öppnade dem: knappens mitt i fönstret (booqy-look.css). */
 function setOrigin(from: Element | null) {
@@ -42,7 +46,7 @@ function clearOrigin() {
  *
  * Toppraden mäter sig själv (headerFit.ts): får inte allt plats på en rad
  * kortas öppet-texten först, sedan flyttar flikarna, öppet-knappen och till
- * sist språk och tema in i menyn bakom hamburgerknappen. Inga gissade
+ * sist språk och tema in i menyn bakom hamburgerknappen. Bokningsknappen är alltid kvar. Inga gissade
  * brytpunkter: det fungerar för hur många flikar, hur långt namn och vilket
  * språk som helst.
  *
@@ -54,6 +58,30 @@ function clearOrigin() {
 interface NavItem {
   to: string
   label: string
+}
+
+/** Sidor med ett eget steg att slutföra (boka, beställa, betala, ändra): ingen bokningsknapp i sidhuvudet där. */
+const OWN_ACTION = /^\/(boka-bord|bestall|bestallning|bokning|catering|presentkort|evenemang\/[^/]+|biljett|ko)(\/|$)/
+
+/** Mörkt läge som en rad med reglage i mobilmenyn. */
+function DarkModeRow() {
+  const { theme, toggle } = useTheme()
+  const dark = theme === 'dark'
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={dark}
+      className="mobile-drawer-dark"
+      onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect()
+        toggle({ x: r.right - 40, y: r.top + r.height / 2 })
+      }}
+    >
+      Mörkt läge
+      <span className="mobile-drawer-switch" aria-hidden="true" />
+    </button>
+  )
 }
 
 export function CustomerLayout() {
@@ -74,11 +102,17 @@ export function CustomerLayout() {
   const chipShortRef = useRef<HTMLSpanElement>(null)
   const toolsRef = useRef<HTMLDivElement>(null)
   const drawerRef = useRef<HTMLElement>(null)
+  const ctaRef = useRef<HTMLAnchorElement>(null)
+  const { pathname } = useLocation()
+  const phone = useMedia('(max-width: 480px)')
+
+  const canBook = tenant.features.reservations
+  const canOrder = Boolean(tenant.features.ordering && current.ordering?.pickup)
 
   const LEFT_NAV: NavItem[] = [
     { to: '/meny', label: 'Meny' },
-    ...(tenant.features.reservations ? [{ to: '/boka-bord', label: 'Boka bord' }] : []),
-    ...(tenant.features.ordering && current.ordering?.pickup ? [{ to: '/bestall', label: 'Beställ' }] : []),
+    ...(canBook ? [{ to: '/boka-bord', label: 'Boka bord' }] : []),
+    ...(canOrder ? [{ to: '/bestall', label: 'Beställ' }] : []),
     ...(tenant.features.catering && current.catering ? [{ to: '/catering', label: 'Catering' }] : []),
     ...(tenant.features.giftCards ? [{ to: '/presentkort', label: 'Presentkort' }] : []),
     ...(tenant.features.events ? [{ to: '/evenemang', label: 'Evenemang' }] : []),
@@ -98,6 +132,16 @@ export function CustomerLayout() {
   const statusShort = status.open ? 'Öppet' : 'Stängt'
   const NAV = [...LEFT_NAV, ...RIGHT_NAV]
 
+  // Sidhuvudets enda fyllda knapp: boka, annars beställa. På startsidan först
+  // när gästen rullat förbi samma knapp i heron; platsen är reserverad.
+  const primary = canBook ? '/boka-bord' : canOrder ? '/bestall' : null
+  const cta = OWN_ACTION.test(pathname) ? null : primary
+  const heroActionsGone = useHeroActionsGone()
+  const ctaWaits = (pathname === '/' || pathname === '/meny') && !heroActionsGone
+  const ctaLabel = canBook ? (phone ? 'Boka' : 'Boka bord') : 'Beställ'
+  const ROW_NAV = NAV.filter((item) => item.to !== cta)
+  const DRAWER_NAV = NAV.filter((item) => item.to !== '/boka-bord' && item.to !== '/bestall')
+
   const fit = useHeaderFit(
     {
       header: headerRef,
@@ -110,8 +154,9 @@ export function CustomerLayout() {
       chipShort: chipShortRef,
       tools: toolsRef,
       burger: menuBtnRef,
+      cta: ctaRef,
     },
-    [tenant.name, tenant.branding.logoUrl ?? '', status.text, ...NAV.map((n) => n.label)].join('|'),
+    [tenant.name, tenant.branding.logoUrl ?? '', status.text, cta ? ctaLabel : '', ...ROW_NAV.map((n) => n.label)].join('|'),
   )
   const navInRow = fit <= 1
   const chipInRow = fit <= 3
@@ -126,7 +171,6 @@ export function CustomerLayout() {
 
   // Besöksstatistik utan cookies (shared/visits.ts), bara med
   // marknadsföring i planen.
-  const { pathname } = useLocation()
   const marketing = tenant.features.marketing
   useEffect(() => {
     if (marketing) trackPage(current.locationId, pathname)
@@ -229,7 +273,7 @@ export function CustomerLayout() {
             inert={!navInRow}
           >
             <ul ref={navListRef}>
-              {NAV.map((item) => (
+              {ROW_NAV.map((item) => (
                 <li key={item.to}>
                   <NavLink to={item.to} viewTransition>{item.label}</NavLink>
                 </li>
@@ -265,8 +309,23 @@ export function CustomerLayout() {
             inert={!toolsInRow}
           >
             <LanguagePicker className="site-header-lang" />
-            <ThemeToggle className="site-header-theme" />
+            {phone ? null : <ThemeToggle className="site-header-theme" />}
           </div>
+
+          {cta && (
+            <Link
+              ref={ctaRef}
+              className={`action action--primary site-header-cta${ctaWaits ? ' is-waiting' : ''}`}
+              to={cta}
+              viewTransition
+              aria-label={canBook ? 'Boka bord' : undefined}
+              aria-hidden={ctaWaits || undefined}
+              inert={ctaWaits}
+              onClick={closeMenu}
+            >
+              {ctaLabel}
+            </Link>
+          )}
 
           <button
             ref={menuBtnRef}
@@ -313,7 +372,7 @@ export function CustomerLayout() {
       >
         <nav aria-label="Mobilmeny">
           <ul className="mobile-drawer-list">
-            {NAV.map((item) => (
+            {DRAWER_NAV.map((item) => (
               <li key={item.to}>
                 <Link to={item.to} onClick={closeMenu} viewTransition>
                   {item.label}
@@ -339,10 +398,16 @@ export function CustomerLayout() {
             </li>
           </ul>
         </nav>
-        {toolsInRow ? null : (
+        {toolsInRow && !phone ? null : (
           <div className="mobile-drawer-tools">
-            <LanguagePicker className="mobile-drawer-lang" />
-            <ThemeToggle className="mobile-drawer-theme" />
+            {toolsInRow ? null : <LanguagePicker className="mobile-drawer-lang" />}
+            <DarkModeRow />
+          </div>
+        )}
+        {primary && (
+          <div className="mobile-drawer-cta">
+            {canBook && <Link className="action action--primary" to="/boka-bord" onClick={closeMenu} viewTransition>Boka bord</Link>}
+            {canOrder && <Link className={`action ${canBook ? 'action--secondary' : 'action--primary'}`} to="/bestall" onClick={closeMenu} viewTransition>Beställ mat</Link>}
           </div>
         )}
       </aside>
@@ -386,7 +451,7 @@ export function CustomerLayout() {
           </div>
           <div>
             <h3>Adress &amp; kontakt</h3>
-            {location.address && <p translate="no">{location.address}</p>}
+            {location.address && <p><a href={mapsHref(location.address)} target="_blank" rel="noopener" translate="no">{location.address}</a></p>}
             {location.phone && <p><PhoneLink phone={location.phone} /></p>}
             {location.email && <p><a href={`mailto:${location.email}`} translate="no">{location.email}</a></p>}
           </div>

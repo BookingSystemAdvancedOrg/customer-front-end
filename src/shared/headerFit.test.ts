@@ -26,6 +26,12 @@ describe('requiredWidth', () => {
     expect(requiredWidth(5, s)).toBe(170 + 36 + 20)
   })
 
+  it('counts the booking button at every level', () => {
+    for (const level of [0, 1, 2, 3, 4, 5] as const) {
+      expect(requiredWidth(level, sizes(0, { cta: 110 }))).toBe(requiredWidth(level, sizes(0)) + 110 + 20)
+    }
+  })
+
   it('leaves out parts with no width (e.g. no language picker) and their gap', () => {
     expect(requiredWidth(4, sizes(0, { tools: 0 }))).toBe(170 + 36 + 20)
   })

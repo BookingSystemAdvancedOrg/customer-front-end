@@ -13,8 +13,9 @@ import { flushSync } from 'react-dom'
  * 4  name, language, theme, menu button (status in the drawer)
  * 5  name and menu button (language and theme in the drawer too)
  *
- * The name may shorten with an ellipsis, but only down to `BRAND_MIN_TEXT`
- * before the next level is taken.
+ * The booking button (`cta`) is in the row at every level. The name may shorten
+ * with an ellipsis, but only down to `BRAND_MIN_TEXT` before the next level is
+ * taken; at level 5 it shortens as far as it must, so the button always fits.
  */
 export type HeaderFit = 0 | 1 | 2 | 3 | 4 | 5
 
@@ -53,11 +54,13 @@ export interface HeaderSizes {
   /** Language picker and theme toggle together. */
   tools: number
   burger: number
+  /** The booking button; 0 or absent when the page has none. */
+  cta?: number
 }
 
 /** Width the row needs at a level, with the name at its minimum (or in full with `fullName`). */
 export function requiredWidth(level: HeaderFit, s: HeaderSizes, fullName = false): number {
-  const parts: number[] = [fullName ? s.brand : s.brandMin]
+  const parts: number[] = [fullName ? s.brand : s.brandMin, s.cta ?? 0]
   if (level <= 1) parts.push(s.nav)
   if (level === 0 || level === 2) parts.push(s.chipFull)
   if (level === 1 || level === 3) parts.push(s.chipShort)
@@ -114,7 +117,7 @@ export function pickHeaderFit(s: HeaderSizes, current: HeaderFit = 0, slack = FI
   return atBase
 }
 
-const PART_KEYS = ['gap', 'brand', 'brandMin', 'nav', 'chipFull', 'chipShort', 'tools', 'burger'] as const
+const PART_KEYS = ['gap', 'brand', 'brandMin', 'nav', 'chipFull', 'chipShort', 'tools', 'burger', 'cta'] as const
 
 /** True when any part (not only the room) differs from the last decision, beyond 1 px of rounding. */
 export function partsChanged(last: HeaderSizes | null, s: HeaderSizes): boolean {
@@ -173,6 +176,7 @@ export interface HeaderFitRefs {
   chipShort: RefObject<HTMLElement | null>
   tools: RefObject<HTMLElement | null>
   burger: RefObject<HTMLElement | null>
+  cta?: RefObject<HTMLElement | null>
 }
 
 const width = (el: Element | null | undefined) => (el ? el.getBoundingClientRect().width : 0)
@@ -220,6 +224,7 @@ export function measureHeader(r: HeaderFitRefs): HeaderSizes {
   const chipShort = chipEl ? chipBase + short : 0
 
   const tools = width(r.tools.current)
+  const cta = width(r.cta?.current)
   const burgerEl = r.burger.current
   let burger = 0
   if (burgerEl) {
@@ -240,6 +245,7 @@ export function measureHeader(r: HeaderFitRefs): HeaderSizes {
     chipShort: Math.ceil(chipShort) + 1,
     tools: Math.ceil(tools) + 1,
     burger: Math.ceil(burger),
+    cta: cta ? Math.ceil(cta) + 1 : 0,
   }
 }
 
@@ -284,7 +290,7 @@ export function useHeaderFit(refs: HeaderFitRefs, contentKey: string): HeaderFit
 
   useLayoutEffect(() => {
     const r = refsRef.current
-    const els = [r.header, r.row, r.wordmark, r.navList, r.chipFull, r.chipShort, r.tools]
+    const els = [r.header, r.row, r.wordmark, r.navList, r.chipFull, r.chipShort, r.tools, r.cta]
       .map((x) => x?.current)
       .filter((x): x is HTMLElement => !!x)
     let mounted = true

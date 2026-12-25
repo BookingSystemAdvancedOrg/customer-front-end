@@ -151,3 +151,52 @@ test.describe('the order summary keeps every price in one column', () => {
     }
   }
 })
+
+test('phone, address and the hours of today are on the first screen of Kontakt', async ({ page }) => {
+  await open(page, '/kontakt', { width: 390, height: 844, theme: 'light' })
+  for (const what of [page.getByRole('link', { name: /^Ring/ }), page.getByRole('link', { name: /^Hitta hit/ }), page.locator('.contact-hours tr[aria-current]').first()]) {
+    const box = await what.boundingBox()
+    expect(box!.y + box!.height).toBeLessThanOrEqual(844)
+  }
+  await expect(page.locator('.contact-hours tr[aria-current]')).toHaveText('Lör12:00-23:00')
+})
+
+const LONG_NAME = 'Restaurang Gyllene Hjorten Lund'
+
+for (const width of [320, 375, 390, 834, 1440]) {
+  test(`the header holds a long name and the booking button, still while scrolling ${width} @x`, async ({ page }) => {
+    await open(page, '/meny', { width, height: 844, theme: 'light', extra: { name: LONG_NAME } })
+    const parts = () => page.evaluate(() => {
+      const row = document.querySelector('.site-header-inner')!
+      const seen = [...row.children].filter((el) => !el.classList.contains('site-header-off') && el.getBoundingClientRect().width > 0)
+      return seen.map((el) => {
+        const r = el.getBoundingClientRect()
+        return { part: el.className.split(' ').find((c) => c.startsWith('site-header') || c === 'open-chip')!, left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), height: Math.round(r.height) }
+      })
+    })
+    const cta = page.locator('.site-header-cta')
+    await expect(cta).toBeHidden()
+    const before = await parts()
+    for (let i = 1; i < before.length; i++) expect(before[i].left, `${before[i - 1].part} and ${before[i].part}`).toBeGreaterThanOrEqual(before[i - 1].right)
+    const row = (await page.locator('.site-header-inner').boundingBox())!
+    expect(before.at(-1)!.right).toBeLessThanOrEqual(Math.round(row.x + row.width))
+    await page.evaluate(() => document.querySelector('.menu-section:last-of-type')!.scrollIntoView())
+    await expect(cta).toBeVisible()
+    expect(await parts()).toEqual(before)
+    expect((await cta.boundingBox())!.height).toBe(width <= 480 ? 44 : 40)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+    await cta.click()
+    await expect(page).toHaveURL(/\/boka-bord$/)
+    await expect(cta).toHaveCount(0)
+  })
+}
+
+test('the flag sits in the middle of its pill on a phone', async ({ page }) => {
+  await open(page, '/kontakt', { width: 390, height: 844, theme: 'light' })
+  const off = await page.locator('.site-header-lang .lang-picker-button').evaluate((el) => {
+    const pill = el.getBoundingClientRect()
+    const flag = el.querySelector('svg, img')!.getBoundingClientRect()
+    return Math.abs(pill.left + pill.width / 2 - (flag.left + flag.width / 2))
+  })
+  expect(off).toBeLessThanOrEqual(1)
+})

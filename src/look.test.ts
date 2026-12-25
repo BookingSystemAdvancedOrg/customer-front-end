@@ -11,7 +11,7 @@ const rules = [...look.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body
 const registered = JSON.stringify(GLASS_REGISTRY)
 
 describe('white paper is never glass', () => {
-  it.each(['.offer-ticket', '.booking-confirmation', '.hold-banner'])('%s has no lens and no glass background', (name) => {
+  it.each(['.offer-ticket', '.booking-confirmation', '.hold-banner', '.contact-hours'])('%s has no lens and no glass background', (name) => {
     expect(registered).not.toContain(name)
     const glass = rules.filter((r) => r.selector.includes(name) && /background(-color)?:[^;]*--glass/.test(r.body))
     expect(glass).toEqual([])
@@ -19,7 +19,7 @@ describe('white paper is never glass', () => {
 })
 
 describe('text is read on nearly solid surfaces', () => {
-  const READING = ['.menu', '.order-menu', '.order-cart', '.booking-step', '.catering-details', '.catering-request > section', '.page-prose', '.checkout', '.site-footer']
+  const READING = ['.menu', '.order-menu', '.order-cart', '.booking-step', '.catering-details', '.catering-request > section', '.page-prose', '.contact-card', '.checkout', '.site-footer']
 
   it.each([['light', '', '0.95'], ['dark', ":root[data-theme='dark'] ", '0.94']])('%s: centre veil and tone before the lens', (_, prefix, alpha) => {
     const covers = (selector: string) => selector.trim().startsWith(`${prefix}.site :is(`) && READING.every((name) => selector.includes(name))
