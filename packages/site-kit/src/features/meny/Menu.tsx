@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Button } from '@booqy/brand'
 import { Plate } from '../../shared/Plate'
 import { DishSheet } from '../../shared/DishSheet'
 import { useMenuList } from './useMenuList'
-import { allergenText, formatPrice, groupByCategory, menuImagePosition, menuImageUrl } from './menuApi'
+import { useSite } from '../../shared/SiteContext'
+import { allergenAnswer, allergenText, formatPrice, lacksAllergenAnswer, groupByCategory, menuImagePosition, menuImageUrl } from './menuApi'
 import type { MenuCategory, PublicMenuItem } from './menuApi'
 import { SkelDishes } from '../../shared/Skeleton'
 import { availabilityLabels } from '../../shared/locationApi'
@@ -21,6 +23,8 @@ export function Menu({ hideHeading = false }: {
   hideHeading?: boolean
 } = {}) {
   const { configured, loading, error, retry, items, categories } = useMenuList({ includeUnavailable: true })
+  const { config, location } = useSite()
+  const canOrder = Boolean(config.tenant.features.ordering && location.ordering?.pickup)
   const headingId = useId()
   const groups = groupByCategory(items, categories)
   const [active, setActive] = useState<MenuCategory | null>(null)
@@ -69,6 +73,8 @@ export function Menu({ hideHeading = false }: {
       {!loading && !error && configured && groups.length === 0 && (
         <p className="notice" role="status">Menyn är tom just nu.</p>
       )}
+
+      {lacksAllergenAnswer(items) && <p className="allergy-line">Allergi? Fråga oss.</p>}
 
       {groups.length > 1 && (
         <nav className="chip-rail" aria-label="Kategorier">
@@ -148,9 +154,16 @@ export function Menu({ hideHeading = false }: {
           imageKey={shown.imageKey}
           imageFocus={shown.imageFocus}
           allergens={shown.allergens}
+          allergenLine={allergenAnswer(shown)}
           priceText={formatPrice(shown.price)}
           onClose={() => setOpen(null)}
-        />
+        >
+          {canOrder && shown.availableNow !== false && !shown.alcohol && (
+            <Link className="btn-primary dish-sheet-cta" to={`/bestall?ratt=${encodeURIComponent(shown.menuItemId)}`}>
+              Beställ
+            </Link>
+          )}
+        </DishSheet>
       )}
 
       <p className="menu-allergy">

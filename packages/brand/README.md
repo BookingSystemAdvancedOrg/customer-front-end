@@ -19,8 +19,8 @@ installLiquidGlass({ registry: { panel: '.my-panel', pop: { selector: '.my-menu'
 
 Glass is real glass, never frosted: `installLiquidGlass()` gives every
 `[data-glass="panel|bar|pop|control|clear"]` element (or registry match) a
-lens that bends the sharp backdrop at a thick rounded bezel, with RGB fringes
-and a specular rim. Chromium bends whatever is behind (`backdrop-filter:
+lens that bends the sharp backdrop at a thick rounded bezel, with a specular
+rim and no colour fringe. Chromium bends whatever is behind (`backdrop-filter:
 url()`); WebKit and Firefox bend a copy of `--wallpaper` (set it to the same
 value as the app's `body::before`), and glass over scrolling content
 (`data-glass-over="content"`) is flat tinted glass there. Big panels are

@@ -25,7 +25,7 @@ test.describe('Evenemangsbilder och Wallet', () => {
     await page.keyboard.press('Shift+Tab')
     await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
-    const imageCard = page.locator('.evenemang-item--image')
+    const imageCard = page.locator('.evenemang-item').filter({ has: page.locator('.evenemang-item__img') })
     expect(await imageCard.evaluate((el) => getComputedStyle(el).overflow)).toBe('visible')
     expect(await link.evaluate((el) => getComputedStyle(el, '::after').boxShadow)).not.toBe('none')
     await page.getByRole('link', { name: EVENT.title }).click()

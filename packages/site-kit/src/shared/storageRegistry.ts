@@ -36,6 +36,7 @@ export const LOCATION_KEY_PREFIX = 'site-location:'
 export const SLUG_KEY = 'site-tenant-slug'
 export const CART_KEY_PREFIX = 'order-cart:'
 export const ORDER_TOKEN_PREFIX = 'order-token:'
+export const ORDER_UNPAID_PREFIX = 'order-unpaid:'
 export const CATERING_TOKEN_PREFIX = 'catering-token:'
 export const CATERING_BANKID_PREFIX = 'catering-bankid:'
 export const CATERING_RETURN_PREFIX = 'catering-return:'
@@ -106,6 +107,15 @@ export const STORAGE_REGISTRY: readonly StorageEntry[] = [
     setBy: 'Webbplatsen',
     purpose: 'Låter dig följa din beställning när du kommer tillbaka från betalningen.',
     lifetime: 'Tills fliken stängs',
+    category: 'nödvändig',
+    where: 'Beställning',
+  },
+  {
+    name: `${ORDER_UNPAID_PREFIX}{plats}`,
+    kind: 'sessionStorage',
+    setBy: 'Webbplatsen',
+    purpose: 'Vilken beställning du inte har betalat än, så att en ny ersätter den och ett presentkort eller en rabattkod blir fri igen. Inga uppgifter om dig.',
+    lifetime: 'Tills beställningen är betald eller fliken stängs',
     category: 'nödvändig',
     where: 'Beställning',
   },
@@ -194,7 +204,7 @@ export const STORAGE_REGISTRY: readonly StorageEntry[] = [
     name: TICKET_PURCHASE_KEY,
     kind: 'sessionStorage',
     setBy: 'Webbplatsen',
-    purpose: 'Kommer ihåg ditt biljettköp medan kortbetalningen bekräftas, så att biljettsidan kan visas.',
+    purpose: 'Kommer ihåg ditt biljettköp medan kortbetalningen bekräftas, så att tack-sidan kan visa evenemang, tid och summa och ett nytt köp ersätter ett du inte betalat.',
     lifetime: 'Tills köpet är klart eller fliken stängs',
     category: 'nödvändig',
     where: 'Evenemang',

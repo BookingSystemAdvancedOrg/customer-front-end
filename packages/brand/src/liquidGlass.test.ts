@@ -114,6 +114,11 @@ describe('liquid glass filter graph', () => {
     const f = createLensFilter('lg-y', '', 8, 0, { sat: 1, veil: '#000', veilCenter: 0.5, veilRim: 0 })
     expect(f.querySelectorAll('feDisplacementMap')).toHaveLength(1)
   })
+
+  it('uses one pass when the R/B difference is under half a pixel (coloured dots otherwise)', () => {
+    const f = createLensFilter('lg-w', '', 20, 0.02, { sat: 1, veil: '#000', veilCenter: 0.5, veilRim: 0 })
+    expect(f.querySelectorAll('feDisplacementMap')).toHaveLength(1)
+  })
 })
 
 describe('liquid glass mode', () => {

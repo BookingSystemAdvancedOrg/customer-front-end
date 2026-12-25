@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Menu, openStatus, sitePages, todayHours, useSite } from '@booqy/site-kit'
+import { useTrackHeroActions } from '../../shared/heroActions'
 
 const PRINTED = 'booqy-today-printed'
 
@@ -43,6 +44,8 @@ export default function MenyPage() {
   const canBook = Boolean(tenant.features.reservations)
   const photo = Boolean(tenant.branding.heroImageUrl)
   const print = usePrintOnce()
+  const actionsRef = useRef<HTMLDivElement>(null)
+  useTrackHeroActions(actionsRef)
   const ranges = photo ? [] : todayHours(location.businessHours ?? {}, location.specialDays ?? [], tz)
 
   // Boka bord är startsidans viktigaste väg: flödet hämtas när sidan är
@@ -75,7 +78,7 @@ export default function MenyPage() {
             </div>
           )}
           {(canOrder || canBook) && (
-            <div className="home-hero-actions">
+            <div className="home-hero-actions" ref={actionsRef}>
               {canOrder && (
                 <Link className="action action--primary" to="/bestall" viewTransition>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.2 10.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /></svg>

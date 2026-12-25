@@ -277,7 +277,7 @@ export function SiteProvider({ children }: { children: ReactNode }) {
         },
       }}
     >
-      {routed && <PageMeta config={config} />}
+      {routed && <PageMeta config={config} location={location} />}
       {children}
     </SiteContext.Provider>
   )

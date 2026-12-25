@@ -76,9 +76,9 @@ for (const vp of SIZES) {
     test(`theme toggle ${vp.name} ${theme}`, async ({ page }, info) => {
       await open(page, '/')
       const issues: Issue[] = []
-      const toggleAny = page.getByRole('button', { name: /byt till|switch/i })
+      const toggleAny = page.getByRole('button', { name: /byt till|switch/i }).or(page.getByRole('switch', { name: 'Mörkt läge' }))
       if (phone && !(await toggleAny.filter({ visible: true }).count())) await page.getByRole('button', { name: 'Öppna meny' }).click().catch(() => {})
-      const toggle = page.getByRole('button', { name: /byt till|switch/i }).filter({ visible: true }).first()
+      const toggle = toggleAny.filter({ visible: true }).first()
       if (!(await toggle.count())) issues.push({ kind: 'theme-toggle', severity: 'high', message: phone ? 'No theme toggle reachable on a phone (not in the header, not in the open menu)' : 'No visible theme toggle' })
       else {
         await toggle.click()

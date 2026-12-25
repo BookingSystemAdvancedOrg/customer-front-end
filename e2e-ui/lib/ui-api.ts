@@ -60,7 +60,7 @@ const giftOffer = { amountsSek: [300, 500, 1000], customMinSek: 100, customMaxSe
 export async function uiApi(
   page: Page,
   change: GuestChangeFakeOptions = {},
-  extra: { offer?: boolean; specialDays?: unknown[]; closedTimes?: Record<string, string[]> } = {},
+  extra: { offer?: boolean; name?: string; specialDays?: unknown[]; closedTimes?: Record<string, string[]>; pickup?: boolean } = {},
 ) {
   await fakeApi(page)
   const manage = guestChangeFake({ locationId: LOCATION_ID, ...change })
@@ -74,7 +74,7 @@ export async function uiApi(
     if (answer) return route.fulfill(json(answer.body, answer.status))
     if (p === '/site-config') {
       const c = siteConfig(true)
-      return route.fulfill(json({ ...c, tenant: { ...c.tenant, features: { reservations: true, ordering: true, catering: true, giftCards: true, waitlist: true, events: true, terminal: false, ...(extra.offer ? { marketing: true } : {}) }, branding: { tagline: 'God mat i stan sedan 1998' } }, locations: [{ ...c.locations[0], ...info, waitlist: { publicJoin: true }, ...(extra.specialDays ? { specialDays: extra.specialDays } : {}) }] }))
+      return route.fulfill(json({ ...c, tenant: { ...c.tenant, ...(extra.name ? { name: extra.name } : {}), features: { reservations: true, ordering: true, catering: true, giftCards: true, waitlist: true, events: true, terminal: false, ...(extra.offer ? { marketing: true } : {}) }, branding: { tagline: 'God mat i stan sedan 1998' } }, locations: [{ ...c.locations[0], ...info, waitlist: { publicJoin: true }, ...(extra.pickup ? { ordering: { pickup: true, prepMinutes: 20 } } : {}), ...(extra.specialDays ? { specialDays: extra.specialDays } : {}) }] }))
     }
     if (p === '/m/offer') return route.fulfill(json({ offer: extra.offer ? welcomeOffer : null }))
     if (p === `/locations/${LOCATION_ID}/menu`) return route.fulfill(json(menu))

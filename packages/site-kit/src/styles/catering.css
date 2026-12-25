@@ -225,62 +225,54 @@
   color: var(--ink);
 }
 
-/* --- Offertens tre datum --------------------------------------------------- */
-.catering-dates {
-  margin: 18px 0 0;
+/* --- Offertsidan: rubrik med stämpel, signeringen i full bredd ------------ */
+.catering-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
 }
 
-.catering-dates > h2 {
-  margin: 0 0 8px;
-  font-size: 1rem;
-  font-weight: 700;
-  color: var(--ink);
-}
-
-.catering-dates-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.catering-date {
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--surface);
+.catering-head h1 {
   min-width: 0;
 }
 
-.catering-date h3 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.catering-head .booking-status {
   margin: 0;
-  font-size: 0.9rem;
-  font-weight: 700;
-  color: var(--muted);
 }
 
-.catering-date-icon {
-  flex-shrink: 0;
-  color: var(--ink);
+.catering-sign > .btn-primary,
+.catering-sign > .catering-change {
+  align-self: stretch;
+  width: 100%;
+  min-height: 52px;
 }
 
-.catering-date-value {
-  margin: 6px 0 0;
-  font-weight: 750;
-  font-size: 1.05rem;
-  color: var(--ink);
+.catering-sign > .catering-change {
+  border: 1.5px solid var(--border);
+  background: transparent;
 }
 
-.catering-date-note {
-  margin: 4px 0 0;
-  font-size: 0.85rem;
-  color: var(--muted);
+.catering-sign > .catering-reject {
+  min-height: 44px;
+  margin-inline: auto;
 }
 
-@media (max-width: 640px) {
-  .catering-dates-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.catering-offer > .booking-summary {
+  margin-top: 14px;
+  padding-inline: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Fokus flyttas hit (kalkylen, betalningen) så att skärmläsaren följer med: ingen ring runt hela kortet. */
+.catering-pay {
+  scroll-margin-top: calc(var(--header-h) + 12px);
+}
+
+.catering-pay:focus,
+.order-cart:focus {
+  outline: none;
 }

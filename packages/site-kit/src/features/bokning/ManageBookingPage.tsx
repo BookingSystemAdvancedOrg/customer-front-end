@@ -52,7 +52,7 @@ function tokenFromHash(): string {
 
 /**
  * SMS-länken ("Avboka: ...?steg=avboka#token") öppnar sidan direkt på
- * avbokningsfrågan. Frågan ställs ändå: inget avbokas utan "Ja, avboka".
+ * avbokningsfrågan. Frågan ställs ändå: inget avbokas utan "Avboka bordet".
  */
 function opensOnCancel(): boolean {
   return new URLSearchParams(window.location.search).get('steg') === 'avboka'
@@ -186,6 +186,12 @@ export default function ManageBookingPage() {
   /** När bokningen senast hämtades (ms): räcker bordets hålltid fortfarande? */
   const [loadedAt, setLoadedAt] = useState(0)
   const feeRef = useRef<HTMLInputElement>(null)
+  const cancelRef = useRef<HTMLDivElement>(null)
+  const asking = confirming && !!booking?.cancellable
+  // Frågan får fokus när den visas (sms-länken: när bokningen hämtats).
+  useEffect(() => {
+    if (asking) cancelRef.current?.focus()
+  }, [asking])
 
   useEffect(() => {
     if (!token) return
@@ -264,6 +270,13 @@ export default function ManageBookingPage() {
   const overOnlineMax = !!booking && booking.partySize > onlineMaxParty(loc)
   const canChange = !!booking?.changeable && booking.status === 'reserved'
 
+  function startChange() {
+    setChangeNotice(null)
+    setConfirming(false)
+    setChanging(true)
+    window.scrollTo?.({ top: 0 })
+  }
+
   if (booking && changing) {
     return (
       <ChangeBooking
@@ -323,7 +336,7 @@ export default function ManageBookingPage() {
           <SkelLines n={5} />
         </div>
       )}
-      {error && <p id="manage-booking-error" className="notice error" role="alert">{error}</p>}
+      {error && !asking && <p id="manage-booking-error" className="notice error" role="alert">{error}</p>}
       {booking && (
         <>
           <p className="booking-status" aria-live="polite">
@@ -334,15 +347,65 @@ export default function ManageBookingPage() {
               {changeNotice.text}
             </p>
           )}
+          {asking && (
+            <div className="booking-confirm-cancel" role="group" aria-labelledby="cancel-title" tabIndex={-1} ref={cancelRef}>
+              <h2 id="cancel-title">Avboka bordet?</h2>
+              <p>{`${formatDate(booking.date)} kl ${booking.startTime} · ${persons(booking.partySize)}`}</p>
+              {booking.guarantee?.cardOnFile && <GuaranteeTermsText booking={booking} />}
+              {fee > 0 && (
+                <label className="booking-check fee-accept">
+                  <input ref={feeRef} type="checkbox" checked={acceptFee} onChange={(e) => setAcceptFee(e.target.checked)}
+                    aria-describedby={error ? 'manage-booking-error' : undefined} />
+                  <span>
+                    Det är mindre än {booking.guarantee!.cancelCutoffHours} timmar kvar. Jag godkänner att{' '}
+                    <strong>{formatFee(fee)}</strong> debiteras mitt kort.
+                  </span>
+                </label>
+              )}
+              {error && <p id="manage-booking-error" className="notice error" role="alert">{error}</p>}
+              <div className="booking-actions">
+                <button type="button" className="btn-primary" disabled={busy} onClick={() => setConfirming(false)}>
+                  Behåll bokningen
+                </button>
+                <button type="button" className="btn-secondary btn-danger-outline" disabled={busy || (fee > 0 && !acceptFee)}
+                  onClick={() => void cancel()}>
+                  {busy ? 'Avbokar…' : 'Avboka bordet'}
+                </button>
+              </div>
+              {canChange && !overOnlineMax && (
+                <button type="button" className="booking-text-link" disabled={busy} onClick={startChange}>
+                  Byt tid i stället
+                </button>
+              )}
+            </div>
+          )}
           <BookingSummary booking={booking} />
+          {!confirming && ((canChange && !overOnlineMax) || booking.cancellable) && (
+            <div className="booking-actions">
+              {canChange && !overOnlineMax && (
+                <button type="button" className="btn-primary" onClick={startChange}>
+                  Ändra bokning
+                </button>
+              )}
+              {booking.cancellable && (
+                <button type="button" className="btn-secondary btn-danger-outline" onClick={() => setConfirming(true)}>
+                  Avboka
+                </button>
+              )}
+            </div>
+          )}
           {booking.status === 'reserved' && booking.cancellable && (
             <AddToCalendar
+              variant="link"
               event={bookingEvent(booking, {
                 restaurant: restaurantName(tenantName, booking.location?.name),
                 address: booking.location?.address,
                 link: withoutStep(window.location.href),
               })}
             />
+          )}
+          {booking.status.startsWith('cancelled') && (
+            <Link className="btn-primary" to="/boka-bord">Boka nytt bord</Link>
           )}
           {held && (
             <div className="notice" role="status">
@@ -365,7 +428,7 @@ export default function ManageBookingPage() {
           {cardSaved ? (
             <GuaranteeConfirmation booking={booking} />
           ) : (
-            booking.guarantee?.cardOnFile && booking.cancellable && <GuaranteeTermsText booking={booking} />
+            !asking && booking.guarantee?.cardOnFile && booking.cancellable && <GuaranteeTermsText booking={booking} />
           )}
           {booking.fee && booking.fee.status === 'succeeded' && (
             <p className="cell-muted">
@@ -377,45 +440,6 @@ export default function ManageBookingPage() {
             <p className="notice" role="note">
               {`Bokningar för fler än ${onlineMaxParty(loc)} personer ändras av restaurangen${booking.location?.phoneNumber ? '.' : '. Ring restaurangen.'}`}
             </p>
-          )}
-          {!confirming && ((canChange && !overOnlineMax) || booking.cancellable) && (
-            <div className="booking-actions">
-              {canChange && !overOnlineMax && (
-                <button type="button" className="btn-primary" onClick={() => {
-                  setChangeNotice(null)
-                  setChanging(true)
-                  window.scrollTo?.({ top: 0 })
-                }}>
-                  Ändra bokning
-                </button>
-              )}
-              {booking.cancellable && (
-                <button type="button" className="btn-secondary" onClick={() => setConfirming(true)}>
-                  Avboka
-                </button>
-              )}
-            </div>
-          )}
-          {booking.cancellable && confirming && (
-            <div className="booking-confirm-cancel" role="group" aria-label="Bekräfta avbokning">
-              <p>{`Vill du avboka bordet ${formatDate(booking.date)} kl ${booking.startTime}?`}</p>
-              {fee > 0 && (
-                <label className="booking-check fee-accept">
-                  <input ref={feeRef} type="checkbox" checked={acceptFee} onChange={(e) => setAcceptFee(e.target.checked)}
-                    aria-describedby={error ? 'manage-booking-error' : undefined} />
-                  <span>
-                    Det är mindre än {booking.guarantee!.cancelCutoffHours} timmar kvar. Jag godkänner att{' '}
-                    <strong>{formatFee(fee)}</strong> debiteras mitt kort.
-                  </span>
-                </label>
-              )}
-              <button type="button" className="btn-primary" disabled={busy || (fee > 0 && !acceptFee)} onClick={() => void cancel()}>
-                {busy ? 'Avbokar…' : 'Ja, avboka'}
-              </button>
-              <button type="button" className="btn-secondary" disabled={busy} onClick={() => setConfirming(false)}>
-                Nej, behåll
-              </button>
-            </div>
           )}
           {booking.location?.phoneNumber && (
             <p className="cell-muted">

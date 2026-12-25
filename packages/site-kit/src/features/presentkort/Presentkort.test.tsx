@@ -16,7 +16,10 @@ const pay = vi.hoisted(() => ({ stripe: null as Promise<object> | null, confirmP
 vi.mock('../../shared/payment/stripe', () => ({ stripeFor: () => pay.stripe }))
 vi.mock('@stripe/react-stripe-js', () => ({
   Elements: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  PaymentElement: () => <div>Stripes betalformulär</div>,
+  PaymentElement: ({ onReady }: { onReady?: () => void }) => {
+    queueMicrotask(() => onReady?.())
+    return <div>Stripes betalformulär</div>
+  },
   useStripe: () => ({ confirmPayment: pay.confirmPayment }),
   useElements: () => ({}),
 }))
@@ -135,6 +138,41 @@ describe('PresentkortPage', () => {
     expect(api.startCheckout).toHaveBeenCalledTimes(2)
   })
 
+  it('Ändra on the payment step keeps everything the guest typed, and the same purchase', async () => {
+    vi.mocked(api.startCheckout).mockResolvedValue(CHECKOUT)
+    site(<PresentkortPage />)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Eget belopp' }))
+    const values: [RegExp, string][] = [[/^Belopp/, '350'], [/Din e-post/, 'kopare@example.se'],
+      [/Mottagarens namn/, 'Sara'], [/Mottagarens e-post/, 'sara@example.se'], [/Hälsning/, 'Grattis']]
+    for (const [label, value] of values) fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 350 kr' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Ändra' }))
+    expect(screen.queryByRole('button', { name: 'Ändra' })).toBeNull()
+    for (const [label, value] of values) expect(screen.getByLabelText(label)).toHaveValue(value)
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 350 kr' }))
+    await waitFor(() => expect(api.startCheckout).toHaveBeenCalledTimes(2))
+    expect(sentIds()[1]).toBe(sentIds()[0])
+  })
+
+  it('shows the card as it will be, and the corrected e-mail is what is sent', async () => {
+    vi.mocked(api.startCheckout).mockResolvedValue(CHECKOUT)
+    site(<PresentkortPage />)
+    const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    await screen.findByLabelText(/Din e-post/)
+    type(/Mottagarens namn/, 'Kim')
+    type(/Din e-post/, 'fel@example.se')
+    expect(screen.getByRole('group', { name: 'Så här ser presentkortet ut' })).toHaveTextContent('Till Kim')
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 250 kr' }))
+    expect(await screen.findByText('fel@example.se')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Ändra' }))
+    type(/Din e-post/, 'ratt@example.se')
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 250 kr' }))
+    expect(await screen.findByText('ratt@example.se')).toBeInTheDocument()
+    const [first, second] = vi.mocked(api.startCheckout).mock.calls.map(([, body]) => body)
+    expect(second.buyerEmail).toBe('ratt@example.se')
+    expect(second.purchaseId).not.toBe(first.purchaseId)
+  })
+
   it('stops the spinner and says so when confirmPayment itself throws', async () => {
     pay.stripe = Promise.resolve({})
     pay.confirmPayment.mockRejectedValue(new Error('IntegrationError'))
@@ -164,7 +202,9 @@ describe('PresentkortPage', () => {
     window.history.replaceState(null, '', '/presentkort?klart=1&payment_intent=pi_1&redirect_status=succeeded')
     window.sessionStorage.setItem('booqy-giftcard-purchase', JSON.stringify({ purchaseId: 'p', amountSek: 250, expiresAt: '2028-11-04T12:00:00Z' }))
     site(<PresentkortPage />)
-    expect(screen.getByText(/Presentkortet på 250 kr/)).toBeInTheDocument()
+    expect(screen.getByText('250 kr')).toBeInTheDocument()
+    expect(screen.getByText('Gäller till och med 4 nov 2028')).toBeInTheDocument()
+    expect(screen.getByText('Betalt')).toBeInTheDocument()
   })
 
   it('never thanks for a payment Stripe reports as failed', async () => {
@@ -219,7 +259,9 @@ describe('PresentkortPage', () => {
   it('tells where the code goes under the recipient e-mail field', async () => {
     site(<PresentkortPage />)
     const input = await screen.findByLabelText(/^Mottagarens e-post \(valfritt\)/)
-    expect(input).toHaveAccessibleDescription('Koden skickas dit.')
+    expect(input).toHaveAccessibleDescription('Tomt: koden kommer till dig.')
+    fireEvent.change(input, { target: { value: 'sara@example.se' } })
+    expect(input).toHaveAccessibleDescription('Koden skickas hit.')
   })
 })
 

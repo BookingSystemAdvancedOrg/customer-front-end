@@ -233,7 +233,7 @@ function zonedOrDefault(now: Date, timeZone: string) {
  * Passen ett visst datum: avvikande dag (stängt / andra tider) före
  * veckoschemat; en dag med fullbokade pass (closedIntervals) följer schemat.
  */
-function rangesOn(
+export function rangesOn(
   hours: BusinessHours,
   special: Map<string, PublicSpecialDay>,
   date: string,

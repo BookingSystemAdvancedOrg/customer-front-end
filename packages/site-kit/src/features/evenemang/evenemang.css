@@ -42,53 +42,91 @@
 .evenemang-page li + li {
   margin-top: 0;
 }
-.evenemang-item {
-  position: relative;
-  display: grid;
-  gap: var(--bq-space-1);
-  padding: var(--bq-space-5);
-  border-radius: var(--bq-radius-card);
-  background: var(--bq-surface);
-  color: var(--bq-ink);
-  box-shadow: var(--bq-shadow-sm);
+/* En vit biljett: talongen med datum, titeln, tiden och priset; hela ytan är länken. */
+.evenemang-item.guest-receipt {
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--bq-space-3);
+  min-height: 88px;
+  padding: 0 var(--bq-space-4) 0 0;
+  margin-bottom: 6px;
 }
-.evenemang-item:hover {
-  box-shadow: var(--bq-shadow-md);
+.evenemang-item.guest-receipt p {
+  margin: 0;
+}
+.evenemang-item__stub {
+  display: grid;
+  align-content: center;
+  align-self: stretch;
+  justify-items: center;
+  border-inline-end: 1.5px dashed var(--border);
+  font: 500 0.75rem/1.3 var(--mono);
+}
+.evenemang-item__stub strong {
+  font-size: 1.5rem;
+}
+.evenemang-item__text {
+  min-width: 0;
+  padding-block: var(--bq-space-3);
 }
 .evenemang-page .evenemang-item__title {
   margin: 0;
-  font: 700 var(--bq-text-xl)/1.2 var(--bq-font-display);
-  color: var(--bq-ink);
+  font: 700 1.25rem/1.2 var(--bq-font-display);
+  color: var(--ink);
+  overflow-wrap: anywhere;
 }
 .evenemang-item__title a {
   color: inherit;
   text-decoration: none;
 }
-/* Hela kortet är klickbart, länken i rubriken bär fokus och namn. */
 .evenemang-item__title a::after {
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: var(--bq-radius-card);
 }
 .evenemang-item__title a:focus-visible {
   outline: none;
 }
 .evenemang-item__title a:focus-visible::after {
-  box-shadow: 0 0 0 4px var(--bq-focus);
+  box-shadow: inset 0 0 0 3px var(--accent);
 }
-.evenemang-item__when,
 .evenemang-item__meta {
-  margin: 0;
+  color: var(--muted);
 }
-.evenemang-item__when {
+.evenemang-item__arrow {
+  font-size: 1.25rem;
+}
+.evenemang-item.is-sold-out :is(.evenemang-item__stub, .evenemang-item__title, .evenemang-item__arrow) {
+  color: var(--muted);
+}
+
+/* Sista dag, pris och knapp */
+.evenemang-refund h2 {
+  margin: 0 0 var(--bq-space-1);
+  font-size: var(--bq-text-lg);
+}
+.evenemang-refund p {
+  margin: 0;
+  white-space: pre-line;
+}
+.evenemang-submit {
+  display: grid;
+  justify-items: start;
+}
+.evenemang-date.is-closed {
+  min-height: 44px;
+  padding-block: var(--bq-space-1);
+}
+.evenemang-type.is-sold-out {
+  min-height: 44px;
+  padding-block: var(--bq-space-1);
   color: var(--bq-muted);
 }
-.evenemang-item__when::first-letter {
-  text-transform: uppercase;
+.evenemang-receipt {
+  max-width: 420px;
 }
-.evenemang-item__meta {
-  font-weight: 600;
+.evenemang-receipt__when::first-letter {
+  text-transform: uppercase;
 }
 
 /* Köpet */
@@ -278,19 +316,15 @@
   margin: 0;
 }
 
-/* Evenemangets bild (samma bild-CDN som menyn) */
-.evenemang-item--image {
-  padding-top: 0;
-}
+/* Evenemangets bild (samma bild-CDN som menyn), överst på biljetten */
 .evenemang-item__img {
+  grid-column: 1 / -1;
   display: block;
-  width: calc(100% + 2 * var(--bq-space-5));
+  width: calc(100% + var(--bq-space-4));
   max-width: none;
   height: auto;
   aspect-ratio: 16 / 9;
-  margin: 0 calc(-1 * var(--bq-space-5)) var(--bq-space-3);
-  /* Kortet klipper inte (fokusringen ligger utanför), bilden rundar själv sina övre hörn. */
-  border-radius: var(--bq-radius-card) var(--bq-radius-card) 0 0;
+  border-radius: var(--r-md) var(--r-md) 0 0;
   object-fit: cover;
 }
 .evenemang-hero-img {
@@ -301,4 +335,15 @@
   margin-block: var(--bq-space-3) var(--bq-space-4);
   border-radius: var(--bq-radius-card);
   object-fit: cover;
+}
+
+/* Tack-sidan: rubriken får fokus av sidan, inte av gästen, så ingen ring. */
+.evenemang-page > h1[tabindex='-1']:focus {
+  outline: none;
+}
+.evenemang-page > .add-to-calendar {
+  margin-block: var(--bq-space-4);
+}
+.guest-receipt.evenemang-receipt {
+  margin-bottom: 20px;
 }
