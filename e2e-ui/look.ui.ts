@@ -136,7 +136,7 @@ test.describe('the order summary keeps every price in one column', () => {
       test(`${name} photos ${width}`, async ({ page }) => {
         await open(page, '/bestall', { width, height: 844, theme: 'light' })
         for (const dish of dishes) await page.locator('.dish', { hasText: dish }).getByRole('button', { name: /Lägg till/ }).click()
-        await page.locator('.order-cart').getByRole('button', { name: /Fortsätt/ }).click()
+        await page.locator('.order-cart').getByRole('button', { name: /Till kassan/ }).click()
         const peek = page.locator('.checkout-peek summary')
         if (await peek.isVisible().catch(() => false)) await peek.click()
         const lines = page.locator('.sum-lines:visible').first()

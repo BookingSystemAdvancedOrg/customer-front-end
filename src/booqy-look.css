@@ -1267,6 +1267,8 @@ html[data-lg='off'] [data-glide='track'] {
   background-color: var(--field-bg-focus);
   box-shadow: var(--field-inset), 0 0 0 3px var(--field-ring);
 }
+/* Den långa selektorn: utan den vinner fältregeln ovan på alla fält utom det i fokus. */
+:root :is(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='hidden']):not([type='file']):not([type='submit']):not([type='button']):not([type='color']), .combo, textarea)[aria-invalid='true'],
 :root :is(input, textarea)[aria-invalid='true'],
 :root .combo[aria-invalid='true'] {
   border-color: var(--danger);

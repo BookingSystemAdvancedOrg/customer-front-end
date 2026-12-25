@@ -1,6 +1,8 @@
 import { apiGet, apiPost, ApiError } from '../../shared/api'
 import { guestErrorPrelude, UNKNOWN_TEXT } from '../../shared/guestError'
 import { clock } from '../../shared/clock'
+import { openStatus } from '../../shared/locationApi'
+import type { SiteLocation } from '../../shared/site'
 import { formatOre } from '../../shared/money'
 import { withAttribution } from '../../shared/visits'
 import { CART_KEY_PREFIX, ORDER_TOKEN_PREFIX, ORDER_UNPAID_PREFIX } from '../../shared/storageRegistry'
@@ -366,6 +368,39 @@ export function closedMessage(state: OrderingState, phone: string): string {
     default:
       return `Det går inte att beställa online just nu.${phone ? ` Ring oss på ${phone}.` : ''}`
   }
+}
+
+const WEEKDAYS: Record<string, string> = {
+  mån: 'måndag', tis: 'tisdag', ons: 'onsdag', tor: 'torsdag', fre: 'fredag', lör: 'lördag', sön: 'söndag',
+}
+
+/**
+ * Stängt för dagen eller inte öppnat än, sagt efter platsens öppettider:
+ * "Beställningen öppnar 12:00" (med veckodag om det inte är i dag), eller
+ * "Sista beställning har passerat" medan restaurangen fortfarande är öppen.
+ * Null utan öppettider.
+ */
+export function openingText(location: SiteLocation, now = new Date()): string | null {
+  const timeZone = location.timezone || 'Europe/Stockholm'
+  const status = openStatus(location.businessHours ?? {}, location.specialDays ?? [], timeZone, now)
+  if (status.open) return 'Sista beställning har passerat'
+  const match = /^Öppnar (?:(.+) )?(\d{2}:\d{2})$/.exec(status.text)
+  if (!match) return null
+  const [, when, time] = match
+  const day = when === 'i morgon'
+    ? new Intl.DateTimeFormat('sv-SE', { weekday: 'long', timeZone }).format(new Date(now.getTime() + 86_400_000))
+    : when && (WEEKDAYS[when] ?? when)
+  return `Beställningen öppnar ${day ? `${day} ` : ''}${time}`
+}
+
+/**
+ * Två rader som blir en: båda textererna följer med. Null när de inte ryms
+ * tillsammans: hellre två rader än en avklippt allergi.
+ */
+export function mergeLineNotes(a: LineNote | undefined, b: LineNote | undefined): LineNote | null {
+  const join = (x = '', y = '') => [...new Set([x.trim(), y.trim()].filter(Boolean))].join(', ')
+  const merged = { note: join(a?.note, b?.note), allergy: join(a?.allergy, b?.allergy) }
+  return merged.note.length > LINE_TEXT_MAX || merged.allergy.length > LINE_TEXT_MAX ? null : merged
 }
 
 /** När menyn hämtats om och rätten faktiskt plockats ur varukorgen. */

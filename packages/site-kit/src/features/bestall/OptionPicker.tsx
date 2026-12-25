@@ -1,40 +1,46 @@
-import { useId, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { allergenText, optionsOre, ore, validPicks } from '../meny/menuApi'
+import { useId, useState } from 'react'
+import { allergenAnswer, optionsOre, ore, validPicks } from '../meny/menuApi'
 import type { PublicMenuItem } from '../meny/menuApi'
-import { useModalFocus } from '../../shared/useModalFocus'
-import { kronor } from './orderApi'
+import { DishSheet } from '../../shared/DishSheet'
+import { kronor, MAX_QUANTITY } from './orderApi'
 import type { OptionPick } from './orderApi'
 
 /**
- * Tillvalen för en rätt innan den läggs i varukorgen: ett val i en grupp
- * med "Ett val" (radioknappar, med "Inget" när gruppen är valfri), annars
- * kryssrutor upp till gruppens max.
- * Priset visas med tilläggen; servern räknar om det när beställningen görs.
+ * Rättens ruta på beställningssidan: DishSheet med tillvalen (ett val i en
+ * grupp med "Ett val" är radioknappar, med "Inget" när gruppen är valfri,
+ * annars kryssrutor upp till gruppens max) och foten med antal och knapp.
+ * Priset på knappen följer tillval och antal; servern räknar om det.
  */
 export function OptionPicker({
   dish,
-  onAdd,
+  open = true,
+  picks: initialPicks,
+  quantity: initialQuantity = 1,
+  saving = false,
+  closed,
+  onSubmit,
   onClose,
 }: {
   dish: PublicMenuItem
-  onAdd: (picks: OptionPick[]) => void
+  open?: boolean
+  /** Radens val och antal när gästen ändrar en rad i varukorgen. */
+  picks?: OptionPick[]
+  quantity?: number
+  saving?: boolean
+  /** Varför det inte går att beställa just nu; knappen är då av. */
+  closed?: string | null
+  onSubmit: (picks: OptionPick[], quantity: number) => void
   onClose: () => void
 }) {
   const titleId = useId()
-  const panelRef = useRef<HTMLDivElement>(null)
-  const closeRef = useRef<HTMLButtonElement>(null)
+  const reasonId = useId()
   const groups = dish.options ?? []
   // Förvalt: första valet i en grupp som krävs och bara tillåter ett.
-  const [picks, setPicks] = useState<OptionPick[]>(() =>
-    groups.filter((g) => g.required && g.maxChoices === 1 && g.choices[0])
-      .map((g) => ({ group: g.name, choice: g.choices[0].name })),
-  )
-  const ok = validPicks(dish, picks)
-  const unit = ore(dish.price) + optionsOre(dish, picks)
-  const allergens = allergenText(dish.allergens)
-
-  useModalFocus({ panelRef, initialRef: closeRef, onClose })
+  const [picks, setPicks] = useState<OptionPick[]>(() => initialPicks ?? groups
+    .filter((g) => g.required && g.maxChoices === 1 && g.choices[0])
+    .map((g) => ({ group: g.name, choice: g.choices[0].name })))
+  const [quantity, setQuantity] = useState(initialQuantity)
+  const total = (ore(dish.price) + optionsOre(dish, picks)) * quantity
 
   function clearGroup(group: string) {
     setPicks((prev) => prev.filter((p) => p.group !== group))
@@ -50,64 +56,80 @@ export function OptionPicker({
     })
   }
 
-  return createPortal(
-    <div className="opening-hours-modal-root option-picker-root">
-      <button type="button" className="opening-hours-modal-backdrop" aria-label="Stäng" onClick={onClose} />
-      <div ref={panelRef} className="opening-hours-modal-panel option-picker" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-        <div className="opening-hours-modal-header">
-          <h2 id={titleId} className="opening-hours-modal-heading" translate="no">{dish.name}</h2>
-          <button ref={closeRef} type="button" className="opening-hours-modal-close" onClick={onClose} aria-label="Stäng">
-            <span aria-hidden="true">×</span>
-          </button>
-        </div>
-        {allergens && <p className="dish-allergens">{allergens}</p>}
-        {groups.map((g) => {
-          const single = g.maxChoices === 1
-          const mine = picks.filter((p) => p.group === g.name)
+  const options = groups.map((g) => {
+    const single = g.maxChoices === 1
+    const mine = picks.filter((p) => p.group === g.name)
+    return (
+      <fieldset key={g.name} className="option-group">
+        <legend>
+          {g.name}
+          <span className="option-group-rule">
+            {g.required ? 'Krävs' : 'Valfritt'}
+            {!single && `, välj upp till ${g.maxChoices}`}
+          </span>
+        </legend>
+        {single && !g.required && (
+          <label className="option-choice">
+            <input type="radio" name={`${titleId}-${g.name}`} checked={mine.length === 0} onChange={() => clearGroup(g.name)} />
+            <span className="option-choice-name">Inget</span>
+          </label>
+        )}
+        {g.choices.map((c) => {
+          const checked = mine.some((p) => p.choice === c.name)
           return (
-            <fieldset key={g.name} className="option-group">
-              <legend>
-                {g.name}
-                <span className="option-group-rule">
-                  {g.required ? 'Krävs' : 'Valfritt'}
-                  {!single && `, välj upp till ${g.maxChoices}`}
-                </span>
-              </legend>
-              {single && !g.required && (
-                <label className="option-choice">
-                  <input
-                    type="radio"
-                    name={`${titleId}-${g.name}`}
-                    checked={mine.length === 0}
-                    onChange={() => clearGroup(g.name)}
-                  />
-                  <span className="option-choice-name">Inget</span>
-                </label>
-              )}
-              {g.choices.map((c) => {
-                const checked = mine.some((p) => p.choice === c.name)
-                return (
-                  <label key={c.name} className="option-choice">
-                    <input
-                      type={single ? 'radio' : 'checkbox'}
-                      name={`${titleId}-${g.name}`}
-                      checked={checked}
-                      disabled={!single && !checked && mine.length >= g.maxChoices}
-                      onChange={() => toggle(g.name, c.name, single, g.maxChoices)}
-                    />
-                    <span className="option-choice-name">{c.name}</span>
-                    {c.price > 0 && <span className="option-choice-price">+{kronor(ore(c.price))}</span>}
-                  </label>
-                )
-              })}
-            </fieldset>
+            <label key={c.name} className="option-choice">
+              <input
+                type={single ? 'radio' : 'checkbox'}
+                name={`${titleId}-${g.name}`}
+                checked={checked}
+                disabled={!single && !checked && mine.length >= g.maxChoices}
+                onChange={() => toggle(g.name, c.name, single, g.maxChoices)}
+              />
+              <span className="option-choice-name">{c.name}</span>
+              {c.price > 0 && <span className="option-choice-price">+{kronor(ore(c.price))}</span>}
+            </label>
           )
         })}
-        <button type="button" className="btn-primary option-picker-add" disabled={!ok} onClick={() => onAdd(picks)}>
-          Lägg till · {kronor(unit)}
-        </button>
-      </div>
-    </div>,
-    document.body,
+      </fieldset>
+    )
+  })
+
+  return (
+    <DishSheet
+      open={open}
+      name={dish.name}
+      description={dish.description}
+      imageKey={dish.imageKey}
+      imageFocus={dish.imageFocus}
+      allergenLine={allergenAnswer(dish)}
+      extra={groups.length > 0 && options}
+      onClose={onClose}
+    >
+      {dish.alcohol ? (
+        <span className="order-no-pickup">Ej för avhämtning</span>
+      ) : (
+        <>
+          {closed && <p className="dish-sheet-closed" id={reasonId}>{closed}</p>}
+          <span className="stepper" role="group" aria-label={`Antal ${dish.name}`}>
+            <button type="button" aria-label="Minska antalet" disabled={quantity <= 1} onClick={() => setQuantity(quantity - 1)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
+            </button>
+            <span aria-live="polite">{quantity}</span>
+            <button type="button" aria-label="Öka antalet" disabled={quantity >= MAX_QUANTITY} onClick={() => setQuantity(quantity + 1)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            </button>
+          </span>
+          <button
+            type="button"
+            className="btn-primary dish-sheet-cta"
+            disabled={Boolean(closed) || !validPicks(dish, picks)}
+            aria-describedby={closed ? reasonId : undefined}
+            onClick={() => onSubmit(picks, quantity)}
+          >
+            {saving ? 'Spara' : 'Lägg till'} · {kronor(total)}
+          </button>
+        </>
+      )}
+    </DishSheet>
   )
 }
