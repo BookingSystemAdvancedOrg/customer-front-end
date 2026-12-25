@@ -77,7 +77,7 @@ export default function EvenemangPage() {
                   <p className="evenemang-item__meta">
                     {`${time(ev.nextOccurrence, tz)}, `}
                     {ev.soldOut ? <strong>Slutsålt</strong> : ev.fromPriceSek > 0 ? `från ${kr(ev.fromPriceSek)}` : 'gratis'}
-                    {ev.moreDates ? <span>{` · +${ev.moreDates} datum`}</span> : null}
+                    {ev.moreDates ? <span>{` · +${ev.moreDates}\u00a0datum`}</span> : null}
                   </p>
                 </div>
                 <span className="evenemang-item__arrow" aria-hidden="true">→</span>
