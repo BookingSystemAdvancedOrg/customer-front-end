@@ -45,7 +45,7 @@ const TicketReceive = lazy(sitePages.biljettTaEmot)
  * (länken i sms:et), inget anmälningsformulär.
  */
 function App() {
-  const { config, location } = useSite()
+  const { config } = useSite()
   const reservations = config.tenant.features.reservations
   const ordering = config.tenant.features.ordering
   const catering = config.tenant.features.catering
