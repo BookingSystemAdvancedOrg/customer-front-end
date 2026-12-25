@@ -3,6 +3,15 @@ import { defaultClientConditions, defaultServerConditions, defineConfig, loadEnv
 import react from '@vitejs/plugin-react'
 
 // https://vite.dev/config/
+// Origin för en riktig https-adress, annars tomt.
+function httpsOrigin(url: string): string {
+  try {
+    return /^https:\/\//.test(url) ? new URL(url).origin : ''
+  } catch {
+    return ''
+  }
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const apiTarget = env.VITE_API_BASE_URL ?? ''
@@ -21,13 +30,16 @@ export default defineConfig(({ mode }) => {
         // API-domän i prod.
         name: 'csp-api-origin',
         transformIndexHtml(html) {
-          let origin = "https://*.execute-api.eu-north-1.amazonaws.com"
-          try {
-            if (/^https:\/\//.test(apiTarget)) origin = new URL(apiTarget).origin
-          } catch {
-            // ogiltig URL - behåll standardvärdet
-          }
-          return html.replaceAll('%API_ORIGIN%', origin)
+          const api = httpsOrigin(apiTarget)
+          const images = httpsOrigin(env.VITE_MENU_IMAGE_BASE_URL ?? '')
+          // Anslutningarna öppnas redan medan skripten hämtas: API:t anropas med
+          // CORS (crossorigin), bilderna hämtas av vanliga <img>.
+          const links =
+            (api ? `<link rel="preconnect" href="${api}" crossorigin />\n    ` : '') +
+            (images ? `<link rel="preconnect" href="${images}" />\n    ` : '')
+          return html
+            .replaceAll('%API_ORIGIN%', api || 'https://*.execute-api.eu-north-1.amazonaws.com')
+            .replace('<title>', `${links}<title>`)
         },
       },
       {

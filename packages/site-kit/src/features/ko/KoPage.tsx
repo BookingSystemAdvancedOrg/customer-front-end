@@ -5,6 +5,7 @@ import './ko.css'
 import { ApiError } from '../../shared/api'
 import { botCheckMessage } from '../../shared/botCheckMessage'
 import { clock } from '../../shared/clock'
+import { openStatus } from '../../shared/locationApi'
 import { PhoneLink } from '../../shared/PhoneLink'
 import { PhoneInput } from '../../shared/PhoneInput'
 import { Select } from '../../shared/Select'
@@ -182,10 +183,26 @@ function JoinForm({ onJoined }: { onJoined: (token: string) => void }) {
     }
   }
 
+  // Utan några öppettider alls går det inte att säga att det är stängt.
+  const status = openStatus(location.businessHours ?? {}, location.specialDays ?? [], location.timezone || undefined)
+  const hasHours = Object.values(location.businessHours ?? {}).some((day) => day?.length)
+  const closed = !status.open && (hasHours || status.text !== 'Stängt')
+  if (closed && !/^Öppnar \d/.test(status.text)) {
+    return (
+      <section className="page-hero page-prose ko-page" data-bq-theme="restaurant">
+        <h1>Kö</h1>
+        <p>{`${location.name} är stängt just nu.${status.text === 'Stängt' ? '' : ` ${status.text}.`}`}</p>
+        {config.tenant.features.reservations ? <p><Link to="/boka-bord">Boka bord</Link></p> : null}
+      </section>
+    )
+  }
+
   return (
     <section className="page-hero page-prose ko-page" data-bq-theme="restaurant">
       <h1>Kö</h1>
-      <p>{`Alla bord hos ${location.name} är upptagna just nu. Ställ dig i kö så sms:ar vi när ett bord blir ledigt i dag.`}</p>
+      <p>{closed
+        ? `${location.name} är stängt just nu. ${status.text}. Ställ dig i kö redan nu så sms:ar vi när ett bord blir ledigt i dag.`
+        : `Alla bord hos ${location.name} är upptagna just nu. Ställ dig i kö så sms:ar vi när ett bord blir ledigt i dag.`}</p>
       <form onSubmit={submit} noValidate>
         <div className="booking-grid">
           <label className="booking-field">
@@ -207,7 +224,7 @@ function JoinForm({ onJoined }: { onJoined: (token: string) => void }) {
           </label>
         </div>
         <p className="guest-notice">
-          Vi använder ditt namn och mobilnummer för att hålla din plats i kön och sms:a när bordet är klart.
+          Vi använder ditt namn och mobilnummer för att hålla din plats i kön och sms:a när bordet är klart.{' '}
           {`Uppgifterna raderas 30 dagar efter dagen. ${config.tenant.name} är personuppgiftsansvarig.`}{' '}
           <Link to="/integritetspolicy" target="_blank" rel="noopener">Läs integritetspolicyn</Link>
         </p>

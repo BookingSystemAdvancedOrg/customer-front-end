@@ -8,8 +8,10 @@ import { PhoneLink } from '../../shared/PhoneLink'
 import { useLocationInfo } from '../../shared/useLocationInfo'
 import { useSite } from '../../shared/SiteContext'
 import { useRequestId } from '../../shared/requestId'
+import { PaidStamp } from '../../shared/payment/PaymentTicket'
 import { PaymentIntentForm } from '../../shared/payment/PaymentIntentForm'
 import type { IntentPaid } from '../../shared/payment/PaymentIntentForm'
+import { NOT_PAID_TEXT, UNSURE_TEXT, leftPaymentState } from '../../shared/payment/leftPayment'
 import { validEmail } from '../boka/bookingApi'
 import {
   getOffer,
@@ -23,6 +25,8 @@ import {
 } from './giftApi'
 
 type Paid = IntentPaid
+/** Det gästen fyllt i för köpet som ska betalas: bara i minnet, aldrig sparat. */
+interface Gift { amountSek: number; name: string; greeting: string; sendTo: string }
 const CUSTOM = 'custom'
 
 /**
@@ -39,6 +43,20 @@ function returnedFromStripe(): { paid: Paid | null; failed: boolean } {
   return { paid: null, failed: true }
 }
 
+/** Presentkortet som det blir: vitt, rivet, med det gästen har skrivit. */
+function GiftCard({ amountSek, name, greeting, months }: { amountSek: number; name: string; greeting: string; months: number }) {
+  const { config } = useSite()
+  return (
+    <div className="guest-receipt gift-card" role="group" aria-label="Så här ser presentkortet ut">
+      <p className="guest-receipt__label">Presentkort hos <strong translate="no">{config.tenant.name}</strong></p>
+      <p className="guest-receipt__big">{amountSek > 0 ? kr(amountSek) : '- kr'}</p>
+      {name ? <p className="gift-card__to" translate="no">{`Till ${name}`}</p> : null}
+      {greeting ? <p className="gift-card__greeting" translate="no">{greeting}</p> : null}
+      <p className="guest-receipt__label">{`Gäller i ${months} månader`}</p>
+    </div>
+  )
+}
+
 /** /presentkort: välj belopp, fyll i, betala. Koden kommer via e-post när Stripe har bekräftat betalningen. */
 export default function PresentkortPage() {
   const { config, location } = useSite()
@@ -47,10 +65,40 @@ export default function PresentkortPage() {
   // Tillfälligt fel (nät, 429, 5xx): gästen får försöka igen, vi säger inte att presentkort saknas.
   const [loadFailed, setLoadFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const [checkout, setCheckout] = useState<Checkout | null>(null)
+  const [pay, setPay] = useState<{ checkout: Checkout; gift: Gift; notice?: string } | null>(null)
+  const checkout = pay?.checkout
+  // Betalsteget börjar med kortet och "Skickas till", inte mitt i betalformuläret.
+  const payRef = useRef<HTMLDivElement>(null)
   const [returned] = useState(returnedFromStripe)
   const [paid, setPaid] = useState<Paid | null>(returned.paid)
   const info = useLocationInfo()
+  // Köpet gästen lämnade för Klarna eller banken utan att betala.
+  const [stored] = useState(rememberedPurchase)
+  const left = paid ? undefined : stored?.left
+  const [notice, setNotice] = useState<string | null>(
+    returned.failed ? 'Betalningen gick inte igenom och inget har dragits. Försök igen, gärna med ett annat betalsätt.' : null)
+
+  useEffect(() => {
+    if (!left || !stored) return
+    let live = true
+    void leftPaymentState(config.stripe?.publishableKey, left).then((state) => {
+      if (!live) return
+      rememberPurchase({ ...stored, left: undefined })
+      if (state === 'succeeded' || state === 'processing') return setPaid(state)
+      if (state !== 'open') return setNotice((n) => n ?? (state ? NOT_PAID_TEXT : UNSURE_TEXT))
+      // Samma betalning igen, så att gästen slipper fylla i allt. Namn, hälsning och adress sparas aldrig i webbläsaren.
+      setPay((now) => now ?? {
+        checkout: { ...left, amountSek: stored.amountSek, expiresAt: stored.expiresAt },
+        gift: { amountSek: stored.amountSek, name: '', greeting: '', sendTo: '' },
+        notice: NOT_PAID_TEXT,
+      })
+    })
+    return () => {
+      live = false
+    }
+    // Bara när sidan öppnas.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     getOffer(location.locationId)
@@ -64,7 +112,7 @@ export default function PresentkortPage() {
     window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.hash}`)
   }, [returned.failed])
 
-  if (paid) return <ThankYou status={paid} />
+  if (paid) return <ThankYou status={paid} gift={pay?.gift} />
   if (missing || !config.tenant.features?.giftCards) {
     return (
       <section className="page-hero page-prose presentkort-page" data-bq-theme="restaurant">
@@ -95,39 +143,52 @@ export default function PresentkortPage() {
   }
 
   return (
-    <section className="page-hero page-prose presentkort-page" data-bq-theme="restaurant">
+    <section className="page-hero page-prose presentkort-page presentkort-page--buy" data-bq-theme="restaurant">
       <h1>Presentkort</h1>
-      {returned.failed && !checkout ? (
-        <Bar variant="banner" tone="danger">Betalningen gick inte igenom och inget har dragits. Försök igen, gärna med ett annat betalsätt.</Bar>
-      ) : null}
+      {notice && !checkout ? <Bar variant="banner" tone="danger">{notice}</Bar> : null}
       <p>{`Ge bort en middag hos ${config.tenant.name}. Presentkortet gäller i ${offer.validityMonths} månader och kan användas både i restaurangen och när man beställer här på hemsidan.`}</p>
-      {checkout ? (
-        <PaymentIntentForm
-          clientSecret={checkout.clientSecret}
-          stripeAccount={checkout.stripeAccount}
-          payLabel={`Betala ${kr(checkout.amountSek)}`}
-          returnUrl={`${window.location.origin}${window.location.pathname}?klart=1${window.location.hash}`}
-          onPaid={setPaid}
-          onBack={() => setCheckout(null)}
-          backLabel="Ändra"
-        />
+      {pay ? (
+        <div ref={payRef} className="gift-layout">
+          <GiftCard {...pay.gift} months={offer.validityMonths} />
+          <div className="gift-main">
+            {pay.gift.sendTo ? <p className="gift-sendto">Skickas till <strong translate="no">{pay.gift.sendTo}</strong></p> : null}
+            <PaymentIntentForm
+              clientSecret={pay.checkout.clientSecret}
+              stripeAccount={pay.checkout.stripeAccount}
+              payLabel={`Betala ${kr(pay.checkout.amountSek)}`}
+              returnUrl={`${window.location.origin}${window.location.pathname}?klart=1${window.location.hash}`}
+              onPaid={setPaid}
+              onBack={() => setPay(null)}
+              backLabel="Ändra"
+              topRef={payRef}
+              notice={pay.notice}
+              onLeaving={(leaving) => {
+                const purchase = rememberedPurchase()
+                if (purchase) rememberPurchase({ ...purchase, left: leaving ? { clientSecret: pay.checkout.clientSecret, stripeAccount: pay.checkout.stripeAccount } : undefined })
+              }}
+            />
+          </div>
+        </div>
       ) : null}
       {/* Ligger kvar dold under betalningen, så att Ändra har kvar det gästen fyllt i. */}
       <div hidden={Boolean(checkout)}>
-        <Details offer={offer} onCheckout={setCheckout} />
+        <Details offer={offer} startSek={left ? stored?.amountSek : undefined} onCheckout={(checkout, gift) => setPay({ checkout, gift })} />
       </div>
       <p><Link to="/presentkort/saldo">Se saldot på ett presentkort</Link></p>
     </section>
   )
 }
 
-function Details({ offer, onCheckout }: { offer: Offer; onCheckout: (c: Checkout) => void }) {
+function Details({ offer, startSek, onCheckout }: { offer: Offer; /** Beloppet i köpet gästen lämnade. */ startSek?: number; onCheckout: (c: Checkout, gift: Gift) => void }) {
   const { config, location } = useSite()
   // Ett id per köp: samma belopp, adresser och hälsning får samma id (shared/requestId.ts).
   const purchaseIds = useRequestId()
   // The chosen tab: one of the fixed amounts, or "custom" (the amount field below).
-  const [choice, setChoice] = useState<string>(offer.amountsSek.length ? String(offer.amountsSek[0]) : CUSTOM)
-  const [custom, setCustom] = useState('')
+  const [choice, setChoice] = useState<string>(() => {
+    if (startSek && !offer.amountsSek.includes(startSek)) return CUSTOM
+    return offer.amountsSek.length ? String(startSek ?? offer.amountsSek[0]) : CUSTOM
+  })
+  const [custom, setCustom] = useState(choice === CUSTOM && startSek ? String(startSek) : '')
   const [buyerEmail, setBuyerEmail] = useState('')
   const [recipientName, setRecipientName] = useState('')
   const [recipientEmail, setRecipientEmail] = useState('')
@@ -176,7 +237,10 @@ function Details({ offer, onCheckout }: { offer: Offer; onCheckout: (c: Checkout
         throw err
       })
       rememberPurchase({ purchaseId, amountSek: out.amountSek, expiresAt: out.expiresAt })
-      onCheckout(out)
+      onCheckout(out, {
+        amountSek: out.amountSek, name: purchase.recipientName ?? '', greeting: purchase.message ?? '',
+        sendTo: purchase.recipientEmail ?? purchase.buyerEmail,
+      })
     } catch (err) {
       setError(giftErrorMessage(err, 'Det gick inte att starta köpet. Försök igen.'))
     } finally {
@@ -189,7 +253,9 @@ function Details({ offer, onCheckout }: { offer: Offer; onCheckout: (c: Checkout
   const emailError = tried && !emailOk
   const recipientError = tried && !recipientOk
   return (
-    <form onSubmit={submit} noValidate>
+    <div className="gift-layout">
+    <GiftCard amountSek={customOk ? chosen : 0} name={recipientName.trim()} greeting={message.trim()} months={offer.validityMonths} />
+    <form className="gift-main" onSubmit={submit} noValidate>
       <Bar variant="tab" label="Välj belopp" items={amountTabs} value={choice}
         onChange={(key) => { setChoice(key); if (key !== CUSTOM) setCustom('') }} />
       <div className="booking-grid">
@@ -207,19 +273,12 @@ function Details({ offer, onCheckout }: { offer: Offer; onCheckout: (c: Checkout
           </label>
         ) : null}
         <label className="booking-field">
-          <span>Din e-post (kvitto{recipientEmail ? '' : ' och koden'})</span>
-          <input ref={emailRef} type="email" autoComplete="email" required value={buyerEmail}
-            aria-invalid={emailError || undefined} aria-describedby={emailError ? 'gift-email-error' : undefined}
-            onChange={(e) => setBuyerEmail(e.target.value)} />
-          {emailError ? (
-            <small id="gift-email-error" className="field-hint error">
-              {buyerEmail.trim() ? 'Kontrollera e-postadressen.' : 'Fyll i din e-post.'}
-            </small>
-          ) : null}
-        </label>
-        <label className="booking-field">
           <span>Mottagarens namn (valfritt)</span>
           <input maxLength={80} value={recipientName} onChange={(e) => setRecipientName(e.target.value)} />
+        </label>
+        <label className="booking-field booking-field--wide">
+          <span>Hälsning (valfritt)</span>
+          <textarea maxLength={300} rows={3} value={message} onChange={(e) => setMessage(e.target.value)} />
         </label>
         <label className="booking-field">
           <span>Mottagarens e-post (valfritt)</span>
@@ -229,11 +288,18 @@ function Details({ offer, onCheckout }: { offer: Offer; onCheckout: (c: Checkout
             onChange={(e) => setRecipientEmail(e.target.value)} />
           {recipientError
             ? <small id="gift-recipient-error" className="field-hint error">Kontrollera e-postadressen.</small>
-            : <small id="gift-recipient-hint" className="field-hint">Koden skickas dit.</small>}
+            : <small id="gift-recipient-hint" className="field-hint">{recipientEmail.trim() ? 'Koden skickas hit.' : 'Tomt: koden kommer till dig.'}</small>}
         </label>
-        <label className="booking-field booking-field--wide">
-          <span>Hälsning (valfritt)</span>
-          <textarea maxLength={300} rows={3} value={message} onChange={(e) => setMessage(e.target.value)} />
+        <label className="booking-field">
+          <span>Din e-post</span>
+          <input ref={emailRef} type="email" autoComplete="email" required value={buyerEmail}
+            aria-invalid={emailError || undefined} aria-describedby={emailError ? 'gift-email-error' : undefined}
+            onChange={(e) => setBuyerEmail(e.target.value)} />
+          {emailError ? (
+            <small id="gift-email-error" className="field-hint error">
+              {buyerEmail.trim() ? 'Kontrollera e-postadressen.' : 'Fyll i din e-post.'}
+            </small>
+          ) : null}
         </label>
       </div>
       <p className="guest-notice">
@@ -247,19 +313,34 @@ function Details({ offer, onCheckout }: { offer: Offer; onCheckout: (c: Checkout
         {choice === CUSTOM && !customOk ? 'Till betalning' : `Till betalning, ${kr(chosen)}`}
       </Button>
     </form>
+    </div>
   )
 }
 
-function ThankYou({ status }: { status: Paid }) {
+/** "14 nov 2028". */
+const dayMonthYear = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00Z`)
+  .toLocaleDateString('sv-SE', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Stockholm' }).replace(/\./g, '')
+
+function ThankYou({ status, gift }: { status: Paid; gift?: Gift }) {
   const purchase = rememberedPurchase()
   useEffect(() => () => rememberPurchase(null), [])
   return (
     <section className="page-hero page-prose presentkort-page" data-bq-theme="restaurant" aria-live="polite">
       <h1>Tack för köpet!</h1>
+      {purchase ? (
+        <div className="guest-receipt gift-card">
+          <p className="guest-receipt__label">Presentkort</p>
+          <p className="guest-receipt__big">{kr(purchase.amountSek)}</p>
+          {gift?.name ? <p className="gift-card__to" translate="no">{`Till ${gift.name}`}</p> : null}
+          {gift?.sendTo ? <p>Skickas till <span translate="no">{gift.sendTo}</span></p> : null}
+          <p className="guest-receipt__label">{`Gäller till och med ${dayMonthYear(purchase.expiresAt)}`}</p>
+        </div>
+      ) : null}
+      <PaidStamp pending={status === 'processing'} text={status === 'processing' ? 'Behandlas' : 'Betalt'} />
       <p>
-        {purchase ? `Presentkortet på ${kr(purchase.amountSek)} ` : 'Presentkortet '}
-        {status === 'processing' ? 'behandlas av banken. Koden kommer via e-post så snart betalningen är klar' : 'är betalt. Koden kommer via e-post inom några minuter'}
-        {purchase ? ` och gäller till och med ${purchase.expiresAt.slice(0, 10)}` : ''}.
+        {status === 'processing'
+          ? 'Betalningen behandlas av banken. Koden kommer via e-post så snart den är klar.'
+          : 'Koden kommer via e-post inom några minuter.'}
       </p>
       <p className="cell-muted">Hittar du inte mejlet? Titta i skräpposten. Den som har koden kan använda presentkortet.</p>
     </section>

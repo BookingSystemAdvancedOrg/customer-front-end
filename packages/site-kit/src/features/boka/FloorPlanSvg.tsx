@@ -146,7 +146,7 @@ export function FloorPlanSvg({
         {selectable && <g className="plan-ripple" aria-hidden="true">{outline('floor-svg-ripple')}</g>}
         <text className="floor-svg-table-label" x={el.x} y={el.z - 0.12} textAnchor="middle">
           {label}
-        </text>
+        </text>{' '}
         <text className="floor-svg-table-seats" x={el.x} y={el.z + 0.22} textAnchor="middle">
           {badge}
         </text>

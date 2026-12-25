@@ -21,3 +21,91 @@
     padding: 0 var(--bq-space-2);
   }
 }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .presentkort-page .bq-bar__item {
+    min-height: 44px;
+  }
+}
+
+/* Presentkortet bredvid formuläret: överst på telefon, till höger på skrivbordet. */
+.gift-layout {
+  display: grid;
+  gap: var(--bq-space-4);
+  margin-block: var(--bq-space-4);
+}
+.gift-main {
+  min-width: 0;
+  container-type: inline-size;
+}
+/* En sajt kan ha en smal panel även på datorn: då bryts beloppen som på telefon. */
+@container (max-width: 520px) {
+  .gift-main .bq-bar--tab[data-bq-glide='track'] {
+    flex-wrap: wrap;
+    overflow: visible;
+    border-radius: var(--bq-radius-card);
+  }
+  .gift-main .bq-bar--tab[data-bq-glide='track'] .bq-bar__item {
+    flex: 1 1 auto;
+    padding: 0 var(--bq-space-2);
+  }
+}
+.guest-receipt.gift-card {
+  align-content: start;
+  gap: 4px;
+  min-height: 150px;
+  text-align: center;
+}
+.gift-card__to {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.gift-card__greeting {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.gift-sendto {
+  overflow-wrap: anywhere;
+}
+.presentkort-page .pay-actions > .bq-btn[type='submit'] {
+  width: 100%;
+  min-height: 52px;
+}
+@media (min-width: 1000px) {
+  .page-prose.presentkort-page--buy {
+    max-width: min(1000px, 100%);
+  }
+  .gift-layout {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    align-items: start;
+    gap: var(--bq-space-6);
+  }
+  .gift-layout > .gift-card {
+    position: sticky;
+    top: calc(var(--header-h) + 16px);
+    order: 1;
+    min-height: 200px;
+  }
+}
+
+/* Stämpeln utan rad under ska inte sträckas ut till hela rutans höjd. */
+.presentkort-page .pay-done {
+  align-content: start;
+  min-height: 0;
+}
+
+/* Telefon: en lång hälsning får inte skjuta ner formuläret medan gästen skriver. */
+@media (max-width: 999px) {
+  .gift-layout:has(form.gift-main) .gift-card__greeting {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}
+.gift-layout {
+  scroll-margin-top: calc(var(--header-h) + 24px);
+}
+.presentkort-page > .gift-card {
+  max-width: 420px;
+}

@@ -135,6 +135,29 @@
   color-scheme: dark;
 }
 
+/* Sidorna med @booqy/brand-delar (presentkort, saldo, kö, evenemang) läser
+   samma tokens som resten av sajten. Väljarna väger lika tungt som brandens
+   mörka, som laddas före. */
+:root[data-theme] [data-bq-theme='restaurant'],
+:root:not([data-theme]) [data-bq-theme='restaurant'] {
+  --bq-accent: var(--accent);
+  --bq-accent-hover: var(--accent-hover);
+  --bq-on-accent: var(--on-accent);
+  --bq-accent-ink: var(--accent-ink);
+  --bq-surface: var(--surface);
+  --bq-ink: var(--ink);
+  --bq-muted: var(--muted);
+  --bq-line: var(--paper-line);
+  --bq-hover: var(--fill);
+  --bq-focus: var(--focus);
+  --bq-radius-pill: var(--r-pill);
+  --bq-radius-inner: var(--r-md);
+  --bq-radius-card: var(--r-lg);
+  --bq-font-sans: var(--font);
+  --bq-font-display: var(--font);
+  --bq-font-mono: var(--mono);
+}
+
 :focus-visible {
   outline: 3px solid var(--ink-red);
   outline-offset: 3px;

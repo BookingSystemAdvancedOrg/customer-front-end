@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Bar, Button, Chip, Printing } from '@booqy/brand'
 import './evenemang.css'
 import { useSite } from '../../shared/SiteContext'
+import AddToCalendar from '../../shared/AddToCalendar'
+import { StickyBar } from '../../shared/StickyBar'
+import { validEmail } from '../boka/bookingApi'
 import { PaymentIntentForm } from '../../shared/payment/PaymentIntentForm'
 import type { IntentPaid } from '../../shared/payment/PaymentIntentForm'
+import { NOT_PAID_TEXT, UNSURE_TEXT, leftPaymentState } from '../../shared/payment/leftPayment'
 import { ApiError } from '../../shared/api'
 import {
   checkout,
@@ -27,6 +31,7 @@ import {
   when,
   type PublicEvent,
   type PublicOccurrence,
+  type RememberedPurchase,
   type TicketCheckout,
 } from './eventsApi'
 
@@ -114,13 +119,7 @@ export default function EvenemangDetaljPage() {
       {returned.failed ? (
         <Bar variant="banner" tone="danger">Betalningen gick inte igenom och inget har dragits. Försök igen, gärna med ett annat betalsätt.</Bar>
       ) : null}
-      <Purchase event={ev} onPaid={setPaid} onStale={reload} />
-      {ev.refundPolicy ? (
-        <>
-          <h2>Återbetalning</h2>
-          <p>{ev.refundPolicy}</p>
-        </>
-      ) : null}
+      <Purchase event={ev} failed={returned.failed} onPaid={setPaid} onStale={reload} />
     </section>
   )
 }
@@ -138,14 +137,19 @@ function occurrenceStatus(o: PublicOccurrence, listed: number): string {
 
 const bookable = (o: PublicOccurrence) => !o.soldOut && o.salesOpen !== false && o.left > 0
 
-function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: Paid) => void; onStale: () => void }) {
+function Purchase({ event, failed, onPaid, onStale }: { event: PublicEvent; /** Sidan säger redan att betalningen inte gick igenom. */ failed: boolean; onPaid: (p: Paid) => void; onStale: () => void }) {
   const { config, location } = useSite()
   const tz = location.timezone
   const listedFor = (o: PublicOccurrence) => listingsFor(event, o.occurrenceId).length
   const selectable = (o: PublicOccurrence) => bookable(o) || listedFor(o) > 0
   const firstOpen = event.occurrences.find(bookable) ?? event.occurrences.find(selectable)
   const [occurrenceId, setOccurrenceId] = useState(firstOpen?.occurrenceId ?? '')
-  const [chosen, setQty] = useState<Record<string, number>>({})
+  // Ett datum, en biljettsort och inget från andra gäster: en biljett är redan vald.
+  const [chosen, setQty] = useState<Record<string, number>>((): Record<string, number> => {
+    const [type] = event.ticketTypes
+    const only = event.occurrences.length === 1 && event.ticketTypes.length === 1 && !listingsFor(event, event.occurrences[0].occurrenceId).length
+    return only && type.available && bookable(event.occurrences[0]) ? { [type.typeId]: 1 } : {}
+  })
   const [pickedIds, setPicked] = useState<string[]>([])
   const [buyerName, setBuyerName] = useState('')
   const [buyerEmail, setBuyerEmail] = useState('')
@@ -154,12 +158,21 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [emailError, setEmailError] = useState<string | null>(null)
+  const [gaps, setGaps] = useState<{ tickets?: string; name?: string; email?: string }>({})
+  const nameRef = useRef<HTMLInputElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  const [button, setButton] = useState<Element | null>(null)
   // Köpet som håller platser utan att vara betalt (även före en omladdning): nästa köp ersätter det.
   const [stored] = useState(rememberedPurchase)
   const unpaid = useRef(stored?.eventId === event.eventId ? stored.orderId : undefined)
   // Försöket vars svar försvann: servern kan ha sparat det med de här kontaktuppgifterna.
   const unanswered = useRef<{ orderId: string; contact: string } | null>(null)
   const [held, setHeld] = useState<TicketCheckout | null>(null)
+  // Köpet gästen lämnade för Klarna eller banken utan att betala: samma betalning igen medan platserna hålls.
+  const [resumed, setResumed] = useState<RememberedPurchase | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  // Betalsteget börjar med rubriken, antalet och hur länge platserna hålls, inte mitt i betalformuläret.
+  const payRef = useRef<HTMLDivElement>(null)
   const errorRef = useRef<HTMLDivElement>(null)
   const emailRef = useRef<HTMLInputElement>(null)
 
@@ -179,6 +192,7 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
     fn()
     setOrderId(newId())
     setError(null)
+    setGaps((g) => ({ ...g, tickets: undefined }))
   }
   // Andrahandsbiljetter och nya platser är olika beställningar: det ena valet nollar det andra.
   const pick = (transferId: string, on: boolean) => change(() => {
@@ -186,6 +200,26 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
     setPicked((ids) => (on ? [...ids.filter((i) => i !== transferId), transferId] : ids.filter((i) => i !== transferId)))
   })
   const chooseSeats = (fn: () => void) => change(() => { setPicked([]); fn() })
+
+  useEffect(() => {
+    const left = stored?.eventId === event.eventId ? stored.left : undefined
+    if (!stored || !left) return
+    let live = true
+    void leftPaymentState(config.stripe?.publishableKey, left).then((state) => {
+      if (!live) return
+      rememberPurchase({ ...stored, left: undefined })
+      if (state === 'succeeded' || state === 'processing') return onPaid(state)
+      if (!failed) setNotice(state ? NOT_PAID_TEXT : UNSURE_TEXT)
+      if (state !== 'open' || Date.parse(left.until) <= Date.now()) return
+      setResumed(stored)
+      setHeld((now) => now ?? { clientSecret: left.clientSecret, stripeAccount: left.stripeAccount, amountSek: stored.amountSek, expiresAt: left.until })
+    })
+    return () => {
+      live = false
+    }
+    // Bara när sidan öppnas.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     if (error) errorRef.current?.focus()
@@ -200,7 +234,23 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!occurrence || (!lines.length && !picked.length) || busy) return
+    if (busy) return
+    // Allt som saknas sägs på en gång, och fokus går till det första.
+    const missing = {
+      tickets: !occurrence || (!lines.length && !picked.length) ? 'Välj minst en biljett' : undefined,
+      name: buyerName.trim() ? undefined : 'Fyll i ditt namn',
+      email: validEmail(buyerEmail) ? undefined : 'Fyll i din e-post',
+    }
+    setGaps(missing)
+    if (missing.tickets || missing.name || missing.email) {
+      const first = missing.tickets
+        // Ett slutsålt datum har bara andra gästers biljetter att välja.
+        ? formRef.current?.querySelector<HTMLElement>('.evenemang-types :is(button, input):not(:disabled)')
+        : missing.name ? nameRef.current : emailRef.current
+      first?.focus()
+      return
+    }
+    if (!occurrence) return
     setBusy(true)
     setError(null)
     setEmailError(null)
@@ -216,6 +266,7 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
       ...buyer,
       ...(unpaid.current && unpaid.current !== id ? { replacesOrderId: unpaid.current } : {}),
     })
+    const times = { startAt: occurrence.startAt, ...(occurrence.endAt ? { endAt: occurrence.endAt } : {}) }
     try {
       const out = await send().catch((err: unknown) => {
         // Bara kontaktuppgifterna skiljer från det sparade köpet: ett nytt köp ersätter det, en gång.
@@ -227,12 +278,12 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
         return send()
       })
       if (!out.clientSecret) {
-        rememberPurchase(null)
+        rememberPurchase({ eventId: event.eventId, title: event.title, amountSek: out.amountSek, qty: total, ...times })
         onPaid('free')
         return
       }
       unpaid.current = id
-      rememberPurchase({ orderId: id, eventId: event.eventId, title: event.title, amountSek: out.amountSek, qty: total })
+      rememberPurchase({ orderId: id, eventId: event.eventId, title: event.title, amountSek: out.amountSek, qty: total, ...times })
       setHeld(out)
     } catch (err) {
       const lost = !(err instanceof ApiError) || err.status >= 500
@@ -258,34 +309,53 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
   }
 
   if (held && held.clientSecret) {
+    const { clientSecret, stripeAccount } = held
+    const account = stripeAccount ?? config.stripe?.accountId ?? null
+    const count = resumed?.qty ?? total
+    const at = resumed?.startAt ? { startAt: resumed.startAt, endAt: resumed.endAt } as PublicOccurrence : occurrence
     return (
-      <div className="evenemang-pay">
+      <div ref={payRef} className="evenemang-pay">
         <h2>Betala</h2>
         <p>
-          {`${total} ${total === 1 ? 'biljett' : 'biljetter'}${picked.length ? ' från andra gäster' : ''}, ${occurrence ? occurrenceText(occurrence, tz) : ''}. `}
+          {`${count} ${count === 1 ? 'biljett' : 'biljetter'}${picked.length ? ' från andra gäster' : ''}, ${at ? occurrenceText(at, tz) : ''}. `}
           {`${picked.length ? 'Biljetterna' : 'Platserna'} hålls till kl. ${time(held.expiresAt, tz)}.`}
         </p>
         <PaymentIntentForm
-          clientSecret={held.clientSecret}
-          stripeAccount={held.stripeAccount ?? config.stripe?.accountId ?? null}
+          clientSecret={clientSecret}
+          stripeAccount={account}
           payLabel={`Betala ${kr(held.amountSek)}`}
           returnUrl={`${window.location.origin}${window.location.pathname}?klart=1`}
           onPaid={onPaid}
-          onBack={() => { setHeld(null); setOrderId(newId()) }}
+          onBack={() => { setHeld(null); setResumed(null); setNotice(null); setOrderId(newId()) }}
           backLabel="Ändra biljetterna"
+          topRef={payRef}
+          notice={notice}
+          onLeaving={(leaving) => {
+            const purchase = rememberedPurchase()
+            if (purchase) rememberPurchase({ ...purchase, left: leaving && account ? { clientSecret, stripeAccount: account, until: held.expiresAt } : undefined })
+          }}
         />
       </div>
     )
   }
 
-  const canBuy = Boolean(occurrence && total > 0 && (picked.length ? occurrence.salesOpen !== false : bookable(occurrence))
-    && buyerName.trim() && buyerEmail.trim())
+  const onSale = event.occurrences.some(selectable)
+  const resaleOnly = listings.length > 0 && !(occurrence && bookable(occurrence))
+  const ticketsError = <small id="evenemang-tickets-error" className="field-hint error">{gaps.tickets}</small>
+  const count = `${total} ${total === 1 ? 'biljett' : 'biljetter'}`
+  const label = amountSek > 0 ? `Till betalning · ${kr(amountSek)}` : total > 0 ? 'Hämta biljetterna' : 'Till betalning'
+  const busyLabel = picked.length ? 'Reserverar biljetterna…' : 'Reserverar platser…'
+  // Slutsålt sist.
+  const dates = [...event.occurrences].sort((a, b) => Number(!selectable(a)) - Number(!selectable(b)))
+  const gone = (t: PublicEvent['ticketTypes'][number]) => !t.available && !qty[t.typeId]
+  const types = [...event.ticketTypes].sort((a, b) => Number(gone(a)) - Number(gone(b)))
   return (
-    <form onSubmit={submit} noValidate className="evenemang-form">
+    <form ref={formRef} id="biljettkop" onSubmit={submit} noValidate className="evenemang-form">
+      {notice ? <Bar variant="banner" tone="danger">{notice}</Bar> : null}
       <fieldset className="evenemang-fieldset">
         <legend>{event.occurrences.length > 1 ? 'Välj datum' : 'Datum'}</legend>
         <div className="evenemang-dates">
-          {event.occurrences.map((o) => {
+          {dates.map((o) => {
             const open = selectable(o)
             return (
               <label key={o.occurrenceId} className={`evenemang-date${open ? '' : ' is-closed'}`}>
@@ -300,10 +370,11 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
         </div>
       </fieldset>
 
-      <fieldset className="evenemang-fieldset" disabled={!occurrence || !bookable(occurrence)}>
+      <fieldset className="evenemang-fieldset" disabled={!occurrence || !bookable(occurrence)}
+        aria-describedby={gaps.tickets ? 'evenemang-tickets-error' : undefined}>
         <legend>Biljetter</legend>
         <ul className="evenemang-types">
-          {event.ticketTypes.map((t) => {
+          {types.map((t) => {
             const n = qty[t.typeId] ?? 0
             const max = maxFor(t, occurrence, event.perOrderMax, seats - n)
             const id = `typ-${t.typeId}`
@@ -330,6 +401,7 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
           })}
         </ul>
         <p className="cell-muted">{`Högst ${event.perOrderMax} biljetter per beställning.`}</p>
+        {gaps.tickets && !resaleOnly ? ticketsError : null}
       </fieldset>
 
       {listings.length ? (
@@ -359,23 +431,29 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
               )
             })}
           </ul>
+          {gaps.tickets && resaleOnly ? ticketsError : null}
         </fieldset>
       ) : null}
 
       <fieldset className="evenemang-fieldset">
         <legend>Dina uppgifter</legend>
         <div className="booking-grid">
-          <label className="booking-field">
-            <span>Namn</span>
-            <input autoComplete="name" maxLength={80} required value={buyerName} onChange={(e) => setBuyerName(e.target.value)} />
-          </label>
+          <div className="catering-field">
+            <label className="booking-field">
+              <span>Namn</span>
+              <input ref={nameRef} autoComplete="name" maxLength={80} required value={buyerName}
+                aria-invalid={gaps.name ? true : undefined} aria-describedby={gaps.name ? 'evenemang-name-error' : undefined}
+                onChange={(e) => { setBuyerName(e.target.value); setGaps((g) => ({ ...g, name: undefined })) }} />
+            </label>
+            {gaps.name ? <small id="evenemang-name-error" className="field-hint error">{gaps.name}</small> : null}
+          </div>
           <label className="booking-field">
             <span>E-post</span>
             <input ref={emailRef} type="email" autoComplete="email" required value={buyerEmail}
-              aria-invalid={emailError ? true : undefined} aria-describedby={emailError ? 'evenemang-email-error' : 'evenemang-email-hint'}
-              onChange={(e) => { setBuyerEmail(e.target.value); setEmailError(null) }} />
-            {emailError
-              ? <small id="evenemang-email-error" className="field-hint error">{emailError}</small>
+              aria-invalid={emailError || gaps.email ? true : undefined} aria-describedby={emailError || gaps.email ? 'evenemang-email-error' : 'evenemang-email-hint'}
+              onChange={(e) => { setBuyerEmail(e.target.value); setEmailError(null); setGaps((g) => ({ ...g, email: undefined })) }} />
+            {emailError || gaps.email
+              ? <small id="evenemang-email-error" className="field-hint error">{emailError ?? gaps.email}</small>
               : <small id="evenemang-email-hint" className="field-hint">Biljetterna och kvittot skickas hit.</small>}
           </label>
           <label className="booking-field">
@@ -394,10 +472,23 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
       <div ref={errorRef} tabIndex={-1} className="evenemang-error">
         {error ? <Bar variant="banner" tone="danger">{error}</Bar> : null}
       </div>
+      {event.refundPolicy ? (
+        <div className="evenemang-refund">
+          <h2>Återbetalning</h2>
+          <p>{event.refundPolicy}</p>
+        </div>
+      ) : null}
       <p className="evenemang-total" aria-live="polite">{`Totalt ${kr(amountSek)}`}</p>
-      <Button type="submit" variant="primary" busy={busy} busyLabel={picked.length ? 'Reserverar biljetterna…' : 'Reserverar platser…'} disabled={!canBuy}>
-        {total === 0 ? 'Välj biljetter' : amountSek === 0 ? 'Hämta biljetterna' : `Till betalning, ${kr(amountSek)}`}
-      </Button>
+      {!onSale ? <p className="cell-muted">Alla biljetter är slut, eller så är försäljningen stängd.</p> : null}
+      <div ref={setButton} className="evenemang-submit">
+        <Button type="submit" variant="primary" busy={busy} busyLabel={busyLabel} disabled={!onSale}>{label}</Button>
+      </div>
+      {total > 0 ? (
+        <StickyBar targets={[button]}>
+          <p><span>{count}</span><strong>{kr(amountSek)}</strong></p>
+          <button type="submit" form="biljettkop" className="btn-primary" disabled={busy}>{busy ? busyLabel : label}</button>
+        </StickyBar>
+      ) : null}
     </form>
   )
 }
@@ -411,21 +502,36 @@ function ThankYou({ status }: { status: Paid }) {
     if (purchase) rememberPurchase({ ...purchase, orderId: undefined })
     return () => rememberPurchase(null)
   }, [purchase])
-  const what = purchase
-    ? `${purchase.qty === 1 ? 'Biljetten' : `De ${purchase.qty} biljetterna`} till ${purchase.title}`
-    : 'Biljetterna'
+  const { config, location } = useSite()
+  const tz = location.timezone
+  const tickets = purchase ? `${purchase.qty} ${purchase.qty === 1 ? 'biljett' : 'biljetter'}` : ''
+  const calendar = useMemo(() => {
+    if (!purchase?.startAt) return null
+    const start = new Date(purchase.startAt)
+    return {
+      uid: `${purchase.eventId}-${start.getTime()}@booqy.se`,
+      title: `${purchase.title}, ${config.tenant.name}`,
+      start,
+      // Utan sluttid: två timmar.
+      end: purchase.endAt ? new Date(purchase.endAt) : new Date(start.getTime() + 2 * 3_600_000),
+      location: location.address || undefined,
+    }
+  }, [purchase, config.tenant.name, location.address])
   return (
     <section className="page-hero page-prose evenemang-page" data-bq-theme="restaurant" aria-live="polite">
       <h1 ref={heading} tabIndex={-1}>{status === 'free' ? 'Klart!' : 'Tack för köpet!'}</h1>
-      <p>
-        {status === 'processing'
-          ? `${what} behandlas av banken. Biljetterna kommer via e-post så snart betalningen är klar.`
-          : status === 'free'
-            ? `${what} är bokade och kommer via e-post om en liten stund.`
-            : `${what} är ${purchase?.qty === 1 ? 'betald' : 'betalda'}${purchase ? ` (${kr(purchase.amountSek)})` : ''}. Biljetterna kommer via e-post inom några minuter.`}
-      </p>
-      <p>Mejlet har en länk till biljettsidan med QR-koderna. Visa dem i dörren, på telefonen eller utskrivna.</p>
+      {status === 'processing' ? <p>Betalningen behandlas av banken. Biljetterna skickas när den är klar.</p> : null}
+      {purchase ? (
+        <div className="guest-receipt evenemang-receipt">
+          <p><strong translate="no">{purchase.title}</strong></p>
+          {purchase.startAt ? <p className="evenemang-receipt__when">{occurrenceText({ startAt: purchase.startAt, endAt: purchase.endAt } as PublicOccurrence, tz)}</p> : null}
+          <p>{tickets}</p>
+          <p className="guest-receipt__big">{purchase.amountSek > 0 ? kr(purchase.amountSek) : 'Gratis'}</p>
+        </div>
+      ) : null}
+      <p>Biljetterna kommer till din e-post. Visa QR-koden i dörren.</p>
       <p className="cell-muted">Hittar du inte mejlet? Titta i skräpposten. Den som har länken kan visa biljetterna.</p>
+      {calendar ? <AddToCalendar event={calendar} fileName="evenemang.ics" /> : null}
       <p><Link to="/evenemang">Fler evenemang</Link></p>
     </section>
   )

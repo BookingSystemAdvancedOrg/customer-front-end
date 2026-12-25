@@ -58,34 +58,29 @@ function opensOnCancel(): boolean {
   return new URLSearchParams(window.location.search).get('steg') === 'avboka'
 }
 
-/** Adressen utan `steg` (restaurang och #token behålls). */
-function withoutStep(href: string): string {
-  const url = new URL(href)
-  url.searchParams.delete('steg')
-  return url.toString()
-}
-
 /** Felet när banken nekade eller gästen avbröt 3-D Secure (Stripe skickar tillbaka hit). */
 export const CARD_REDIRECT_FAILED = 'Kortet kunde inte verifieras av banken. Försök igen eller använd ett annat kort.'
 
+const STRIPE_PARAMS = ['setup_intent', 'setup_intent_client_secret', 'redirect_status']
+
 /**
- * Tillbaka från Stripe efter 3-D Secure: läser `redirect_status` och tar bort
- * Stripes parametrar ur adressen (klienthemligheten ska inte ligga kvar där).
- * Ger om gästen kom tillbaka från Stripe och felet att visa vid kortformuläret.
+ * Tillbaka från Stripe efter 3-D Secure: om gästen kom därifrån och felet att
+ * visa vid kortformuläret. Läser bara: React kan kasta en första rendering och
+ * börja om (syntes i Safari), och då måste svaret stå kvar i adressen. Annars
+ * släpptes gästens ändring tyst i stället för att bekräftas.
  */
 function stripeRedirect(): { returned: boolean; error: string | null } {
   const params = new URLSearchParams(window.location.search)
   const status = params.get('redirect_status')
   if (!status && !params.has('setup_intent')) return { returned: false, error: null }
-  for (const key of ['setup_intent', 'setup_intent_client_secret', 'redirect_status']) params.delete(key)
-  const query = params.toString()
-  try {
-    window.history.replaceState(window.history.state, '',
-      `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`)
-  } catch {
-    // Adressen behålls; felet visas ändå.
-  }
   return { returned: true, error: status && status !== 'succeeded' ? CARD_REDIRECT_FAILED : null }
+}
+
+/** Adressen utan `steg` och Stripes parametrar (restaurang och #token behålls). */
+function cleanAddress(href: string): string {
+  const url = new URL(href)
+  for (const key of ['steg', ...STRIPE_PARAMS]) url.searchParams.delete(key)
+  return url.toString()
 }
 
 /** Ändringen gick igenom (gästen och restaurangen får en bekräftelse). */
@@ -160,14 +155,16 @@ export default function ManageBookingPage() {
     token ? null : 'Länken är ofullständig. Använd länken från din bokningsbekräftelse.',
   )
   const [confirming, setConfirming] = useState(opensOnCancel)
-  // Flaggan läses en gång och tas sedan bort ur adressen: omladdning, bokmärke,
-  // vidarebefordrad länk och kalenderlänken ska inte öppna avbokningsfrågan igen.
+  // Flaggan och Stripes svar läses en gång och tas sedan bort ur adressen: omladdning, bokmärke,
+  // vidarebefordrad länk och kalenderlänken ska inte öppna avbokningsfrågan igen, och
+  // klienthemligheten ska inte ligga kvar. I en effekt: då har sidan visats och läst svaret.
   useEffect(() => {
-    if (!new URLSearchParams(window.location.search).has('steg')) return
+    const clean = cleanAddress(window.location.href)
+    if (clean === window.location.href) return
     try {
-      window.history.replaceState(window.history.state, '', withoutStep(window.location.href))
+      window.history.replaceState(window.history.state, '', clean)
     } catch {
-      // Adressen behålls; frågan visas ändå bara en gång.
+      // Adressen behålls; frågan och felet visas ändå.
     }
   }, [])
   const [acceptFee, setAcceptFee] = useState(false)
@@ -340,7 +337,7 @@ export default function ManageBookingPage() {
       {error && !asking && <p id="manage-booking-error" className="notice error" role="alert">{error}</p>}
       {booking && (
         <>
-          <p className="booking-status" aria-live="polite">
+          <p className={`booking-status${['reserved', 'arrived'].includes(booking.status) ? ' stamp-ok' : ''}`} aria-live="polite">
             {held ? 'Väntar på kortet' : STATUS_TEXT[booking.status] ?? booking.status}
           </p>
           {changeNotice && (
@@ -405,7 +402,7 @@ export default function ManageBookingPage() {
               event={bookingEvent(booking, {
                 restaurant: restaurantName(tenantName, booking.location?.name),
                 address: booking.location?.address,
-                link: withoutStep(window.location.href),
+                link: cleanAddress(window.location.href),
               })}
             />
           )}

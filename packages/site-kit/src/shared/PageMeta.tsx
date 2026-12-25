@@ -7,38 +7,46 @@ import type { SiteConfig, SiteLocation } from './site'
  * webbplats, så att flikar, skärmläsare och sökträffar kan skilja sidorna åt.
  * Sajtens egna går före: titeln byts bara medan den fortfarande är den kitet
  * skrev (inte efter en <title> eller document.title från sajten), och
- * beskrivningen läggs bara till när sidan inte har någon. Sajter med en egen
+ * beskrivningen skrivs bara när sidan inte har någon egen. Sajter med en egen
  * SEO-komponent skriver över båda.
  *
  * Och platsen som visas för sökmotorerna (schema.org Restaurant): namn,
  * adress, telefon, öppettider och länken till menyn.
  */
 
-/** Samma sökvägar som sajtmallen; okända sökvägar heter bara som restaurangen. */
-const TITLES: [RegExp, string][] = [
-  [/^\/meny$/, 'Meny'],
-  [/^\/boka-bord$/, 'Boka bord'],
-  [/^\/bokningsvillkor$/, 'Bokningsvillkor'],
-  [/^\/bokning\//, 'Din bokning'],
-  [/^\/bestall$/, 'Beställ'],
-  [/^\/bestallning\//, 'Din beställning'],
-  [/^\/catering$/, 'Catering'],
-  [/^\/catering\//, 'Din cateringförfrågan'],
-  [/^\/om-oss$/, 'Om oss'],
-  [/^\/kontakt$/, 'Kontakt'],
-  [/^\/integritetspolicy$/, 'Integritetspolicy'],
-  [/^\/cookies$/, 'Cookies'],
-  [/^\/presentkort$/, 'Presentkort'],
-  [/^\/presentkort\/saldo$/, 'Saldo på presentkort'],
-  [/^\/ko$/, 'Kö'],
-  [/^\/evenemang(\/|$)/, 'Evenemang'],
-  [/^\/biljett$/, 'Dina biljetter'],
-  [/^\/biljett\/ta-emot$/, 'Ta emot biljett'],
+/**
+ * Samma sökvägar som sajtmallen: titeln, och sidans beskrivning utan
+ * restaurangens namn ('... hos <namn>.'). Okända sökvägar heter bara som
+ * restaurangen och får startsidans beskrivning.
+ */
+const PAGES: [RegExp, string, string][] = [
+  [/^\/meny$/, 'Meny', 'Se menyn med rätter, priser och allergener'],
+  [/^\/boka-bord$/, 'Boka bord', 'Välj dag, tid och bord och boka direkt'],
+  [/^\/bokningsvillkor$/, 'Bokningsvillkor', 'Vad som gäller när du bokar, ändrar och avbokar bord'],
+  [/^\/bokning\//, 'Din bokning', 'Se, ändra eller avboka ditt bord'],
+  [/^\/bestall$/, 'Beställ', 'Beställ och betala mat för avhämtning'],
+  [/^\/bestallning\//, 'Din beställning', 'Följ din beställning'],
+  [/^\/catering$/, 'Catering', 'Beställ catering till festen eller mötet'],
+  [/^\/catering\//, 'Din cateringförfrågan', 'Se offerten och följ din cateringförfrågan'],
+  [/^\/om-oss$/, 'Om oss', 'Läs om maten och människorna'],
+  [/^\/kontakt$/, 'Kontakt', 'Hitta adress, telefon och öppettider'],
+  [/^\/integritetspolicy$/, 'Integritetspolicy', 'Så hanteras dina personuppgifter'],
+  [/^\/cookies$/, 'Cookies', 'Vad som sparas i din webbläsare när du bokar och beställer'],
+  [/^\/presentkort$/, 'Presentkort', 'Köp ett presentkort'],
+  [/^\/presentkort\/saldo$/, 'Saldo på presentkort', 'Se hur mycket som finns kvar på ditt presentkort'],
+  [/^\/ko$/, 'Kö', 'Ställ dig i kö till ett bord'],
+  [/^\/evenemang(\/|$)/, 'Evenemang', 'Se kommande evenemang och köp biljetter'],
+  [/^\/biljett$/, 'Dina biljetter', 'Se och dela dina biljetter'],
+  [/^\/biljett\/ta-emot$/, 'Ta emot biljett', 'Ta emot en biljett till ett evenemang'],
 ]
 
 // Textnoden kitet skrev sist. document.title = ... från sajten byter nod, och
 // en <title> från React hamnar först i <head>; översättaren ändrar bara texten.
 let written: ChildNode | null = null
+
+// Beskrivningen kitet skrev, och texten den fick.
+let ownMeta: HTMLMetaElement | null = null
+let ownText = ''
 
 const titleNode = () => document.querySelector('head > title')?.firstChild ?? null
 
@@ -47,7 +55,11 @@ export function claimTitle(title: string): void {
   written = titleNode()
 }
 
-function description({ tenant }: SiteConfig): string {
+const pageOf = (pathname: string) => PAGES.find(([pattern]) => pattern.test(pathname.replace(/\/+$/, '')))
+
+function description({ tenant }: SiteConfig, pathname: string): string {
+  const own = pageOf(pathname)?.[2]
+  if (own) return `${own} hos ${tenant.name}.`
   const offers = [
     'se menyn',
     ...(tenant.features.reservations ? ['boka bord'] : []),
@@ -90,18 +102,23 @@ export function PageMeta({ config, location }: { config: SiteConfig; location: S
 
   useEffect(() => {
     if (!written || titleNode() !== written) return
-    const path = pathname.replace(/\/+$/, '')
-    const label = TITLES.find(([pattern]) => pattern.test(path))?.[1]
+    const label = pageOf(pathname)?.[1]
     claimTitle(label ? `${label} - ${config.tenant.name}` : config.tenant.name)
   }, [pathname, config])
 
   useEffect(() => {
-    if (document.querySelector('meta[name="description"]')) return
-    const meta = document.createElement('meta')
-    meta.name = 'description'
-    meta.content = description(config)
-    document.head.appendChild(meta)
-  }, [config])
+    // Sajtens egen beskrivning vinner: en annan tagg, eller kitets som sajten skrivit om.
+    const all = [...document.querySelectorAll<HTMLMetaElement>('meta[name="description"]')]
+    if (all.some((m) => m !== ownMeta)) {
+      ownMeta?.remove()
+      return
+    }
+    if (all.length > 0 && ownMeta?.content !== ownText) return
+    ownMeta ??= document.createElement('meta')
+    ownMeta.name = 'description'
+    ownMeta.content = ownText = description(config, pathname)
+    if (all.length === 0) document.head.appendChild(ownMeta)
+  }, [config, pathname])
 
   useEffect(() => {
     const script = document.createElement('script')

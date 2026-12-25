@@ -58,7 +58,9 @@ export function tableChoice(opts: {
   const state = !free ? '' : isSelected ? ' is-selected' : isFree ? ' is-free' : stateClass(why)
   const badge = !free || isFree ? `${seats} pl` : why ? tableBadge(why) : 'Ej ledigt'
   const why2 = why && partySize ? sizeNote(why, partySize) : null
-  const status = !free ? '' : isFree ? (isSelected ? ', valt' : ', ledigt') : `, går inte att välja: ${(why2 ?? badge).toLowerCase()}`
+  // Namnet innehåller det som står på bordet, i samma ordning (numret, sedan
+  // platserna eller varför det inte går): röststyrning hittar bordet på det gästen ser.
+  const name = tableTitle(label)
   return {
     selectable,
     explainable,
@@ -66,6 +68,8 @@ export function tableChoice(opts: {
     isSelected,
     state,
     badge,
-    title: `${tableTitle(label)}, ${seats} platser${status}`,
+    title: !free || isFree
+      ? `${name}, ${seats} platser${!free ? '' : isSelected ? ', valt' : ', ledigt'}`
+      : `${name}, ${badge.toLowerCase()}, ${seats} platser, går inte att välja${why2 ? `: ${why2.toLowerCase()}` : ''}`,
   }
 }

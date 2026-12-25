@@ -125,15 +125,15 @@ describe('CateringRequestPage with an ended offer', () => {
     api.getRequest.mockResolvedValue(guest({ status: status as GuestRequest['status'], canSign: false }))
     renderGuest()
     expect(await screen.findByText('Anna Andersson')).toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'Datum' })).toBeNull()
-    expect(screen.queryByText('Sista dag att signera')).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Offerten i korthet' })).toBeNull()
+    expect(screen.queryByText(/Signera senast/)).toBeNull()
   })
 
   it('an open offer still shows its dates', async () => {
     api.getRequest.mockResolvedValue(guest())
     renderGuest()
-    expect(await screen.findByRole('region', { name: 'Datum' })).toBeInTheDocument()
-    expect(screen.getByText('Sista dag att signera')).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Offerten i korthet' })).toBeInTheDocument()
+    expect(screen.getByText('Signera senast 1 nov')).toBeInTheDocument()
   })
 })
 
@@ -144,7 +144,7 @@ describe('CateringRequestPage after payment', () => {
     expect(await screen.findByText('Din catering är bekräftad')).toBeInTheDocument()
     expect(screen.getByText(/Betald med/)).toHaveTextContent('Betald med Klarna')
     expect(screen.getByText('Klarna')).toHaveAttribute('translate', 'no')
-    expect(screen.queryByText(/Betalas här på sidan/)).toBeNull()
+    expect(screen.queryByText(/Betalas här på sidan|Betala senast/)).toBeNull()
   })
 
   it('back from Swish or Klarna before the webhook: processing, never Betalt', async () => {
@@ -173,7 +173,7 @@ describe('CateringRequestPage after payment', () => {
   it('an unpaid private offer says it is paid on the page when both have signed', async () => {
     api.getRequest.mockResolvedValue(guest())
     renderGuest()
-    expect(await screen.findByText('Direkt här på sidan när båda har signerat.')).toBeInTheDocument()
+    expect(await screen.findByText('Betalas här på sidan när båda har signerat')).toBeInTheDocument()
     expect(screen.queryByText(/Betald med/)).toBeNull()
   })
 })
@@ -301,7 +301,7 @@ describe('CateringRequestPage offer versions', () => {
     const s = waiting({ status: 'signed' })
     api.getRequest.mockResolvedValue({ ...s, offer: { ...s.offer!, version: 2 } })
     renderGuest()
-    await screen.findByText(/Signerad/)
+    await screen.findByText('Offerten är signerad')
     expect(screen.queryByText(/Restaurangen har ändrat offerten/)).toBeNull()
   })
 

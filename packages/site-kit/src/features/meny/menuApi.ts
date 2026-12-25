@@ -59,6 +59,17 @@ export function allergenText(allergens: string[] | undefined): string | null {
   return names.length ? `Innehåller: ${names.join(', ')}` : null
 }
 
+/** Allergenraden i rättens ruta. Ett uteblivet svar sägs aldrig som "inga". */
+export function allergenAnswer(dish: Pick<PublicMenuItem, 'allergens' | 'allergensNone'>): string {
+  return allergenText(dish.allergens)
+    ?? (dish.allergensNone && !dish.allergens?.length ? 'Inga av de 14 allergenerna' : 'Fråga oss om allergener')
+}
+
+/** Saknar någon av rätterna ett svar om allergener? Då står "Allergi? Fråga oss." överst. */
+export function lacksAllergenAnswer(dishes: Pick<PublicMenuItem, 'allergens' | 'allergensNone'>[]): boolean {
+  return dishes.some((d) => !d.allergens?.length && !d.allergensNone)
+}
+
 /** Ett tillval och dess pristillägg i kr. */
 export interface OptionChoice {
   name: string
@@ -89,6 +100,8 @@ export interface PublicMenuItem {
   active?: boolean
   /** EU-allergener (koder, se ALLERGEN_LABEL). */
   allergens?: string[]
+  /** Restaurangen har svarat "inga av de 14 allergenerna". Saknas (och inga allergener) = obesvarat. */
+  allergensNone?: boolean
   /** Tillval gästen väljer vid beställning. */
   options?: OptionGroup[]
   /** Innehåller alkohol: går inte att beställa för avhämtning. */

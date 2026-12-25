@@ -21,19 +21,63 @@
   opacity: 0.7;
 }
 
-/* Önskemål och allergi per rätt i varukorgen: följer rätten till köksbongen. */
+/* Varukorgens rad: namnet och summan, stegaren på egen rad (till vänster om summan från 834 px). */
+.cart-list li.cart-line {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'name price' 'qty qty';
+  gap: 8px 12px;
+}
+
+.cart-line > .cart-item-name { grid-area: name; overflow-wrap: anywhere; }
+.cart-line > .cart-item-price { grid-area: price; justify-self: end; white-space: nowrap; }
+.cart-line > .stepper { grid-area: qty; justify-self: start; }
+
+@media (min-width: 834px) {
+  .cart-list li.cart-line {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: 'name qty price';
+  }
+}
+
+.cart-line > .stepper button,
+.dish-sheet-foot .stepper button {
+  width: 44px;
+  height: 44px;
+}
+
+/* Synlig kant, som i rättens ruta. */
+.cart-list .cart-line > .stepper { box-shadow: inset 0 0 0 1.5px currentColor; }
+
+.dish-sheet .option-choice,
+.dish-sheet .opening-hours-modal-close { min-height: 44px; }
+.dish-sheet .opening-hours-modal-close { min-width: 44px; }
+
+.cart-line > .cart-line-edit,
 .cart-list li > .cart-line-notes {
   grid-column: 1 / -1;
+}
+
+.cart-line > .cart-line-edit {
+  justify-self: start;
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* Önskemål och allergi per rätt i varukorgen: följer rätten till köksbongen. */
+.cart-list li > .cart-line-notes {
   display: grid;
   gap: 4px;
-  font-size: 13.5px;
+  font-size: 14px;
 }
 
 .cart-line-notes summary {
-  width: fit-content;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--muted, inherit);
   text-decoration: underline;
   text-underline-offset: 3px;
+  overflow-wrap: anywhere;
 }
 
 .cart-line-notes label {
@@ -44,19 +88,176 @@
 .cart-line-notes input {
   width: 100%;
   min-width: 0;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 12px;
   border: 1.5px solid var(--paper-line);
   border-radius: 3px;
   background: var(--fill);
   color: var(--ink);
-  font: 400 0.95rem/1.4 var(--font);
+  font: 400 1rem/1.4 var(--font);
 }
 
 .cart-line-notes input:focus {
   outline: none;
   background: var(--surface);
   border-color: var(--ink);
+}
+
+.sum-ready,
+.cart-ready div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.cart-ready { margin: 0; font-size: 14.5px; }
+.cart-ready dd { margin: 0; }
+
+/* Hämtas: så snart som möjligt eller en tid senare i dag. */
+.cart-pickup {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14.5px;
+}
+
+.cart-pickup .combo {
+  flex: 1 1 auto;
+  max-width: 300px;
+  font-weight: 600;
+}
+
+/* Telefon: hela "Så snart som möjligt · ca 20 min" får plats under etiketten. */
+@media (max-width: 599px) {
+  .cart-pickup {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .cart-pickup .combo { max-width: none; }
+  .cart-pickup .combo-value { white-space: normal; }
+}
+
+/* Rätten serveras inte vid den valda tiden: knappen väljer en tid då den gör det. */
+.dish-action .dish-time {
+  min-height: 44px;
+  padding-inline: 14px;
+  white-space: nowrap;
+}
+
+/* Beställ: hela raden öppnar rätten; + och stegaren ligger ovanpå. */
+.dish--order .dish-action {
+  position: relative;
+  z-index: 1;
+}
+
+.allergy-line {
+  margin: 0 0 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* Rättens ruta: foten står still längst ner medan texten rullar. */
+.opening-hours-modal-panel.dish-sheet > * {
+  flex-shrink: 0;
+}
+
+.dish-sheet > .dish-sheet-foot {
+  position: sticky;
+  bottom: -1.2rem;
+  z-index: 1;
+  align-items: center;
+  margin: 0 -1.15rem -1.2rem;
+  padding: 0.85rem 1.15rem 1.2rem;
+  background: var(--surface);
+}
+
+.dish-sheet > .dish-sheet-foot:empty {
+  display: none;
+}
+
+.dish-sheet-cta {
+  flex: 1 1 11rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  text-decoration: none;
+}
+
+.dish-sheet-closed {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+@media (max-width: 600px) {
+  .dish-sheet > .dish-sheet-foot {
+    bottom: calc(-1.1rem - env(safe-area-inset-bottom, 0px));
+    margin: 0 -1.1rem calc(-1.1rem - env(safe-area-inset-bottom, 0px));
+    padding: 0.85rem 1.1rem calc(1.1rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Fel under fältet det gäller. */
+.field-error {
+  margin: -10px 0 0;
+  font-size: 14px;
+  color: var(--danger-ink);
+}
+
+/* Statussidan: svaret först. */
+.order-status .order-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  font-weight: 700;
+}
+
+.order-status .order-head h1 { margin: 0; }
+.order-status .order-code { font-size: 1.5rem; }
+
+.order-status .order-code--waiting {
+  background: none;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+.order-status .order-code--muted {
+  background: none;
+  color: var(--muted);
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+.order-status h1.order-state {
+  margin: 16px 0 14px;
+  font-size: 32px;
+  line-height: 1.2;
+}
+
+@media (min-width: 834px) {
+  .order-status h1.order-state { font-size: 44px; }
+}
+
+.order-eta {
+  margin: 8px 0 0;
+  font: 600 clamp(28px, 9vw, 40px)/1.15 var(--mono);
+  font-stretch: 75%;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.order-cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  margin: 12px 0;
+  text-decoration: none;
 }
 
 /* Statussidan: bordet (eller Avhämtning) under numret, lika stort som i kassan. */

@@ -31,6 +31,8 @@ export function DishSheet({
   allergens,
   dietary,
   priceText,
+  allergenLine = allergenText(allergens),
+  extra,
   onClose,
   children,
 }: {
@@ -47,6 +49,10 @@ export function DishSheet({
   dietary?: string[]
   /** Utan pris (cateringen) visas ingen prisrad. */
   priceText?: string
+  /** Allergenraden; utan den visas "Innehåller: ..." när rätten har allergener. */
+  allergenLine?: string | null
+  /** Mellan allergenerna och foten, till exempel tillvalen. */
+  extra?: ReactNode
   onClose: () => void
   children?: ReactNode
 }) {
@@ -56,7 +62,6 @@ export function DishSheet({
   useModalFocus({ active: open, panelRef, initialRef: closeRef, onClose })
   const src = menuImageUrl(imageKey)
   const [failed, setFailed] = useState(false)
-  const allergenLine = allergenText(allergens)
   const { mounted, closing, resumed } = useExit(open, panelRef)
   if (!mounted) return null
 
@@ -106,6 +111,7 @@ export function DishSheet({
             {allergenLine && <p className="dish-allergens">{allergenLine}</p>}
           </div>
         )}
+        {extra}
         {priceText ? <p className="dish-sheet-price">{priceText}</p> : null}
         {children && <div className="dish-sheet-foot">{children}</div>}
       </div>

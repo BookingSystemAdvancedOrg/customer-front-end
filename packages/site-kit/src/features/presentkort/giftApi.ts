@@ -2,6 +2,7 @@ import { ApiError, apiGet, apiPost } from '../../shared/api'
 import { guestErrorPrelude, UNKNOWN_TEXT } from '../../shared/guestError'
 import { formatOre } from '../../shared/money'
 import { GIFT_CARD_PURCHASE_KEY } from '../../shared/storageRegistry'
+import type { LeftPayment } from '../../shared/payment/leftPayment'
 
 /** Presentkort på restaurangens sajt (CONTRACTS.md 6.E E1-E3). */
 
@@ -23,8 +24,14 @@ export function newPurchaseId(): string {
   return crypto.randomUUID().replace(/-/g, '')
 }
 
+export interface RememberedPurchase {
+  purchaseId: string; amountSek: number; expiresAt: string
+  /** Gästen har tryckt på Betala och kan vara hos Klarna eller banken. */
+  left?: LeftPayment
+}
+
 /** Köpet medan kortbetalningen bekräftas (3-D Secure kan lämna sidan). */
-export function rememberPurchase(value: { purchaseId: string; amountSek: number; expiresAt: string } | null): void {
+export function rememberPurchase(value: RememberedPurchase | null): void {
   try {
     if (value) window.sessionStorage.setItem(GIFT_CARD_PURCHASE_KEY, JSON.stringify(value))
     else window.sessionStorage.removeItem(GIFT_CARD_PURCHASE_KEY)
@@ -33,7 +40,7 @@ export function rememberPurchase(value: { purchaseId: string; amountSek: number;
   }
 }
 
-export function rememberedPurchase(): { purchaseId: string; amountSek: number; expiresAt: string } | null {
+export function rememberedPurchase(): RememberedPurchase | null {
   try {
     const raw = window.sessionStorage.getItem(GIFT_CARD_PURCHASE_KEY)
     return raw ? JSON.parse(raw) : null

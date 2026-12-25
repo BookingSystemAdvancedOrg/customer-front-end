@@ -44,6 +44,15 @@ it('offers the booking for the calendar while it is active', async () => {
     'href', expect.stringContaining('https://calendar.google.com/calendar/render?action=TEMPLATE'))
 })
 
+it('has the green stamp only while the booking stands', async () => {
+  const { unmount } = renderAt('#tok')
+  expect(await screen.findByText('Bokad')).toHaveClass('stamp-ok')
+  unmount()
+  vi.stubGlobal('fetch', vi.fn(async () => json({ ...BOOKING, status: 'cancelled_no_charge', cancellable: false })))
+  renderAt('#tok')
+  expect(await screen.findByText('Avbokad')).not.toHaveClass('stamp-ok')
+})
+
 it('no calendar button for a cancelled booking', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => json({ ...BOOKING, status: 'cancelled_no_charge', cancellable: false })))
   renderAt('#tok')

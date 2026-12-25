@@ -45,12 +45,12 @@ const SCREENS: { name: string; free?: boolean; resale?: boolean; go: (page: Page
   { name: 'evenemang-detalj', go: async (p) => { await toPay(p) } },
   { name: 'evenemang-betalning', go: async (p) => {
     await toPay(p)
-    await p.getByRole('button', { name: 'Till betalning, 900 kr' }).click()
+    await p.getByRole('button', { name: 'Till betalning · 900 kr' }).click()
     await expect(p.getByTestId('fake-stripe')).toBeVisible()
   } },
   { name: 'evenemang-tack', go: async (p) => {
     await toPay(p)
-    await p.getByRole('button', { name: 'Till betalning, 900 kr' }).click()
+    await p.getByRole('button', { name: 'Till betalning · 900 kr' }).click()
     await p.getByRole('button', { name: 'Betala 900 kr' }).click()
     await expect(p.getByRole('heading', { name: 'Tack för köpet!' })).toBeVisible()
   } },

@@ -1,10 +1,13 @@
 import { apiGet, apiPost, ApiError } from '../../shared/api'
 import { guestErrorPrelude, UNKNOWN_TEXT } from '../../shared/guestError'
 import { clock } from '../../shared/clock'
+import { openStatus } from '../../shared/locationApi'
+import type { SiteLocation } from '../../shared/site'
 import { formatOre } from '../../shared/money'
 import { withAttribution } from '../../shared/visits'
 import { CART_KEY_PREFIX, ORDER_TOKEN_PREFIX, ORDER_UNPAID_PREFIX } from '../../shared/storageRegistry'
 import type { PaidWith } from '../../shared/payment/paidWith'
+import type { PublicMenuItem } from '../meny/menuApi'
 
 /**
  * Matbeställning (backend payment-intent / get-order, docs/ORDERS.md).
@@ -38,6 +41,8 @@ export interface OrderingState {
   closesAt?: string
   lastOrderAt?: string
   pausedUntil?: string
+  /** Tider senare i dag gästen kan välja (UTC), även när det är stängt eller pausat just nu. Saknas från en äldre backend. */
+  pickupTimes?: string[]
 }
 
 export interface OrderRequest {
@@ -49,6 +54,8 @@ export interface OrderRequest {
   phone: string
   email: string
   notes?: string
+  /** Vald hämtningstid senare i dag, en av pickupTimes. Utelämnad = så snart som möjligt. */
+  pickupAt?: string
   language: 'sv'
   acceptTerms: true
   /** Välkomsterbjudandets kod (ABCD-EFGH). */
@@ -108,11 +115,15 @@ export interface GuestOrder {
   vat?: { rate: number; gross: number; net: number; vat: number }[]
   customerName?: string
   confirmedAt?: string
+  /** Gästens valda hämtningstid; saknas = så snart som möjligt. */
+  pickupAt?: string
   readyEstimate?: string
   readyAt?: string
   location?: { name?: string; address?: string; phoneNumber?: string | null }
   /** Hur gästen betalade (sätts när betalningen gått igenom). */
   paidWith?: PaidWith
+  /** Delen som betalades med presentkort (öre). Äldre API skickar den inte. */
+  giftCard?: { last4?: string; debitedOre?: number; refundedOre?: number }
   /** En återbetalning kom tillbaka till restaurangen (Swish nekade): restaurangen betalar tillbaka på annat sätt. */
   refundIssue?: boolean
   /** Obetald och betalningen är fortfarande öppen hos Stripe: gästen kan betala samma beställning här. */
@@ -179,6 +190,8 @@ export interface UnpaidOrder {
   requestId: string
   orderId: string
   statusToken: string
+  /** Gästen har tryckt på Betala och kan vara hos Klarna eller banken. */
+  left?: boolean
 }
 
 const unpaidKey = (locationId: string) => `${ORDER_UNPAID_PREFIX}${locationId}`
@@ -196,11 +209,31 @@ export function loadUnpaid(locationId: string): UnpaidOrder | null {
   try {
     const raw = JSON.parse(sessionStorage.getItem(unpaidKey(locationId)) ?? 'null') as Partial<UnpaidOrder> | null
     return typeof raw?.requestId === 'string' && typeof raw.orderId === 'string' && typeof raw.statusToken === 'string'
-      ? { requestId: raw.requestId, orderId: raw.orderId, statusToken: raw.statusToken }
+      ? { requestId: raw.requestId, orderId: raw.orderId, statusToken: raw.statusToken, ...(raw.left ? { left: true } : {}) }
       : null
   } catch {
     return null
   }
+}
+
+const LEFT_CHECK_MS = import.meta.env.MODE === 'test' ? 0 : 2_000
+
+/**
+ * Gästen gick till Klarna eller banken och tryckte på Tillbaka: är beställningen
+ * obetald ('unpaid') eller har betalningen kommit fram ('paid')? Null = det går
+ * inte att säga. En betalning som just godkänts kan stå som öppen några
+ * sekunder, så "obetald" kräver två svar.
+ */
+export async function leftOrderState(locationId: string, order: UnpaidOrder): Promise<'unpaid' | 'paid' | null> {
+  for (let i = 0; i < 2; i++) {
+    if (i) await new Promise((done) => setTimeout(done, LEFT_CHECK_MS))
+    const now = await getOrder(locationId, order.orderId, order.statusToken).catch(() => null)
+    if (!now || now.status === 'cancelled') return null
+    if (now.status === 'failed') return 'unpaid'
+    if (now.status !== 'pending_payment') return 'paid'
+    if (!now.payment) return null
+  }
+  return 'unpaid'
 }
 
 // --- varukorgen (per plats, finns kvar om gästen avbryter betalningen) ---------
@@ -264,6 +297,34 @@ export function saveCart(locationId: string, cart: Cart): void {
   }
 }
 
+// --- hämtningstiden (per plats, som varukorgen) ---------------------------------
+
+const pickupKey = (locationId: string) => `${cartKey(locationId)}:pickup`
+
+/** Vald tid (UTC); '' = så snart som möjligt. */
+export function loadPickup(locationId: string): string {
+  try {
+    return sessionStorage.getItem(pickupKey(locationId)) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function savePickup(locationId: string, pickupAt: string): void {
+  try {
+    if (pickupAt) sessionStorage.setItem(pickupKey(locationId), pickupAt)
+    else sessionStorage.removeItem(pickupKey(locationId))
+  } catch {
+    // Som ovan.
+  }
+}
+
+/** Serveras rätten då? '' = just nu, som servern svarade när menyn hämtades. */
+export function servedAt(dish: PublicMenuItem, at: string, timeZone?: string | null): boolean {
+  if (!at || !dish.availability) return dish.availableNow !== false
+  return openStatus(dish.availability, [], timeZone || undefined, new Date(at)).open
+}
+
 /** Önskemål och allergi per rätt i varukorgen (gäller alla av den rätten). */
 export type LineNote = { note?: string; allergy?: string }
 export type LineNotes = Record<string, LineNote>
@@ -302,6 +363,7 @@ export function lineExtras(n: LineNote | undefined): LineNote {
 
 export function clearCart(locationId: string): void {
   saveUnpaid(locationId, null)
+  savePickup(locationId, '')
   try {
     sessionStorage.removeItem(notesKey(locationId))
   } catch {
@@ -368,6 +430,44 @@ export function closedMessage(state: OrderingState, phone: string): string {
   }
 }
 
+const WEEKDAYS: Record<string, string> = {
+  mån: 'måndag', tis: 'tisdag', ons: 'onsdag', tor: 'torsdag', fre: 'fredag', lör: 'lördag', sön: 'söndag',
+}
+
+/** Morgondagens veckodag på platsen, räknad på datumet (ett dygn är 23 eller 25 timmar när klockan ställs om). */
+function tomorrow(now: Date, timeZone: string): string {
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone }).format(now)
+  return new Intl.DateTimeFormat('sv-SE', { weekday: 'long', timeZone: 'UTC' })
+    .format(new Date(Date.parse(`${today}T12:00:00Z`) + 86_400_000))
+}
+
+/**
+ * Stängt för dagen eller inte öppnat än, sagt efter platsens öppettider:
+ * "Beställningen öppnar 12:00" (med veckodag om det inte är i dag), eller
+ * "Sista beställning har passerat" medan restaurangen fortfarande är öppen.
+ * Null utan öppettider.
+ */
+export function openingText(location: SiteLocation, now = new Date()): string | null {
+  const timeZone = location.timezone || 'Europe/Stockholm'
+  const status = openStatus(location.businessHours ?? {}, location.specialDays ?? [], timeZone, now)
+  if (status.open) return 'Sista beställning har passerat'
+  const match = /^Öppnar (?:(.+) )?(\d{2}:\d{2})$/.exec(status.text)
+  if (!match) return null
+  const [, when, time] = match
+  const day = when === 'i morgon' ? tomorrow(now, timeZone) : when && (WEEKDAYS[when] ?? when)
+  return `Beställningen öppnar ${day ? `${day} ` : ''}${time}`
+}
+
+/**
+ * Två rader som blir en: båda textererna följer med. Null när de inte ryms
+ * tillsammans: hellre två rader än en avklippt allergi.
+ */
+export function mergeLineNotes(a: LineNote | undefined, b: LineNote | undefined): LineNote | null {
+  const join = (x = '', y = '') => [...new Set([x.trim(), y.trim()].filter(Boolean))].join(', ')
+  const merged = { note: join(a?.note, b?.note), allergy: join(a?.allergy, b?.allergy) }
+  return merged.note.length > LINE_TEXT_MAX || merged.allergy.length > LINE_TEXT_MAX ? null : merged
+}
+
 /** När menyn hämtats om och rätten faktiskt plockats ur varukorgen. */
 export const MENU_ITEM_REMOVED =
   'En rätt i varukorgen finns inte längre på menyn och har tagits bort. Kontrollera beställningen och försök igen.'
@@ -379,6 +479,7 @@ const ORDER_ERRORS: Record<string, string> = {
   previous_order_paid:
     'Din förra beställning är redan betald och har gått till köket, så den här skickades inte. Se den förra innan du beställer igen.',
   ordering_closed: 'Vi har precis slutat ta emot beställningar för idag.',
+  pickup_time_unavailable: 'Den tiden går inte att välja längre. Välj en ny tid och försök igen.',
   ordering_paused: 'Köket har pausat beställningar en stund. Försök igen om en liten stund.',
   ordering_disabled: 'Det går inte att beställa online just nu.',
   ordering_no_payments: 'Betalningen är inte tillgänglig just nu.',

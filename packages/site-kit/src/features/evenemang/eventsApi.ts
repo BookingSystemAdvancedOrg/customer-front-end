@@ -3,6 +3,7 @@ import { guestErrorPrelude, UNKNOWN_TEXT } from '../../shared/guestError'
 import { formatOre } from '../../shared/money'
 import { TICKET_PURCHASE_KEY } from '../../shared/storageRegistry'
 import { menuImageUrl } from '../meny/menuApi'
+import type { LeftPayment } from '../../shared/payment/leftPayment'
 
 /**
  * Evenemang och biljetter på restaurangens sajt (CONTRACTS.md 6.K K15-K22,
@@ -20,6 +21,8 @@ export interface PublicEventSummary {
   nextOccurrence: string
   fromPriceSek: number
   soldOut: boolean
+  /** Fler datum än nästa (saknas tills API:t skickar det). */
+  moreDates?: number
 }
 
 export interface PublicOccurrence {
@@ -186,7 +189,13 @@ export function tokenFromHash(hash: string): string | null {
 }
 
 /** orderId finns bara medan köpet är obetalt: nästa köp ersätter det. */
-export interface RememberedPurchase { orderId?: string; eventId: string; title: string; amountSek: number; qty: number }
+export interface RememberedPurchase {
+  orderId?: string; eventId: string; title: string; amountSek: number; qty: number
+  /** Tillfällets tider, för tack-sidans kvitto och kalendern. */
+  startAt?: string; endAt?: string
+  /** Gästen har tryckt på Betala och kan vara hos Klarna eller banken; platserna hålls till `until`. */
+  left?: LeftPayment & { until: string }
+}
 
 /** Köpet medan kortbetalningen bekräftas (3-D Secure kan lämna sidan). */
 export function rememberPurchase(value: RememberedPurchase | null): void {

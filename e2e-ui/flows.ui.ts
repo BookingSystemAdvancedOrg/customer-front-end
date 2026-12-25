@@ -32,7 +32,8 @@ for (const vp of SIZES) {
       await open(page, '/catering')
       const issues: Issue[] = []
       await page.getByLabel('Antal gäster').fill('20')
-      await page.getByLabel('Gäster Buffé Roma').fill('20')
+      await page.getByRole('button', { name: 'Välj Buffé Roma' }).click()
+      await expect(page.getByLabel('Gäster Buffé Roma')).toHaveValue('20')
       const details = page.getByRole('region', { name: 'Leverans' })
       await expect(details).toBeVisible()
       const button = details.getByRole('button', { name: 'Öppna kalender' })

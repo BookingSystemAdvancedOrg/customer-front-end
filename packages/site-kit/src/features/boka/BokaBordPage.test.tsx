@@ -705,7 +705,7 @@ describe('BokaBordPage - why a table cannot be chosen', () => {
     await pickTime(user)
 
     // The 2-seat table is shown, marked and tappable - but not selectable.
-    const small = screen.getByRole('button', { name: /^Bord 1, 2 platser, går inte att välja: för litet bord för 3$/ })
+    const small = screen.getByRole('button', { name: /^Bord 1, (passar ej|\d.* pers), 2 platser, går inte att välja: för litet bord för 3$/ })
     expect(small).not.toHaveAttribute('aria-pressed')
     await user.click(small)
     expect(screen.getByRole('status')).toHaveTextContent(
@@ -779,7 +779,7 @@ describe('BokaBordPage - why a table cannot be chosen', () => {
     await pickOption(user, screen.getByLabelText('Antal personer'), '2 personer')
     await pickTime(user)
 
-    await pickChip(user, /^Bord 1, 2 platser, går inte att välja: spärrat$/)
+    await pickChip(user, /^Bord 1, spärrat, 2 platser, går inte att välja$/)
     expect(screen.getByRole('status')).toHaveTextContent(
       'Bord 1 är spärrat av restaurangen kl 18:00 och kan inte bokas online.')
   })
