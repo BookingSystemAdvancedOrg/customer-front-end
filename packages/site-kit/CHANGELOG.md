@@ -26,6 +26,14 @@ CSS variable or class name a site styles) is a major version.
 - Events: a new choice that is refused (sold out) leaves the seats the guest already holds. Needs the application release of the same round; an older API frees them first, as before.
 - The event list shows "+2 datum" once the API sends `moreDates`.
 
+- Ordering: the SMS and e-mails about an order are in English for a guest who reads the site in another language
+  than Swedish (the order was always sent as `sv`).
+- Order status: opening an earlier paid order no longer empties a new cart in the same tab.
+- Card guarantee: when Stripe cannot be loaded the step says so, with "Försök igen" that keeps the held table. It
+  showed the loader until the hold ran out.
+- Book a table: a guest who leaves the site and comes back with the Back button is asked to confirm the table again,
+  with the typed details kept. The hold was already released while the countdown went on.
+
 An older backend sends none of the new fields and everything is as before.
 
 ## 0.16.0 (unreleased)
