@@ -145,6 +145,8 @@ export default function OrderStatusPage() {
   const paidHere = useCallback(() => {
     setPayment(null)
     setRound((n) => n + 1)
+    // Statusen och tiden står överst, ovanför betalknappen gästen just tryckte på.
+    window.scrollTo({ top: 0 })
   }, [])
 
   useEffect(() => {

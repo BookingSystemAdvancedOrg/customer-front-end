@@ -1343,7 +1343,7 @@ h1, h2, h3, h4 {
   font: 800 0.78rem/1.2 var(--mono);
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--ink-red);
+  color: var(--danger);
   transform: rotate(-4deg);
   margin: 6px 0 14px;
   animation: thunk 420ms var(--ease) both;
@@ -1739,12 +1739,21 @@ h1, h2, h3, h4 {
 
 /* --- Beställ: kvittot till vänster, brickan till höger ------------------ */
 
+/* Bara sidans eget tips är en ruta. Tips inne i ett kort eller under ett fält
+   är vanlig text: en streckad ram utan luft klistrade ihop dem med fältet. */
 .order-hint {
+  text-align: start;
+}
+
+.page > .order-hint {
   border-radius: var(--r-md);
   border: 1.5px dashed var(--paper-line);
   background: var(--surface);
   box-shadow: none;
-  text-align: start;
+}
+
+.booking-grid + .order-hint {
+  margin-top: 8px;
 }
 
 .order-menu {
@@ -2520,11 +2529,11 @@ h1, h2, h3, h4 {
 }
 
 .hold-banner.urgent {
-  border-top-color: var(--ink-red);
+  border-top-color: var(--danger);
 }
 
 .hold-banner.urgent .hold-clock {
-  color: var(--ink-red);
+  color: var(--danger);
 }
 
 .guarantee-notice {
@@ -2640,6 +2649,13 @@ h1, h2, h3, h4 {
   font: 600 0.92rem/1 var(--font);
 }
 
+@media (max-width: 359px) {
+  .segmented label {
+    padding: 4px 8px;
+    line-height: 1.15;
+  }
+}
+
 .segmented label.on {
   background: var(--print);
   color: var(--paper);
@@ -2647,7 +2663,7 @@ h1, h2, h3, h4 {
 }
 
 .catering-discount {
-  color: var(--ink-red);
+  color: var(--danger);
 }
 
 .catering-offer,
@@ -2689,7 +2705,9 @@ h1, h2, h3, h4 {
 .page-prose h1 {
   font-weight: 800;
   font-stretch: 118%;
-  font-size: clamp(1.9rem, 1.2rem + 2.2vw, 3rem);
+  /* 8.2vw: "Integritetspolicy" är ett enda ord och ska få plats vid 320 px. */
+  font-size: clamp(1rem, min(8.2vw, 1.2rem + 2.2vw), 3rem);
+  overflow-wrap: break-word;
   line-height: 1.02;
   margin-bottom: 10px;
 }
@@ -3215,7 +3233,8 @@ a,
 
 .flow-step.is-done .flow-no {
   background: var(--ink);
-  color: var(--paper);
+  /* --surface, inte --paper: pappret är ljust även i mörkt läge, som bläcket. */
+  color: var(--surface);
   box-shadow: none;
 }
 
@@ -3249,6 +3268,14 @@ a,
     margin: 0 6px;
   }
 
+  /* Numret ensamt: ingen lucka för namnet som bara finns för skärmläsare. */
+  .flow-step + .flow-step {
+    gap: 0;
+  }
+
+  .flow-step + .flow-step.is-current .flow-no {
+    margin-inline-end: 8px;
+  }
 }
 
 /* --- Steg som kommer in: ett kort lyft, inte ett klipp ---------------------- */
@@ -3266,7 +3293,9 @@ a,
   to { opacity: 1; transform: none; }
 }
 
-.page-head {
+.page-head,
+.booking-step,
+.booking-confirm-tables {
   scroll-margin-top: calc(var(--header-h) + 12px);
 }
 
@@ -4021,8 +4050,8 @@ a,
   }
 
   .flow-step + .flow-step::before {
-    min-width: 6px;
-    margin: 0 4px;
+    min-width: 4px;
+    margin: 0 3px;
   }
 }
 
@@ -4034,10 +4063,15 @@ a,
 }
 
 .field-error {
-  margin: 0;
   color: var(--danger);
   font-size: 14px;
   font-weight: 600;
+}
+
+/* Cellen har redan luft (6 px). Kassans regel (order-table.css) drar upp texten
+   10 px, och här la den sig då på fältets kant. */
+.booking-cell .field-error {
+  margin: 0;
 }
 
 .booking-step :is(input, textarea) {

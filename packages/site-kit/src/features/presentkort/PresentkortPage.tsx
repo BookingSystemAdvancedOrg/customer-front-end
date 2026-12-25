@@ -68,9 +68,6 @@ export default function PresentkortPage() {
   const checkout = pay?.checkout
   // Betalsteget börjar med kortet och "Skickas till", inte mitt i betalformuläret.
   const payRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (checkout) payRef.current?.scrollIntoView?.({ block: 'start' })
-  }, [checkout])
   const [returned] = useState(returnedFromStripe)
   const [paid, setPaid] = useState<Paid | null>(returned.paid)
   const info = useLocationInfo()
@@ -137,6 +134,7 @@ export default function PresentkortPage() {
               onPaid={setPaid}
               onBack={() => setPay(null)}
               backLabel="Ändra"
+              topRef={payRef}
             />
           </div>
         </div>

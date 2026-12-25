@@ -4,6 +4,13 @@ All notable changes to `@booqy/site-kit`. Semver: removing or renaming
 anything exported from `index.ts`, `testing.ts` or `styles.css` (including a
 CSS variable or class name a site styles) is a major version.
 
+## 0.15.1 (unreleased)
+
+- Event tickets and gift cards: the payment step starts at its heading (what is bought, how long the seats are held).
+  It could end up under the site header when Stripe's form had loaded. `PaymentIntentForm` takes an optional `topRef`.
+- After paying on the gift card, ticket or order status page, the page shows the answer from its heading. It stayed
+  scrolled to the pay button, with "Tack för köpet!" or the order number above the screen.
+
 ## 0.15.0 (unreleased)
 
 - Ordering: a dish opens in one sheet (`DishSheet`, now with `allergenLine` and `extra`) with its options, a
@@ -48,6 +55,13 @@ order status answers with `payment` while the payment is open (without it the pa
   numbered circles on the steps are gone (`.step-no` is no longer used). The confirmation has "Ändra eller avboka".
 - Din bokning: "Ändra bokning" and "Avboka" sit under the summary, the cancel question stands under the status.
 - `AddToCalendar` takes `variant` ('filled', 'outline', 'link') and `fileName`.
+- Look, after a check of a deployed site: `.order-hint` is plain text inside a card (the dashed box is only for
+  `.page > .order-hint`), the ticks and stamps are readable in dark mode, the page stops below the sticky header when it
+  glides to a booking step, booking errors stand clear of their field, and the step rows, the catering form and the
+  legal pages fit at 320 px. Gift card amounts wrap after the width of the form. A confirmed booking has the green stamp.
+- Own booking, back from 3-D Secure: the answer from the bank is no longer lost when React starts the first render over
+  (seen in Safari). A changed booking was then let go without a word instead of being confirmed.
+- `PhoneLink` never breaks in the middle of the number.
 
 
 ## 0.14.0 (2026-12-23)

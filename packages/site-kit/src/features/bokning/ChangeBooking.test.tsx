@@ -1,4 +1,5 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { Suspense, use } from 'react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -43,7 +44,7 @@ function serve(opts: GuestChangeFakeOptions = {}) {
   }))
 }
 
-function renderPage() {
+function renderPage(beside: React.ReactNode = null) {
   window.location.hash = '#tok'
   const config = siteConfig()
   config.stripe = { publishableKey: 'pk_test_1', accountId: 'acct_1' }
@@ -51,7 +52,7 @@ function renderPage() {
     <SiteContext.Provider value={{ config, location: config.locations[0], setLocationId: () => {} }}>
       <MemoryRouter initialEntries={['/bokning/loc-1/r1']}>
         <Routes>
-          <Route path="/bokning/:locationId/:reservationId" element={<ManageBookingPage />} />
+          <Route path="/bokning/:locationId/:reservationId" element={<Suspense fallback={null}><ManageBookingPage />{beside}</Suspense>} />
         </Routes>
       </MemoryRouter>
     </SiteContext.Provider>,
@@ -230,6 +231,24 @@ describe('Ändra bokning', () => {
     renderPage()
     expect(await screen.findByText('Bokningen är ändrad. En bekräftelse är på väg till dig.')).toBeInTheDocument()
     expect(screen.getByText('4 personer')).toBeInTheDocument()
+    expect(window.location.search).toBe('')
+  })
+
+  it('back from Stripe when React throws away the first render (seen in Safari): the change is still finished', async () => {
+    serve({ cardFrom: 4 })
+    const first = fake.handle('POST', '/locations/loc-1/reservations/r1/change', { 'X-Manage-Token': 'tok' },
+      { startTime: '20:00', tableIds: ['T2'], partySize: 4 })!
+    const holdId = (first.body as { holdId: string }).holdId
+    fake.handle('POST', `/locations/loc-1/reservations/r1/change/${holdId}/confirm`, { 'X-Manage-Token': 'tok' })
+    window.history.replaceState(null, '', '/bokning/loc-1/r1?setup_intent=seti_1&redirect_status=succeeded')
+    // A sibling that waits: React renders the page once, drops it with its state, and renders it anew.
+    let ready = () => {}
+    const waiting = new Promise<void>((resolve) => { ready = resolve })
+    const Waits = () => { use(waiting); return null }
+    await act(async () => { renderPage(<Waits />) })
+    await act(async () => ready())
+    expect(await screen.findByText('Bokningen är ändrad. En bekräftelse är på väg till dig.')).toBeInTheDocument()
+    expect(fake.state.released).toHaveLength(0)
     expect(window.location.search).toBe('')
   })
 

@@ -66,6 +66,23 @@ describe('PresentkortPage', () => {
     expect(pay.confirmPayment).toHaveBeenCalledWith(expect.objectContaining({ redirect: 'if_required' }))
   })
 
+  it('shows the thank you page from its heading, not where the pay button was', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    pay.stripe = Promise.resolve({})
+    pay.confirmPayment.mockResolvedValue({ paymentIntent: { status: 'succeeded' } })
+    vi.mocked(api.startCheckout).mockResolvedValue({ clientSecret: 'pi_1_secret', amountSek: 250, expiresAt: '2028-11-04T12:00:00Z', stripeAccount: 'acct_1' })
+    render(<WithSite config={{ ...siteConfig({ features: FEATURES }), stripe: { publishableKey: 'pk_test_1', accountId: null } }}><PresentkortPage /></WithSite>)
+    fireEvent.change(await screen.findByLabelText(/Din e-post/), { target: { value: 'kopare@example.se' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 250 kr' }))
+    const payButton = await screen.findByRole('button', { name: 'Betala 250 kr' })
+    await waitFor(() => expect(payButton).toBeEnabled())
+    expect(scrollTo).not.toHaveBeenCalled()
+    fireEvent.click(payButton)
+    expect(await screen.findByRole('heading', { name: 'Tack för köpet!' })).toBeInTheDocument()
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 0 }))
+    scrollTo.mockRestore()
+  })
+
   it('shows the custom amount field only for Eget belopp and refuses an amount outside the limits', async () => {
     site(<PresentkortPage />)
     await screen.findByRole('tab', { name: '250 kr' })
