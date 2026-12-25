@@ -3931,3 +3931,98 @@ a,
   font-weight: 600;
   text-align: center;
 }
+
+.booking-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 22px;
+}
+
+.booking-step .booking-confirm-tables {
+  gap: 10px;
+  margin-top: 0;
+}
+
+.booking-step .booking-confirm-tables .btn-primary {
+  justify-self: stretch;
+  width: 100%;
+  min-height: 56px;
+}
+
+.booking-own-pick {
+  align-self: stretch;
+}
+
+.booking-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Bordsvalet i två spalter, 44 px höga. */
+.booking-table-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.booking-table-list .filter-pill {
+  min-width: 0;
+  padding-inline: 8px;
+}
+
+.btn-outline,
+.site .btn-outline {
+  border: 1.5px solid color-mix(in srgb, var(--ink) 45%, transparent);
+  background: transparent;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.add-to-calendar-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+/* Från 1200 px: dag, tid och valet till vänster, planen till höger och kvar i fönstret. */
+@media (min-width: 1200px) {
+  .page > .booking.is-split,
+  .booking.is-split {
+    grid-template-columns: 420px minmax(0, 1fr);
+    align-items: start;
+    gap: 24px;
+    max-width: 1180px;
+  }
+
+  .page > .page-head:has(+ .booking.is-split) {
+    max-width: 1180px;
+  }
+
+  .booking-plan {
+    position: sticky;
+    top: calc(var(--header-h) + 16px);
+    max-height: calc(100svh - var(--header-h) - 32px);
+    overflow-y: auto;
+  }
+
+  .booking-plan .f3d-scene {
+    height: clamp(300px, calc(100svh - var(--header-h) - 300px), 560px);
+  }
+}
+
+/* Smalaste telefonerna: stegraden och kassaraden får inte vidga sidan. */
+@media (max-width: 359px) {
+  .checkout-bar,
+  .flow {
+    min-width: 0;
+  }
+
+  .flow-step + .flow-step::before {
+    min-width: 6px;
+    margin: 0 4px;
+  }
+}

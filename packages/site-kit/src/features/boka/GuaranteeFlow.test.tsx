@@ -80,12 +80,21 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
+/** Öppnar bordsvalet (stängt på en telefon) och trycker på bordet, om det inte redan är valt. */
+async function pickChip(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
+  const own = screen.queryByRole('button', { name: 'Välj bord själv', expanded: false })
+  if (own) await user.click(own)
+  const chip = screen.getByRole('button', { name })
+  if (chip.getAttribute('aria-pressed') !== 'true') await user.click(chip)
+  return chip
+}
+
 async function bookThree(user: ReturnType<typeof userEvent.setup>, chip: RegExp = /Bord 1 · 4 platser/) {
   render(<WithSite config={config()}><BokaBordPage /></WithSite>)
   await pickOption(user, screen.getByLabelText('Antal personer'), '3 personer')
   await user.click(await screen.findByRole('button', { name: '18:00' }))
-  await user.click(await screen.findByRole('button', { name: chip }))
-  await user.click(screen.getByRole('button', { name: 'Bekräfta bord' }))
+  await pickChip(user, chip)
+  await user.click(screen.getByRole('button', { name: /^Fortsätt med / }))
   await user.type(await screen.findByLabelText('Namn'), 'Anna')
   await user.type(screen.getByLabelText('E-post'), 'anna@example.se')
   await user.type(screen.getByLabelText('Telefon'), '0701234567')
@@ -162,8 +171,8 @@ describe('card guarantee', () => {
     render(<WithSite config={config()}><BokaBordPage /></WithSite>)
     await pickOption(user, screen.getByLabelText('Antal personer'), '2 personer')
     await user.click(await screen.findByRole('button', { name: '18:00' }))
-    await user.click(screen.getByRole('button', { name: /Bord 1 · 4 platser/ }))
-    await user.click(screen.getByRole('button', { name: 'Bekräfta bord' }))
+    await pickChip(user, /Bord 1 · 4 platser/)
+    await user.click(screen.getByRole('button', { name: /^Fortsätt med / }))
     expect(await screen.findByRole('button', { name: 'Boka bordet' })).toBeInTheDocument()
     expect(screen.queryByRole('note')).toBeNull()
   })

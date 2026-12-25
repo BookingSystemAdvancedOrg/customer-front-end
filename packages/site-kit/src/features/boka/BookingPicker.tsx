@@ -249,7 +249,7 @@ export function TimePills({ slots, closed = [], value, onChange }: {
 }
 
 /**
- * Planritningen (2D/3D, våningar, förklaring) och bordslistan för en vald
+ * Bordslistan och planritningen (2D/3D, våningar, förklaring) för en vald
  * tid, med förklaringen till bord som inte går att välja.
  */
 export function TablePlan({
@@ -277,6 +277,21 @@ export function TablePlan({
 }) {
   return (
     <>
+      <div className="booking-table-list" role="group" aria-label="Lediga bord">
+        {options.map((o) => (
+          <button
+            key={o.tableIds.join('+')}
+            data-option={o.tableIds.join('+')}
+            type="button"
+            className={`filter-pill${sameTables(o, option) ? ' active' : ''}`}
+            aria-pressed={sameTables(o, option)}
+            onClick={() => onPickOption(o)}
+          >
+            {tableNames(o.tableIds.map(nameOf))} · {o.seats} platser
+            {o.tableIds.length > 1 && <span className="pill-note"> · ställs ihop</span>}
+          </button>
+        ))}
+      </div>
       {floors === null && (
         <div className="printing printing--inline" role="status" aria-label="Ritar upp lokalen">
           <span className="printing__label">Ritar upp lokalen</span>
@@ -284,7 +299,7 @@ export function TablePlan({
         </div>
       )}
       {floors && floors.length === 0 && (
-        <p className="cell-muted">Planritningen kan inte visas just nu. Välj bord i listan nedanför.</p>
+        <p className="cell-muted">Planritningen kan inte visas just nu. Välj bord i listan ovanför.</p>
       )}
       {floors && floors.length > 1 && (
         <div className="filter-row" role="group" aria-label="Välj våning">
@@ -335,21 +350,6 @@ export function TablePlan({
         </>
       )}
       {tableInfo && <p className="notice table-info" role="status">{tableInfo}</p>}
-      <div className="booking-table-list" role="group" aria-label="Lediga bord">
-        {options.map((o) => (
-          <button
-            key={o.tableIds.join('+')}
-            data-option={o.tableIds.join('+')}
-            type="button"
-            className={`filter-pill${sameTables(o, option) ? ' active' : ''}`}
-            aria-pressed={sameTables(o, option)}
-            onClick={() => onPickOption(o)}
-          >
-            {tableNames(o.tableIds.map(nameOf))} · {o.seats} platser
-            {o.tableIds.length > 1 && <span className="pill-note"> · ställs ihop</span>}
-          </button>
-        ))}
-      </div>
       {unavailable.size > 0 && (
         <details className="table-reasons">
           <summary>Varför kan jag inte välja vissa bord? ({unavailable.size})</summary>

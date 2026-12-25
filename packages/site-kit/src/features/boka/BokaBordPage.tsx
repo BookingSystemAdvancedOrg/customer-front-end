@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useSite } from '../../shared/SiteContext'
@@ -20,6 +20,7 @@ import {
   createReservation,
   dayMessage,
   formatDate,
+  formatShortDate,
   getAvailability,
   holdTables,
   lengthText,
@@ -36,7 +37,7 @@ import type { Availability, AvailabilitySlot, GuestReservation, TableHold, Table
 import { CardNeeded, cardLine, GuaranteeConfirmation, GuaranteeNotice, GuaranteeStep } from './GuaranteeStep'
 import { ApiError } from '../../shared/api'
 import { DateTiles, HoldBanner, LargerPartyNote, NoTimes, PartyStepper, TablePlan, TimePills } from './BookingPicker'
-import { sameTables, useFloors, useTableLabels } from './pickerState'
+import { bestOption, sameTables, useFloors, useTableLabels } from './pickerState'
 import { PICK_EFFECT_MS, playPickEffect } from './pickEffect'
 import { tableNames, tableTitle } from './tableNames'
 import { glideTo, prefersReducedMotion } from '../../shared/glide'
@@ -82,6 +83,18 @@ function guestError(g: Guest): { field: GuestField; message: string } | null {
 }
 
 const FORM_ERROR_ID = 'booking-form-error'
+
+/** Stämmer mediafrågan? Utan matchMedia (tester, gamla webbvyer) räknas skärmen som smal. */
+function useMedia(query: string): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      const list = window.matchMedia?.(query)
+      list?.addEventListener?.('change', changed)
+      return () => list?.removeEventListener?.('change', changed)
+    },
+    () => Boolean(window.matchMedia?.(query).matches),
+  )
+}
 
 
 /**
@@ -177,12 +190,21 @@ export default function BokaBordPage() {
   const headRef = useRef<HTMLElement>(null)
   const confirmRef = useRef<HTMLDivElement>(null)
   const confirmButtonRef = useRef<HTMLButtonElement>(null)
-  /** Steg 3 (bordsvalet): klickeffekten letar bord och knappar här. */
+  /** Steg 3 ("Ert bord"): hit glider sidan när gästen valt en tid. */
+  const choiceRef = useRef<HTMLDivElement>(null)
+  /** Bordslistan och planen: klickeffekten letar bord och knappar här. */
   const tablesRef = useRef<HTMLDivElement>(null)
   /** Steg 4:s rubrik: fokus flyttas hit när bordet hålls. */
   const detailsHeadRef = useRef<HTMLHeadingElement>(null)
   /** Satt när borden just blivit hållna: rulla till steg 4 och flytta fokus dit. */
   const justHeld = useRef(false)
+  // Från 1024 px är planen framme, från 1200 px står den bredvid valet. Smalare
+  // än så öppnar "Välj bord själv" den.
+  const planAlways = useMedia('(min-width: 1024px)')
+  const wide = useMedia('(min-width: 1200px)')
+  const [planOpen, setPlanOpen] = useState(false)
+  /** Gästens egen rörelse som sidan ska följa: en tid eller ett bord. Aldrig en omhämtning. */
+  const [glide, setGlide] = useState<{ to: 'time' | 'pick' } | null>(null)
   const terms = location.guarantee ?? null
   const cardNeeded = needsCard(terms, partySize, true)
 
@@ -279,8 +301,14 @@ export default function BokaBordPage() {
           return
         }
         if (cur.option && !(still.options ?? []).some((o) => sameTables(o, cur.option))) {
-          setOption(null)
-          setSlotNotice({ step: 'tables', text: 'Bordet du valt har hunnit bokas. Välj bord igen.' })
+          const next = bestOption(still.options ?? [])
+          setOption(next)
+          setSlotNotice({
+            step: 'tables',
+            text: next
+              ? 'Bordet du valt har hunnit bokas. Vi har valt ett annat åt dig.'
+              : 'Bordet du valt har hunnit bokas. Välj bord igen.',
+          })
         }
       })
       .catch((err: unknown) => {
@@ -340,18 +368,24 @@ export default function BokaBordPage() {
   )
   const stepAt = pending ? 5 : hold ? 4 : slot ? 3 : touched ? 2 : 1
 
-  // Ett valt bord: sammanfattningen och Bekräfta-knappen ligger under
-  // planritningen. Först får klickeffekten spela klart (en halv sekund),
-  // sedan rullar sidan mjukt fram dem och fokus flyttas till Bekräfta bord.
+  // En vald tid: glid till "Ert bord", där knappen står. Ett eget bordsval: låt
+  // klickeffekten spela klart (en halv sekund), visa valet och flytta fokus
+  // till knappen. Med reducerad rörelse hoppar sidan direkt.
   useEffect(() => {
-    if (!option || hold) return undefined
+    if (!glide) return undefined
+    if (glide.to === 'time') {
+      void glideTo(choiceRef.current, { block: wide ? 'nearest' : 'start' })
+      return undefined
+    }
     const id = window.setTimeout(() => {
       void glideTo(confirmRef.current, { block: 'nearest' }).then(() =>
         confirmButtonRef.current?.focus({ preventScroll: true }),
       )
     }, prefersReducedMotion() ? 0 : PICK_EFFECT_MS)
     return () => window.clearTimeout(id)
-  }, [option, hold])
+    // Bara gästens egna val, inte en ny fönsterbredd.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [glide])
 
   // Borden hålls: stegen 1-3 viks ihop. Visa stegraden och uppgifterna från
   // början (inte sidfoten som sidan annars står kvar vid på en telefon) och
@@ -395,6 +429,13 @@ export default function BokaBordPage() {
     setTableInfo(u ? reasonText(u) : `${label ? tableTitle(label) : 'Bordet'} går inte att välja vid den här tiden.`)
   }
 
+  /** En vald tid får det bästa bordet förvalt, så att ett tryck räcker för att gå vidare. */
+  function chooseTime(time: string) {
+    choose(() => setStartTime(time))
+    setOption(bestOption(slots.find((s) => s.startTime === time)?.options ?? []))
+    setGlide({ to: 'time' })
+  }
+
   function chooseDate(d: string) {
     // En annan dag har egna tider - välj tid igen.
     setTouched(true)
@@ -429,6 +470,7 @@ export default function BokaBordPage() {
       null
     if (next) celebrate(next)
     setOption(next)
+    setGlide(next ? { to: 'pick' } : null)
   }
 
   function pickOption(o: TableOption) {
@@ -437,10 +479,12 @@ export default function BokaBordPage() {
     setTableInfo(null)
     if (sameTables(o, option)) {
       setOption(null)
+      setGlide(null)
       return
     }
     celebrate(o)
     setOption(o)
+    setGlide({ to: 'pick' })
   }
 
   /** Bekräfta bord: borden spärras för andra i 15 minuter. */
@@ -465,6 +509,7 @@ export default function BokaBordPage() {
         tableIds: option!.tableIds,
         partySize,
       })
+      setGlide(null)
       setHold(held)
       setNow(Date.now())
       setDeadline(Date.now() + held.holdMinutes * 60_000)
@@ -474,9 +519,12 @@ export default function BokaBordPage() {
       const stale = staleSelection(err)
       if (stale) {
         // Tiden passerade 30-minutersgränsen eller bordet hann tas: välj
-        // igen ur en nyhämtad lista.
-        if (stale === 'time') setStartTime(null)
-        setOption(null)
+        // igen ur en nyhämtad lista. Ett taget bord byts mot det näst bästa
+        // när listan kommer.
+        if (stale === 'time') {
+          setStartTime(null)
+          setOption(null)
+        }
         setSlotNotice(null)
         setRefresh((n) => n + 1)
       }
@@ -689,6 +737,36 @@ export default function BokaBordPage() {
     )
   }
 
+  const split = wide && !!slot && !hold
+  const showPlan = planAlways || planOpen || !option
+  const picker = slot && (
+    <div className="booking-picker" ref={tablesRef} id="booking-picker">
+      <p className="cell-muted">
+        Borden som lyser går att boka för ert sällskap. Tryck på ett mörkt bord så berättar vi varför det inte går.
+      </p>
+      <TablePlan
+        floors={floors}
+        activeFloor={activeFloor}
+        onFloor={setFloorId}
+        view={view}
+        onView={setView}
+        free={free}
+        selected={selected}
+        unavailable={unavailable}
+        partySize={partySize}
+        planLabels={planLabels}
+        onToggle={pickTable}
+        onExplain={explainTable}
+        tableInfo={tableInfo}
+        options={options}
+        option={option}
+        nameOf={nameOf}
+        onPickOption={pickOption}
+        reasonText={reasonText}
+      />
+    </div>
+  )
+
   return (
     <>
       <section className="page-head" ref={headRef}>
@@ -698,7 +776,8 @@ export default function BokaBordPage() {
         {restartNotice && <p className="notice error" role="alert">{restartNotice}</p>}
       </section>
 
-      <form className="booking" onSubmit={submit} noValidate>
+      <form className={`booking${split ? ' is-split' : ''}`} onSubmit={submit} noValidate>
+        <div className="booking-col">
         {/* När bordet hålls visas bara uppgifterna - "Byt bord" tar tillbaka stegen. */}
         {!hold && (<>
         <BookingStep title="Hur många och när?" disabled={holding}>
@@ -736,41 +815,18 @@ export default function BokaBordPage() {
               phone={day?.kind === 'no_online' ? info.phone || undefined : undefined} />
           )}
           {slotNotice?.step === 'time' && <p className="notice" role="status">{slotNotice.text}</p>}
-          <TimePills slots={slots} closed={availability?.closedTimes} value={startTime} onChange={(t) => choose(() => setStartTime(t))} />
+          <TimePills slots={slots} closed={availability?.closedTimes} value={startTime} onChange={chooseTime} />
         </BookingStep>
 
         {slot && (
-          <BookingStep title="Välj ert bord" disabled={holding} stepRef={tablesRef}>
-            <p className="cell-muted">
-              Borden som lyser går att boka för ert sällskap. Tryck på ett mörkt bord så berättar vi varför det inte går.
-            </p>
+          <BookingStep title="Ert bord" disabled={holding} stepRef={choiceRef}>
             {slotNotice?.step === 'tables' && <p className="notice" role="status">{slotNotice.text}</p>}
-            <TablePlan
-              floors={floors}
-              activeFloor={activeFloor}
-              onFloor={setFloorId}
-              view={view}
-              onView={setView}
-              free={free}
-              selected={selected}
-              unavailable={unavailable}
-              partySize={partySize}
-              planLabels={planLabels}
-              onToggle={pickTable}
-              onExplain={explainTable}
-              tableInfo={tableInfo}
-              options={options}
-              option={option}
-              nameOf={nameOf}
-              onPickOption={pickOption}
-              reasonText={reasonText}
-            />
-            {option && !hold && (
+            {option ? (
               <div className="booking-confirm-tables step-enter" ref={confirmRef}>
                 <p className="booking-summary-line" aria-live="polite">
                   <span className="summary-kicker">Ditt val</span>
                   <span>
-                    {`${formatDate(date)} kl ${slot.startTime}-${slot.endTime} · ${persons(partySize)} · ${tableNames(option.tableIds.map(nameOf), { word: 'bord' })}`}
+                    {`${formatShortDate(date)} · ${slot.startTime}-${slot.endTime} · ${persons(partySize)} · ${tableNames(option.tableIds.map(nameOf), { word: 'bord' })}`}
                   </span>
                 </p>
                 {lengthText(slot) && <p className="cell-muted booking-length">{`Bokningstid: ${lengthText(slot)}.`}</p>}
@@ -781,9 +837,6 @@ export default function BokaBordPage() {
                       : 'Borden ställs ihop för ert sällskap.'}
                   </p>
                 )}
-                <p className="cell-muted">
-                  När du bekräftar hålls bordet åt dig i 15 minuter medan du fyller i dina uppgifter.
-                </p>
                 {formError && <p className="notice error" role="alert">{formError}</p>}
                 <button
                   ref={confirmButtonRef}
@@ -792,10 +845,24 @@ export default function BokaBordPage() {
                   disabled={holding}
                   onClick={() => void confirmTables()}
                 >
-                  {holding ? <><span className="spinner" aria-hidden="true" />Håller bordet åt dig…</> : 'Bekräfta bord'}
+                  {holding
+                    ? <><span className="spinner" aria-hidden="true" />Håller bordet åt dig…</>
+                    : `Fortsätt med ${tableNames(option.tableIds.map(nameOf), { word: 'bord' })}`}
                 </button>
+                <p className="cell-muted">
+                  När du fortsätter hålls bordet åt dig i 15 minuter medan du fyller i dina uppgifter.
+                </p>
               </div>
+            ) : (
+              <p className="cell-muted">Välj ett bord.</p>
             )}
+            {!planAlways && option && (
+              <button type="button" className="btn-secondary btn-outline booking-own-pick" aria-expanded={planOpen}
+                aria-controls="booking-picker" onClick={() => setPlanOpen((open) => !open)}>
+                Välj bord själv
+              </button>
+            )}
+            {!split && showPlan && picker}
           </BookingStep>
         )}
         </>)}
@@ -854,6 +921,12 @@ export default function BokaBordPage() {
         )}
         {formError && !hold && !(slot && option) && (
           <p className="notice error" role="alert">{formError}</p>
+        )}
+        </div>
+        {split && (
+          <div className="booking-plan">
+            <BookingStep title="Bordsplan" disabled={holding}>{picker}</BookingStep>
+          </div>
         )}
       </form>
     </>
