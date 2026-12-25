@@ -13,8 +13,9 @@ import { flushSync } from 'react-dom'
  * 4  name, language, theme, menu button (status in the drawer)
  * 5  name and menu button (language and theme in the drawer too)
  *
- * The name may shorten with an ellipsis, but only down to `BRAND_MIN_TEXT`
- * before the next level is taken.
+ * The booking button (`cta`) is in the row at every level. The name may shorten
+ * with an ellipsis, but only down to `BRAND_MIN_TEXT` before the next level is
+ * taken; at level 5 it shortens as far as it must, so the button always fits.
  */
 export type HeaderFit = 0 | 1 | 2 | 3 | 4 | 5
 
@@ -53,11 +54,15 @@ export interface HeaderSizes {
   /** Language picker and theme toggle together. */
   tools: number
   burger: number
+  /** The booking button; 0 or absent when the page has none. */
+  cta?: number
+  /** Fullest level allowed. Phones start at 2: the dark mode switch lives in the drawer, so the menu button must stay. */
+  min?: HeaderFit
 }
 
 /** Width the row needs at a level, with the name at its minimum (or in full with `fullName`). */
 export function requiredWidth(level: HeaderFit, s: HeaderSizes, fullName = false): number {
-  const parts: number[] = [fullName ? s.brand : s.brandMin]
+  const parts: number[] = [fullName ? s.brand : s.brandMin, s.cta ?? 0]
   if (level <= 1) parts.push(s.nav)
   if (level === 0 || level === 2) parts.push(s.chipFull)
   if (level === 1 || level === 3) parts.push(s.chipShort)
@@ -80,7 +85,7 @@ export function baseAvailable(s: HeaderSizes): number {
 /** The fullest level that fits in `available`, with the slack and name rules of pickHeaderFit. */
 function fullestFit(s: HeaderSizes, available: number, current: HeaderFit, slack: number): HeaderFit {
   const room = (level: HeaderFit) => available - (level < current ? slack : 0)
-  for (let level = 0 as HeaderFit; level < HEADER_FIT_MAX; level = (level + 1) as HeaderFit) {
+  for (let level = s.min ?? (0 as HeaderFit); level < HEADER_FIT_MAX; level = (level + 1) as HeaderFit) {
     if (requiredWidth(level, s) > room(level)) continue
     const fullChip = level === 0 || level === 2
     if (fullChip && requiredWidth(level, s, true) > room(level)) {
@@ -108,13 +113,13 @@ function fullestFit(s: HeaderSizes, available: number, current: HeaderFit, slack
 export function pickHeaderFit(s: HeaderSizes, current: HeaderFit = 0, slack = FIT_SLACK): HeaderFit {
   if (!(s.available > 0)) return current
   const atBase = fullestFit(s, baseAvailable(s), current, slack)
-  if (atBase <= 1) return atBase
+  if (atBase <= 1 || (s.min ?? 0) > 1) return atBase
   const room = s.available - (1 < current ? slack : 0)
   if (requiredWidth(1, s) <= room) return 1
   return atBase
 }
 
-const PART_KEYS = ['gap', 'brand', 'brandMin', 'nav', 'chipFull', 'chipShort', 'tools', 'burger'] as const
+const PART_KEYS = ['gap', 'brand', 'brandMin', 'nav', 'chipFull', 'chipShort', 'tools', 'burger', 'cta'] as const
 
 /** True when any part (not only the room) differs from the last decision, beyond 1 px of rounding. */
 export function partsChanged(last: HeaderSizes | null, s: HeaderSizes): boolean {
@@ -173,6 +178,7 @@ export interface HeaderFitRefs {
   chipShort: RefObject<HTMLElement | null>
   tools: RefObject<HTMLElement | null>
   burger: RefObject<HTMLElement | null>
+  cta?: RefObject<HTMLElement | null>
 }
 
 const width = (el: Element | null | undefined) => (el ? el.getBoundingClientRect().width : 0)
@@ -220,6 +226,7 @@ export function measureHeader(r: HeaderFitRefs): HeaderSizes {
   const chipShort = chipEl ? chipBase + short : 0
 
   const tools = width(r.tools.current)
+  const cta = width(r.cta?.current)
   const burgerEl = r.burger.current
   let burger = 0
   if (burgerEl) {
@@ -240,6 +247,7 @@ export function measureHeader(r: HeaderFitRefs): HeaderSizes {
     chipShort: Math.ceil(chipShort) + 1,
     tools: Math.ceil(tools) + 1,
     burger: Math.ceil(burger),
+    cta: cta ? Math.ceil(cta) + 1 : 0,
   }
 }
 
@@ -250,15 +258,17 @@ export function measureHeader(r: HeaderFitRefs): HeaderSizes {
  * Every part stays measurable, and a part change that only follows a level
  * change keeps the slack (decideHeaderFit), so it cannot loop.
  */
-export function useHeaderFit(refs: HeaderFitRefs, contentKey: string): HeaderFit {
+export function useHeaderFit(refs: HeaderFitRefs, contentKey: string, min: HeaderFit = 0): HeaderFit {
   const [fit, setFit] = useState<HeaderFit>(0)
   const fitRef = useRef<HeaderFit>(0)
   const refsRef = useRef(refs)
   refsRef.current = refs
+  const minRef = useRef(min)
+  minRef.current = min
   const memoryRef = useRef(new Map<HeaderFit, HeaderSizes>())
 
   const decide = () => {
-    const s = measureHeader(refsRef.current)
+    const s = { ...measureHeader(refsRef.current), min: minRef.current }
     const next = decideHeaderFit(s, fitRef.current, memoryRef.current)
     return { s, next }
   }
@@ -280,11 +290,11 @@ export function useHeaderFit(refs: HeaderFitRefs, contentKey: string): HeaderFit
       fitRef.current = next
       setFit(next)
     }
-  }, [contentKey])
+  }, [contentKey, min])
 
   useLayoutEffect(() => {
     const r = refsRef.current
-    const els = [r.header, r.row, r.wordmark, r.navList, r.chipFull, r.chipShort, r.tools]
+    const els = [r.header, r.row, r.wordmark, r.navList, r.chipFull, r.chipShort, r.tools, r.cta]
       .map((x) => x?.current)
       .filter((x): x is HTMLElement => !!x)
     let mounted = true

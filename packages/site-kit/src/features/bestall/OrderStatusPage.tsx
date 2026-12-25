@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { clearCart, clock, getOrder, kronor, orderErrorMessage, recallToken } from './orderApi'
 import type { GuestOrder } from './orderApi'
 import { FlowSteps } from '../../shared/FlowSteps'
 import { Celebrate } from '../../shared/Celebrate'
 import { PhoneLink } from '../../shared/PhoneLink'
+import { useSite } from '../../shared/SiteContext'
+import { mapsHref } from '../../shared/maps'
 import { PaidWithNote } from '../../shared/payment/PaidWithNote'
+import { PaymentTicket } from '../../shared/payment/PaymentTicket'
 import { refundWay } from '../../shared/payment/paidWith'
 
 /** Hur ofta sidan frågar om beställningen medan gästen väntar. */
@@ -26,9 +29,8 @@ function tokenFor(orderId: string): string {
   return recallToken(orderId) ?? ''
 }
 
-/** Var maten hamnar, som personalen ser det: "Bord 7", ett namngivet bord, eller Avhämtning. */
+/** Bordet på en äldre beställning från QR-koden: "Bord 7", ett namngivet bord, eller "Ditt bord". */
 function placeTitle(order: GuestOrder): string {
-  if (order.mode !== 'table') return 'Avhämtning'
   const label = order.tableLabel ?? ''
   if (!label) return 'Ditt bord'
   return /^\d/.test(label) ? `Bord ${label}` : label
@@ -46,24 +48,25 @@ function isLate(order: GuestOrder): boolean {
   return Boolean(order.paidLate) && order.status !== 'cancelled'
 }
 
+/** Svaret först: statusen som sidans rubrik. */
 function headline(order: GuestOrder): string {
-  if (isLate(order)) return 'Betalningen kom för sent.'
-  const table = tableInText(order)
+  if (isLate(order)) return 'Betalningen kom för sent'
+  const pickup = order.mode === 'pickup'
   switch (order.status) {
     case 'pending_payment':
-      return 'Väntar på betalningen…'
+      return 'Väntar på betalning'
     case 'confirmed':
-      return order.mode === 'pickup' ? 'Tack! Beställningen är mottagen.' : `Tack! Vi serverar vid ${table}.`
+      return 'Mottagen'
     case 'preparing':
-      return 'Maten tillagas.'
+      return 'Tillagas'
     case 'ready':
-      return order.mode === 'pickup' ? 'Klar att hämta!' : 'Maten är på väg till bordet.'
+      return pickup ? 'Klar att hämta' : 'På väg till bordet'
     case 'completed':
-      return order.mode === 'pickup' ? 'Hämtad - smaklig måltid!' : 'Serverad - smaklig måltid!'
+      return pickup ? 'Hämtad' : 'Serverad'
     case 'cancelled':
-      return 'Beställningen är avbruten av restaurangen.'
+      return 'Avbruten'
     case 'failed':
-      return 'Betalningen gick inte igenom.'
+      return 'Betalningen gick inte igenom'
   }
 }
 
@@ -85,10 +88,14 @@ function nextUp(order: GuestOrder): string | null {
       return order.mode === 'pickup'
         ? 'Köket har fått beställningen. Vi sms:ar när maten lagas och när den är klar att hämta.'
         : `Köket har fått beställningen. Vi sms:ar när maten lagas och kommer till ${table}.`
+    case 'cancelled':
+      return 'Beställningen är avbruten av restaurangen.'
+    case 'failed':
+      return 'Betalningen godkändes inte, så inget har dragits. Varukorgen finns kvar.'
     case 'preparing':
       return order.mode === 'pickup' ? 'Snart klart. Du får ett sms när maten går att hämta.' : 'Snart klart. Maten kommer till bordet.'
     case 'ready':
-      return order.mode === 'pickup' ? 'Säg ditt namn eller beställningsnumret när du hämtar.' : null
+      return order.mode === 'pickup' ? `Säg ditt namn eller ${order.number ? `#${order.number}` : 'beställningsnumret'} när du hämtar.` : null
     default:
       return null
   }
@@ -102,6 +109,11 @@ const CELEBRATE = new Set<GuestOrder['status']>(['confirmed', 'ready'])
  * betalningen på beställningssidan gått igenom (eller kommer tillbaka från
  * Swish, Klarna eller banken), och hit leder länken i kvittomejlet.
  * Sidan frågar var femte sekund tills beställningen är klar.
+ *
+ * Kom gästen tillbaka utan att betala (avbröt Swish eller gick bakåt) visas
+ * formuläret för samma betalning. Det visas, och tas bort, först när två
+ * svar i rad säger det: en betalning som just godkänts kan stå som öppen
+ * några sekunder, och ett enstaka svar får inte tömma ett halvskrivet kort.
  */
 export default function OrderStatusPage() {
   const { locationId = '', orderId = '' } = useParams()
@@ -110,13 +122,26 @@ export default function OrderStatusPage() {
   const [error, setError] = useState<string | null>(
     token ? null : 'Länken är ofullständig. Använd länken i ditt kvitto (mejlet).',
   )
-  const [startedAt] = useState(() => Date.now())
   const [gaveUp, setGaveUp] = useState(false)
+  const { config } = useSite()
+  const navigate = useNavigate()
+  const [payment, setPayment] = useState<GuestOrder['payment'] | null>(null)
+  // Räknas upp när gästen betalat här: då frågar sidan på nytt direkt.
+  const [round, setRound] = useState(0)
+  const paidHere = useCallback(() => {
+    setPayment(null)
+    setRound((n) => n + 1)
+    // Statusen och tiden står överst, ovanför betalknappen gästen just tryckte på.
+    window.scrollTo({ top: 0 })
+  }, [])
 
   useEffect(() => {
     if (!token) return
     let cancelled = false
     let timer: number | undefined
+    let waitingSince = Date.now()
+    let shown = false
+    let differs = 0
     const poll = async () => {
       try {
         const next = await getOrder(locationId, orderId, token)
@@ -125,7 +150,16 @@ export default function OrderStatusPage() {
         setError(null)
         // Betald (även efter Swish/Klarna utanför sidan): varukorgen är förbrukad.
         if (next.paymentStatus === 'paid') clearCart(locationId)
-        const waitingTooLong = next.status === 'pending_payment' && Date.now() - startedAt > PAYMENT_WAIT_MS
+        const pending = next.status === 'pending_payment'
+        const open = pending ? next.payment : undefined
+        differs = Boolean(open) === shown ? 0 : differs + 1
+        if (differs === 2 || (shown && !pending)) {
+          shown = Boolean(open)
+          differs = 0
+          waitingSince = Date.now()
+          setPayment(open ?? null)
+        }
+        const waitingTooLong = pending && !open && !shown && Date.now() - waitingSince > PAYMENT_WAIT_MS
         setGaveUp(waitingTooLong)
         if (!FINAL.has(next.status) && !isLate(next) && !waitingTooLong) timer = window.setTimeout(poll, STATUS_POLL_MS)
       } catch (err) {
@@ -139,12 +173,13 @@ export default function OrderStatusPage() {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [locationId, orderId, token, startedAt])
+  }, [locationId, orderId, token, round])
 
   const stepIndex = order ? STEPS.findIndex((s) => s.status === order.status) : -1
   const reachedAll = order?.status === 'completed'
   const steps = order?.mode === 'table' ? STEPS.map((s) => (s.status === 'completed' ? { ...s, label: 'Serverad' } : s)) : STEPS
-  const hint = order ? nextUp(order) : null
+  const hint = payment ? 'Beställningen finns kvar. Betala här, så går den till köket.' : order ? nextUp(order) : null
+  const toPay = order ? payment?.chargedAmount ?? order.totalAmount : 0
   const late = order ? isLate(order) : false
   const celebrate = order && !late && CELEBRATE.has(order.status)
   const refunded = order?.status === 'cancelled' || (late && order?.paymentStatus === 'refunded')
@@ -152,10 +187,13 @@ export default function OrderStatusPage() {
   return (
     <section className={`booking-confirmation order-status${celebrate ? ' is-success' : ''}`}>
       {celebrate && <Celebrate key={order.status} />}
-      {/* the number is what the guest says at the counter: big and green, top right */}
-      <h1 className="order-head">
-        {order?.number ? <>Beställning <span className="order-code" translate="no">#{order.number}</span></> : 'Din beställning'}
-      </h1>
+      <div className="order-head">
+        {order ? <span>Beställning</span> : <h1>Din beställning</h1>}
+        {order?.number ? (
+          <span translate="no" className={`order-code${order.status === 'cancelled' ? ' order-code--muted'
+            : !late && ['ready', 'completed'].includes(order.status) ? '' : ' order-code--waiting'}`}>#{order.number}</span>
+        ) : null}
+      </div>
       {!order && !error && (
         <div className="printing printing--inline" role="status" aria-label="Hämtar beställningen">
           <span className="printing__label">Hämtar beställningen</span>
@@ -165,21 +203,43 @@ export default function OrderStatusPage() {
       {error && <p className="notice error" role="alert">{error}</p>}
       {order && (
         <>
-          <p className="order-table-chip order-place">{placeTitle(order)}</p>
-          <p className={`booking-status${!late && ['ready', 'completed'].includes(order.status) ? ' stamp-ok' : ''}`} aria-live="polite" key={order.status}>
-            {headline(order)}
-          </p>
+          {order.mode === 'table' && <p className="order-table-chip order-place">{placeTitle(order)}</p>}
+          <h1 className={`booking-status order-state${!late && ['ready', 'completed'].includes(order.status) ? ' stamp-ok' : ''}`} aria-live="polite" key={order.status}>
+            {payment ? 'Betalningen blev inte klar' : headline(order)}
+          </h1>
+          {!late && order.mode === 'pickup' && ['confirmed', 'preparing'].includes(order.status) && order.readyEstimate && (
+            <p className="order-eta">
+              Klar ca <strong>{clock(order.readyEstimate)}</strong>
+            </p>
+          )}
           {hint && <p className="order-next" aria-live="polite">{hint}</p>}
+          {payment && (
+            <PaymentTicket
+              publishableKey={config.stripe.publishableKey}
+              stripeAccount={payment.stripeAccount}
+              clientSecret={payment.clientSecret}
+              summary={toPay < order.totalAmount && (
+                <>
+                  <div className="cart-discount"><span>Presentkort</span><span>-{kronor(order.totalAmount - toPay)}</span></div>
+                  <div className="cart-total"><span>Att betala</span><span>{kronor(toPay)}</span></div>
+                </>
+              )}
+              payLabel={`Betala ${kronor(toPay)}`}
+              onPaid={paidHere}
+              onBack={() => navigate('/bestall')}
+              backLabel="Ändra beställningen"
+            />
+          )}
           {!late && !['pending_payment', 'failed', 'cancelled'].includes(order.status) && (
             <FlowSteps steps={steps} current={stepIndex + 1} done={reachedAll} label="Beställning" />
           )}
-          {!late && order.mode === 'pickup' && ['confirmed', 'preparing'].includes(order.status) && order.readyEstimate && (
-            <p className="order-hint">
-              Beräknat klar ca <strong>{clock(order.readyEstimate)}</strong>.
-            </p>
-          )}
           {!late && order.status === 'ready' && order.mode === 'pickup' && order.location?.address && (
-            <p className="order-hint">{`Hämta hos ${order.location.name} - ${order.location.address}.`}</p>
+            <>
+              <p className="order-hint">{`Hämta hos ${order.location.name} - ${order.location.address}.`}</p>
+              <a className="btn-primary order-cta" href={mapsHref(order.location.address)} target="_blank" rel="noreferrer">
+                Visa vägen
+              </a>
+            </>
           )}
           {order.status === 'pending_payment' && gaveUp && (
             <p className="notice" role="status">
@@ -188,10 +248,7 @@ export default function OrderStatusPage() {
             </p>
           )}
           {order.status === 'failed' && (
-            <p className="notice error" role="status">
-              Betalningen godkändes inte, så inget har dragits. Varukorgen finns kvar:{' '}
-              <Link to="/bestall">Försök igen</Link>.
-            </p>
+            <Link className="btn-primary order-cta" to="/bestall">Försök betala igen</Link>
           )}
           {late && !refunded && (
             <p className="notice" role="status">

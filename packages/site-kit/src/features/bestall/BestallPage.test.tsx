@@ -3,7 +3,7 @@ import { Route, Routes } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BestallPage from './BestallPage'
-import { loadCart } from './orderApi'
+import { clearCart, loadCart, loadUnpaid } from './orderApi'
 import { WithSite } from '../../test/siteFixture'
 import { json, siteConfig } from '../../test/siteData'
 
@@ -69,7 +69,7 @@ afterEach(() => {
 type User = ReturnType<typeof userEvent.setup>
 
 async function forward(user: User) {
-  await user.click(screen.getByRole('button', { name: 'Fortsätt' }))
+  await user.click(screen.getByRole('button', { name: /^(Fortsätt$|Till kassan)/ }))
 }
 
 /** Kassan steg för steg: brickan, vem är du, kvitto, godkänn. */
@@ -146,8 +146,8 @@ describe('BestallPage', () => {
       await screen.findByText('En rätt i varukorgen finns inte längre på menyn och har tagits bort. Kontrollera beställningen och försök igen.'),
     ).toBeInTheDocument()
     const cart = screen.getByRole('complementary', { name: 'Din beställning' })
-    expect(within(cart).queryByText('1 × Margherita')).not.toBeInTheDocument()
-    expect(within(cart).getByText('1 × Cola')).toBeInTheDocument()
+    expect(within(cart).queryByText('Margherita')).not.toBeInTheDocument()
+    expect(within(cart).getByText('Cola')).toBeInTheDocument()
     expect(loadCart('loc-1')).toEqual({ cola: 1 })
   })
 
@@ -165,7 +165,7 @@ describe('BestallPage', () => {
     await user.click(screen.getAllByRole('button', { name: 'En Margherita till' })[0])
     await user.click(screen.getByRole('button', { name: 'Lägg till Cola' }))
     const cart = screen.getByRole('complementary', { name: 'Din beställning' })
-    expect(within(cart).getByText('2 × Margherita')).toBeInTheDocument()
+    expect(within(cart).getByRole('group', { name: 'Antal Margherita i varukorgen' })).toHaveTextContent('2')
     expect(within(cart).getByText('285,50 kr')).toBeInTheDocument()
     await fill(user)
     await user.click(screen.getByRole('button', { name: 'Till betalning · 285,50 kr' }))
@@ -261,7 +261,7 @@ describe('BestallPage', () => {
     expect(screen.getByRole('button', { name: 'Betala 285,50 kr' })).toBeEnabled()
     await user.click(screen.getByRole('button', { name: 'Ändra beställningen' }))
     const cart = screen.getByRole('complementary', { name: 'Din beställning' })
-    expect(within(cart).getByText('1 × Cola')).toBeInTheDocument()
+    expect(within(cart).getByText('Cola')).toBeInTheDocument()
   })
 
   it('moves the step row to payment once the order is registered', async () => {
@@ -288,7 +288,7 @@ describe('BestallPage', () => {
       render(<WithSite config={config()} path="/bestall"><BestallPage /></WithSite>)
       await user.click(await screen.findByRole('button', { name: 'Lägg till Porsche' }))
       expect(screen.getByRole('alert')).toHaveTextContent('för stor för att betalas online (högst 50 000 kr)')
-      expect(screen.getByRole('button', { name: 'Fortsätt' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: /^Till kassan/ })).toBeDisabled()
       expect(postedOrder()).toBeNull()
     } finally {
       MENU.items.pop()
@@ -366,7 +366,7 @@ describe('BestallPage', () => {
   it('says when ordering is closed and blocks payment', async () => {
     ordering = { open: false, reason: 'closed', pickup: true }
     render(<WithSite config={config()} path="/bestall"><BestallPage /></WithSite>)
-    expect(await screen.findByText(/utanför öppettiderna/)).toBeInTheDocument()
+    expect((await screen.findAllByText(/utanför öppettiderna|Beställningen öppnar|Sista beställning har passerat/))[0]).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Lägg till Margherita' })).toBeDisabled()
   })
 
@@ -376,19 +376,19 @@ describe('BestallPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Lägg till Cola' }))
     await forward(user)
     await forward(user)
-    expect(screen.getByRole('alert')).toHaveTextContent('Fyll i ditt namn.')
+    expect(screen.getByLabelText('Namn')).toHaveAccessibleDescription('Fyll i ditt namn.')
     expect(screen.queryByLabelText(/E-post/)).not.toBeInTheDocument()
     await user.type(screen.getByLabelText('Namn'), 'Anna')
     await forward(user)
-    expect(screen.getByRole('alert')).toHaveTextContent('giltigt mobilnummer')
+    expect(screen.getByLabelText(/Mobilnummer/)).toHaveAccessibleDescription(/giltigt mobilnummer/)
     await user.type(screen.getByLabelText(/Mobilnummer/), '070-123 45 67')
     await forward(user)
     await forward(user)
-    expect(screen.getByRole('alert')).toHaveTextContent('giltig e-postadress')
+    expect(screen.getByLabelText(/E-post/)).toHaveAccessibleDescription(/giltig e-postadress/)
     await user.type(screen.getByLabelText(/E-post/), 'anna@example.se')
     await forward(user)
     await user.click(screen.getByRole('button', { name: /Till betalning/ }))
-    expect(screen.getByRole('alert')).toHaveTextContent('Godkänn villkoren')
+    expect(screen.getByText(/Godkänn villkoren för att/)).toBeInTheDocument()
     await user.click(screen.getByRole('checkbox', { name: /inte kan ändras/ }))
     await user.click(screen.getByRole('button', { name: /Till betalning/ }))
     await waitFor(() => expect(postedOrder()).not.toBeNull())
@@ -448,7 +448,7 @@ describe('BestallPage', () => {
     await user.click(screen.getAllByRole('button', { name: 'Ändra varukorgen' })[0])
     expect(screen.getByRole('heading', { name: 'Din beställning' })).toHaveFocus()
     const tray = screen.getByRole('complementary', { name: 'Din beställning' })
-    expect(within(tray).getByText('1 × Cola')).toBeInTheDocument()
+    expect(within(tray).getByText('Cola')).toBeInTheDocument()
   })
 
   it('keeps the cart after a cancelled payment', async () => {
@@ -456,7 +456,7 @@ describe('BestallPage', () => {
     render(<WithSite config={config()} path="/bestall?avbruten=abc"><BestallPage /></WithSite>)
     expect(await screen.findByText(/Betalningen avbröts/)).toBeInTheDocument()
     const cart = screen.getByRole('complementary', { name: 'Din beställning' })
-    expect(await within(cart).findByText('3 × Margherita')).toBeInTheDocument()
+    expect(await within(cart).findByRole('group', { name: 'Antal Margherita i varukorgen' })).toBeInTheDocument()
   })
 })
 
@@ -670,8 +670,9 @@ describe('BestallPage gift card, field errors and loading', () => {
     const name = screen.getByLabelText('Namn')
     expect(name).toHaveFocus()
     expect(name).toHaveAttribute('aria-invalid', 'true')
-    expect(name).toHaveAttribute('aria-describedby', 'order-error')
-    expect(screen.getByRole('alert')).toHaveAttribute('id', 'order-error')
+    expect(name).toHaveAttribute('aria-describedby', 'order-error-name')
+    // Alla fel på en gång, under sina fält.
+    expect(screen.getByLabelText(/Mobilnummer/)).toHaveAttribute('aria-invalid', 'true')
     await user.type(name, 'Anna')
     await forward(user)
     const phone = screen.getByLabelText(/Mobilnummer/)
@@ -879,6 +880,42 @@ describe('BestallPage: a resend never becomes a second order', () => {
     expect(posts()[2]).toMatchObject({ replacesOrderId: 'a'.repeat(32), replacesOrderToken: 'tok-a' })
   })
 
+  it('still replaces the unpaid order after a reload, and stores nothing about the guest', async () => {
+    orderResponse = ok('a'.repeat(32))
+    const user = userEvent.setup()
+    const page = <WithSite config={config()} path="/bestall"><BestallPage /></WithSite>
+    const first = render(page)
+    await user.click(await screen.findByRole('button', { name: 'Lägg till Cola' }))
+    await fill(user)
+    await send(user)
+    await screen.findByRole('heading', { name: 'Betala' })
+    const stored = JSON.parse(sessionStorage.getItem('order-unpaid:loc-1')!)
+    expect(stored).toEqual({ requestId: posts()[0].requestId, orderId: 'a'.repeat(32), statusToken: 'tok-a' })
+    first.unmount()
+
+    orderResponse = ok('b'.repeat(32))
+    render(page)
+    await screen.findByRole('button', { name: /^Till kassan/ })
+    await fill(user)
+    await send(user)
+    await screen.findByRole('heading', { name: 'Betala' })
+    expect(posts()[1]).toMatchObject({ replacesOrderId: 'a'.repeat(32), replacesOrderToken: 'tok-a' })
+    expect(loadUnpaid('loc-1')).toMatchObject({ orderId: 'b'.repeat(32) })
+
+    clearCart('loc-1')
+    expect(sessionStorage.getItem('order-unpaid:loc-1')).toBeNull()
+  })
+
+  it('orders and pays even when the browser refuses storage', async () => {
+    const refuse = () => { throw new DOMException('denied', 'SecurityError') }
+    const spies = (['getItem', 'setItem', 'removeItem'] as const).map((m) => vi.spyOn(Storage.prototype, m).mockImplementation(refuse))
+    orderResponse = ok('a'.repeat(32))
+    const user = await toConfirm()
+    await send(user)
+    expect(await screen.findByRole('heading', { name: 'Betala' })).toBeInTheDocument()
+    spies.forEach((s) => s.mockRestore())
+  })
+
   it('says the earlier order is already paid, links to it and stops replacing it', async () => {
     orderResponse = ok('a'.repeat(32))
     const user = await toConfirm()
@@ -891,9 +928,134 @@ describe('BestallPage: a resend never becomes a second order', () => {
     expect(screen.getByRole('link', { name: 'Se din förra beställning' }))
       .toHaveAttribute('href', `/bestallning/loc-1/${'a'.repeat(32)}`)
 
+    expect(loadUnpaid('loc-1')).toBeNull()
+
     orderResponse = ok('b'.repeat(32))
     await send(user)
     await screen.findByRole('heading', { name: 'Betala' })
     expect(posts()[2]).not.toHaveProperty('replacesOrderId')
+  })
+})
+
+describe('BestallPage: dish sheet, cart and ready time', () => {
+  const OPTIONS = [{ name: 'Sås', required: false, maxChoices: 1, choices: [{ name: 'Vitlök', price: 10 }] }]
+  const menuWith = (items: object[]) => {
+    const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      (url.endsWith('/menu') ? json({ items }) : base(url, init)))
+  }
+  const page = (path = '/bestall') => render(<WithSite config={config()} path={path}><BestallPage /></WithSite>)
+  const kebab = { menuItemId: 'kebab', name: 'Kebab', description: 'Lång text', price: 165, category: 'mains', imageKey: 'k', options: OPTIONS }
+
+  it('opens a dish from its name with allergens, quantity and price on the button', async () => {
+    const user = userEvent.setup()
+    page()
+    await user.click(await screen.findByRole('button', { name: 'Margherita' }))
+    const sheet = screen.getByRole('dialog', { name: 'Margherita' })
+    expect(within(sheet).getByText('Fråga oss om allergener')).toBeInTheDocument()
+    await user.click(within(sheet).getByRole('button', { name: 'Öka antalet' }))
+    await user.click(within(sheet).getByRole('button', { name: 'Lägg till · 250 kr' }))
+    expect(loadCart('loc-1')).toEqual({ pizza: 2 })
+    expect(screen.getByText('Allergi? Fråga oss.')).toBeInTheDocument()
+  })
+
+  it('opens the dish asked for by ?ratt, so one more press adds it', async () => {
+    const user = userEvent.setup()
+    page('/bestall?ratt=cola')
+    const sheet = await screen.findByRole('dialog', { name: 'Cola' })
+    await user.click(within(sheet).getByRole('button', { name: 'Lägg till · 35,50 kr' }))
+    expect(loadCart('loc-1')).toEqual({ cola: 1 })
+  })
+
+  it('merges two lines on Spara without losing the allergy', async () => {
+    const user = userEvent.setup()
+    const plain = 'kebab'
+    const garlic = 'kebab#[["Sås","Vitlök"]]'
+    sessionStorage.setItem('order-cart:loc-1', JSON.stringify({ [plain]: 1, [garlic]: 1 }))
+    sessionStorage.setItem('order-cart:loc-1:notes', JSON.stringify({ [garlic]: { note: '', allergy: 'jordnötter' } }))
+    menuWith([kebab])
+    page()
+    await user.click((await screen.findAllByRole('button', { name: 'Ändra Kebab' }))[1])
+    const sheet = screen.getByRole('dialog', { name: 'Kebab' })
+    await user.click(within(sheet).getByRole('radio', { name: 'Inget' }))
+    await user.click(within(sheet).getByRole('button', { name: 'Spara · 165 kr' }))
+    expect(loadCart('loc-1')).toEqual({ [plain]: 2 })
+    expect(screen.getByText('Allergi: jordnötter')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Till kassan · 330 kr' })).toBeInTheDocument()
+  })
+
+  it('shows when the food is ready only while ordering is open', async () => {
+    const user = userEvent.setup()
+    const view = page()
+    await user.click(await screen.findByRole('button', { name: 'Lägg till Cola' }))
+    expect(screen.getByText('Klar ca').nextSibling).toHaveTextContent('20 min efter betalning')
+    view.unmount()
+    ordering = { open: false, reason: 'closed', pickup: true, prepMinutes: 20 }
+    page()
+    expect(await screen.findByRole('button', { name: 'Till kassan · 35,50 kr' })).toBeDisabled()
+    expect(screen.queryByText('Klar ca')).toBeNull()
+  })
+
+  it('refuses a merge that would cut an allergy or pass the largest quantity, and says why', async () => {
+    const user = userEvent.setup()
+    const garlic = 'kebab#[["Sås","Vitlök"]]'
+    const notes = { kebab: { note: '', allergy: 'a'.repeat(100) }, [garlic]: { note: '', allergy: 'b'.repeat(100) } }
+    sessionStorage.setItem('order-cart:loc-1', JSON.stringify({ kebab: 1, [garlic]: 1 }))
+    sessionStorage.setItem('order-cart:loc-1:notes', JSON.stringify(notes))
+    menuWith([kebab])
+    page()
+    const merge = async () => {
+      await user.click((await screen.findAllByRole('button', { name: 'Ändra Kebab' }))[1])
+      const sheet = screen.getByRole('dialog', { name: 'Kebab' })
+      await user.click(within(sheet).getByRole('radio', { name: 'Inget' }))
+      return sheet
+    }
+    await user.click(within(await merge()).getByRole('button', { name: /^Spara/ }))
+    expect(screen.getByRole('alert')).toHaveTextContent('texterna om önskemål och allergi får inte plats')
+    expect(loadCart('loc-1')).toEqual({ kebab: 1, [garlic]: 1 })
+    expect(JSON.parse(sessionStorage.getItem('order-cart:loc-1:notes')!)).toEqual(notes)
+    // Meddelandet försvinner när gästen ändrar varukorgen.
+    await user.click(screen.getAllByRole('button', { name: 'En Kebab till' })[0])
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says so when the sheet adds more than the largest quantity', async () => {
+    const user = userEvent.setup()
+    sessionStorage.setItem('order-cart:loc-1', JSON.stringify({ cola: 19 }))
+    page()
+    await user.click(await screen.findByRole('button', { name: 'Cola' }))
+    const sheet = screen.getByRole('dialog', { name: 'Cola' })
+    await user.click(within(sheet).getByRole('button', { name: 'Öka antalet' }))
+    await user.click(within(sheet).getByRole('button', { name: /^Lägg till/ }))
+    expect(loadCart('loc-1')).toEqual({ cola: 20 })
+    expect(screen.getByRole('alert')).toHaveTextContent('Högst 20 av samma rätt')
+  })
+
+  it('keeps the sheet button off until the answer about ordering has come, and when it never comes', async () => {
+    const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      (url.includes('/ordering') ? json({ error: 'down' }, 500) : base(url, init)))
+    const user = userEvent.setup()
+    page()
+    await user.click(await screen.findByRole('button', { name: 'Margherita' }))
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: /^Lägg till/ })).toBeDisabled()
+  })
+
+  it('gives the reason in the sheet and the empty cart, and never turns "öppnar" into "har passerat" on an open page', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-11-16T09:00:00+01:00') })
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      ordering = { open: false, reason: 'closed', pickup: true, prepMinutes: 20 }
+      page()
+      expect(await screen.findByText('Brickan är tom. Beställningen öppnar 11:00.')).toBeInTheDocument()
+      vi.setSystemTime(new Date('2026-11-16T11:05:00+01:00'))
+      await user.click(await screen.findByRole('button', { name: 'Margherita' }))
+      const add = within(screen.getByRole('dialog')).getByRole('button', { name: /^Lägg till/ })
+      expect(add).toBeDisabled()
+      expect(add).toHaveAccessibleDescription('Beställningen öppnar 11:00')
+      expect(screen.queryByText(/har passerat/)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

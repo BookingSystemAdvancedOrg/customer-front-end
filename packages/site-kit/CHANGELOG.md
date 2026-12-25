@@ -4,6 +4,63 @@ All notable changes to `@booqy/site-kit`. Semver: removing or renaming
 anything exported from `index.ts`, `testing.ts` or `styles.css` (including a
 CSS variable or class name a site styles) is a major version.
 
+## 0.15.1 (unreleased)
+
+- Event tickets and gift cards: the payment step starts at its heading (what is bought, how long the seats are held).
+  It could end up under the site header when Stripe's form had loaded. `PaymentIntentForm` takes an optional `topRef`.
+- After paying on the gift card, ticket or order status page, the page shows the answer from its heading. It stayed
+  scrolled to the pay button, with "Tack för köpet!" or the order number above the screen.
+
+## 0.15.0 (unreleased)
+
+- Ordering: a dish opens in one sheet (`DishSheet`, now with `allergenLine` and `extra`) with its options, a
+  quantity stepper and "Lägg till · 165 kr"; the start page's sheet has "Beställ" (`/bestall?ratt={id}`).
+- Cart: 44 px stepper, "Ändra" for options (two equal lines merge and keep both allergy texts), "Till kassan · 390 kr",
+  "Klar ca" and when ordering opens. Checkout errors stand under their fields, all at once.
+- Order status page: the status is the heading, then the time, "Visa vägen" or "Försök betala igen".
+- "Allergi? Fråga oss." when a dish has no allergen answer (`allergensNone` from the menu, optional).
+
+Needs a backend whose ticket checkout accepts `replacesOrderId` (an older one refuses the field) and whose
+order status answers with `payment` while the payment is open (without it the page waits as before).
+
+- Catering offer: the total and the next step stand first, on a white receipt with the delivery, signing and
+  payment dates; a sticky bar on phones.
+- Catering request: packages are picked with "Välj" and a stepper that follows the guest count, errors stand
+  under their fields, a sticky price bar up to 1073 px, and no separate contact checkbox.
+- Event tickets: the button is always pressable and points at the first gap, with a sticky bar on phones. The
+  event list shows one white ticket per event, and the thank-you page has a receipt and a calendar file.
+- Gift card: a live preview of the card in the form and at payment, and a receipt on the thank-you page.
+- New `shared/StickyBar`; `AddToCalendar` takes an optional `fileName`.
+- Order status page: a guest who cancelled Swish or went back gets "Betalningen blev inte klar" and the form
+  for the same payment, once two answers in a row say it is still open. No new order, no second gift card debit.
+- The unpaid takeaway order is remembered in the tab (`order-unpaid:{plats}`, on the cookie page), so a new
+  order replaces it after a reload too. `orderApi` gains `loadUnpaid`, `saveUnpaid` and `UnpaidOrder`.
+- Event tickets: after "Ändra biljetterna" or a reload the next purchase names the unpaid one
+  (`replacesOrderId`), which frees its seats at once. A corrected e-mail after a lost answer is sent once more
+  as a new purchase. New texts for `previous_order_paid` and `free_tickets_sent`.
+- Tickets and gift cards share one payment form (`shared/payment/PaymentIntentForm`): it prints while Stripe
+  loads, says so after 20 seconds, and when it cannot start shows "Ladda om" and the phone number. "Betala" is
+  off until the form is ready, and the step scrolls into view on a phone. "Ändra" on the gift card's payment step keeps what the guest typed.
+- `SiteProvider` inside a router adds one schema.org `Restaurant` block (JSON-LD) for the chosen location:
+  name, address, phone, opening hours, menu and whether it takes bookings.
+- Welcome coupon: each error stands under the field or box it concerns (`.offer-error`, now up to three), and
+  "Skicka koden" looks and is pressable from the start (no `aria-disabled`). Consent, terms and errors are 14 px in
+  full ink; faulty fields use `--danger`. A site that styles `.offer-submit[aria-disabled]` can drop that rule.
+- Boka bord: the best table is chosen with the time and "Fortsätt med bord N" is right there; "Välj bord själv"
+  opens the list and plan below 1024 px, and from 1200 px the plan stands beside the choice. Every field fault is
+  shown at once under its field. Days without times offer the next open day; closed weekdays say "Stängt". The
+  numbered circles on the steps are gone (`.step-no` is no longer used). The confirmation has "Ändra eller avboka".
+- Din bokning: "Ändra bokning" and "Avboka" sit under the summary, the cancel question stands under the status.
+- `AddToCalendar` takes `variant` ('filled', 'outline', 'link') and `fileName`.
+- Look, after a check of a deployed site: `.order-hint` is plain text inside a card (the dashed box is only for
+  `.page > .order-hint`), the ticks and stamps are readable in dark mode, the page stops below the sticky header when it
+  glides to a booking step, booking errors stand clear of their field, and the step rows, the catering form and the
+  legal pages fit at 320 px. Gift card amounts wrap after the width of the form. A confirmed booking has the green stamp.
+- Own booking, back from 3-D Secure: the answer from the bank is no longer lost when React starts the first render over
+  (seen in Safari). A changed booking was then let go without a word instead of being confirmed.
+- `PhoneLink` never breaks in the middle of the number.
+
+
 ## 0.14.0 (2026-12-23)
 
 Needs a backend that accepts `requestId`, `replacesOrderId` and `replacesOrderToken`: an older one

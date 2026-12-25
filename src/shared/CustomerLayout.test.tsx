@@ -27,6 +27,7 @@ function fakeWidth(el: Element): number {
     return 40 + textW(inFlow)
   }
   if (c.contains('site-header-tools')) return 120
+  if (c.contains('site-header-cta')) return 36 + textW(el)
   if (c.contains('site-header-burger')) return 44
   return 0
 }
@@ -66,16 +67,17 @@ afterEach(() => {
   sessionStorage.clear()
 })
 
-async function renderSite(name = 'Restaurant 1', locations = 1) {
+async function renderSite(name = 'Restaurant 1', locations = 1, path = '/', features: object = {}) {
   window.history.replaceState(null, '', '/?restaurang=testkrogen')
   const config = siteConfig({ name })
   for (let n = 2; n <= locations; n++) {
     config.locations.push({ ...config.locations[0], locationId: `loc-${n}`, name: `Plats ${n}` })
   }
-  config.tenant.features = { ...config.tenant.features, giftCards: true, events: true }
+  config.tenant.features = { ...config.tenant.features, giftCards: true, events: true, ...features }
+  if (config.tenant.features.ordering) config.locations[0].ordering = { pickup: true, prepMinutes: 20 }
   vi.stubGlobal('fetch', vi.fn(async (url: string) => (url.includes('/site-config') ? json(config) : json({ items: [] }))))
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <SiteProvider>
         <App />
       </SiteProvider>
@@ -99,7 +101,7 @@ describe('top bar fit', () => {
     resize(2400)
     expect(header.dataset.fit).toBe('0')
     expect(nav()).not.toHaveAttribute('aria-hidden')
-    expect(within(nav()).getByRole('link', { name: 'Boka bord' })).toBeInTheDocument()
+    expect(within(nav()).getByRole('link', { name: 'Presentkort' })).toBeInTheDocument()
     expect(burger()).toHaveClass('site-header-off')
     expect(burger()).toHaveAttribute('inert')
     expect(screen.queryByRole('button', { name: 'Öppna meny' })).toBeNull()
@@ -141,7 +143,7 @@ describe('top bar fit', () => {
     const brandW = fakeWidth(document.querySelector('.site-header-wordmark')!)
     const fullW = fakeWidth(chip)
     // room for everything but the long status
-    resize(brandW + 1 + navW + 1 + fullW - 20 + 121)
+    resize(brandW + 1 + navW + 1 + fullW - 20 + 121 + fakeWidth(document.querySelector('.site-header-cta')!) + 1)
     expect(header.dataset.fit).toBe('1')
     expect(chip).toHaveClass('open-chip--short')
     expect(chip.getAttribute('title')).toBeTruthy()
@@ -157,12 +159,12 @@ describe('top bar fit', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Öppna meny' }))
     const drawer = document.getElementById('mobile-drawer')!
     expect(within(drawer).getByRole('combobox', { name: /Språk/ })).toBeInTheDocument()
-    expect(within(drawer).getByRole('button', { name: /byt till/ })).toBeInTheDocument()
+    expect(within(drawer).getByRole('switch', { name: 'Mörkt läge' })).toBeInTheDocument()
     expect(within(drawer).getByRole('button', { name: /Öppettider/ })).toBeInTheDocument()
   })
 
   it('drawer: every tab, aria-expanded, focus moves in, Tab is trapped, Escape closes and returns focus', async () => {
-    await renderSite()
+    await renderSite('Restaurant 1', 1, '/', { ordering: true })
     resize(700)
     const button = screen.getByRole('button', { name: 'Öppna meny' })
     expect(button).toHaveAttribute('aria-expanded', 'false')
@@ -171,10 +173,12 @@ describe('top bar fit', () => {
     fireEvent.click(button)
     expect(button).toHaveAttribute('aria-expanded', 'true')
     expect(drawer).not.toHaveAttribute('inert')
-    const labels = within(drawer).getAllByRole('link').map((a) => a.textContent)
-    const navLabels = [...nav().querySelectorAll('a')].map((a) => a.textContent)
-    expect(labels).toEqual(navLabels)
-    expect(labels).toContain('Boka bord')
+    const hrefs = (links: Iterable<Element>) => [...links].map((a) => a.getAttribute('href'))
+    const drawerLinks = hrefs(within(drawer).getAllByRole('link'))
+    // the tabs, then the two ways to a table or a meal
+    const actions = ['/boka-bord', '/bestall']
+    expect(drawerLinks).toEqual([...hrefs(nav().querySelectorAll('a')).filter((h) => !actions.includes(h!)), ...actions])
+    expect(document.querySelector('.site-header-cta')).toHaveAttribute('href', '/boka-bord')
 
     await act(() => new Promise((r) => setTimeout(r, 5)))
     expect(document.activeElement).toBe(within(drawer).getAllByRole('link')[0])
@@ -225,5 +229,84 @@ describe('top bar fit', () => {
     expect(document.getElementById('mobile-drawer')).toHaveClass('mobile-drawer--open')
     resize(2400)
     expect(document.getElementById('mobile-drawer')).not.toHaveClass('mobile-drawer--open')
+  })
+})
+
+describe('the booking button in the header', () => {
+  const cta = () => document.querySelector<HTMLElement>('.site-header-cta')
+
+  it('is the only way to the booking in the row, and not a text link too', async () => {
+    await renderSite('Restaurant 1', 1, '/kontakt', { ordering: true })
+    resize(2400)
+    expect(cta()).toHaveAttribute('href', '/boka-bord')
+    expect(cta()).not.toHaveAttribute('aria-hidden')
+    expect(within(nav()).queryByRole('link', { name: 'Boka bord' })).toBeNull()
+    expect(within(nav()).getByRole('link', { name: 'Beställ' })).toBeInTheDocument()
+  })
+
+  it('orders when the restaurant takes no bookings, and is absent when it does neither', async () => {
+    await renderSite('Restaurant 1', 1, '/kontakt', { reservations: false, ordering: true })
+    expect(cta()).toHaveTextContent('Beställ')
+    expect(cta()).toHaveAttribute('href', '/bestall')
+    expect(within(nav()).queryByRole('link', { name: 'Beställ' })).toBeNull()
+    cleanup()
+    await renderSite('Restaurant 1', 1, '/kontakt', { reservations: false, ordering: false })
+    expect(cta()).toBeNull()
+    expect(document.querySelector('.mobile-drawer-cta')).toBeNull()
+  })
+
+  it.each(['/boka-bord', '/bestall', '/catering', '/catering/loc-1/r1', '/bokning/loc-1/r1', '/bestallning/loc-1/o1', '/presentkort', '/evenemang/e1'])('is not on %s, where the text link is back', async (path) => {
+    await renderSite('Restaurant 1', 1, path)
+    expect(cta()).toBeNull()
+    expect(nav().querySelector('a[href="/boka-bord"]')).toBeTruthy()
+  })
+
+  it('waits on the start page until the buttons of the hero have left the view, with its place kept', async () => {
+    let report: (entries: { isIntersecting: boolean }[]) => void = () => {}
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(cb: typeof report) {
+        this.cb = cb
+      }
+      cb: typeof report
+      observe(el: Element) {
+        if (el.classList.contains('home-hero-actions')) report = this.cb
+      }
+      disconnect() {}
+      unobserve() {}
+    })
+    const header = await renderSite()
+    resize(700)
+    const fit = header.dataset.fit
+    expect(cta()).toHaveClass('is-waiting')
+    expect(cta()).toHaveAttribute('inert')
+    act(() => report([{ isIntersecting: false }]))
+    expect(cta()).not.toHaveClass('is-waiting')
+    expect(cta()).not.toHaveAttribute('inert')
+    expect(header.dataset.fit).toBe(fit)
+    act(() => report([{ isIntersecting: true }]))
+    expect(cta()).toHaveClass('is-waiting')
+  })
+
+  it('keeps the menu button on a phone even when every tab would fit: dark mode is only in the menu', async () => {
+    vi.stubGlobal('matchMedia', (media: string) => ({ matches: media.includes('480'), media, addEventListener() {}, removeEventListener() {} }))
+    const header = await renderSite('Bo', 1, '/kontakt', { reservations: false, giftCards: false, events: false })
+    resize(2000)
+    expect(header.dataset.fit).toBe('2')
+    fireEvent.click(screen.getByRole('button', { name: 'Öppna meny' }))
+    expect(screen.getByRole('switch', { name: 'Mörkt läge' })).toBeInTheDocument()
+  })
+
+  it('on a phone says Boka, and dark mode is a switch in the menu', async () => {
+    vi.stubGlobal('matchMedia', (media: string) => ({ matches: media.includes('480'), media, addEventListener() {}, removeEventListener() {} }))
+    await renderSite('Restaurant 1', 1, '/kontakt')
+    resize(390)
+    expect(cta()).toHaveTextContent(/^Boka$/)
+    expect(cta()).toHaveAccessibleName('Boka bord')
+    expect(document.querySelector('.site-header-theme')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Öppna meny' }))
+    const dark = screen.getByRole('switch', { name: 'Mörkt läge' })
+    const before = dark.getAttribute('aria-checked')
+    fireEvent.click(dark)
+    expect(dark).toHaveAttribute('aria-checked', before === 'true' ? 'false' : 'true')
   })
 })

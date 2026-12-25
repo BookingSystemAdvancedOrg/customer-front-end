@@ -77,7 +77,7 @@ export function bookingEvent(
   }
   const guests = booking.partySize === 1 ? '1 person' : `${booking.partySize} personer`
   const lines = [`Bord för ${guests}.`]
-  if (link) lines.push(`Se eller avboka: ${link}`)
+  if (link) lines.push(`Ändra eller avboka: ${link}`)
   return {
     uid: `${booking.reservationId}@${UID_DOMAIN}`,
     title: `Bord hos ${restaurant}`,

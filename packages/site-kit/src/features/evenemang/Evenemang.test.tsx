@@ -20,7 +20,10 @@ const pay = vi.hoisted(() => ({ stripe: null as Promise<object> | null, confirmP
 vi.mock('../../shared/payment/stripe', () => ({ stripeFor: () => pay.stripe }))
 vi.mock('@stripe/react-stripe-js', () => ({
   Elements: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  PaymentElement: () => <div>Stripes betalformulär</div>,
+  PaymentElement: ({ onReady }: { onReady?: () => void }) => {
+    queueMicrotask(() => onReady?.())
+    return <div>Stripes betalformulär</div>
+  },
   useStripe: () => ({ confirmPayment: pay.confirmPayment }),
   useElements: () => ({}),
 }))
@@ -92,24 +95,35 @@ describe('EvenemangPage', () => {
     ] })
     site('/evenemang', '/evenemang', <EvenemangPage />)
     expect(await screen.findByRole('link', { name: 'Vinprovning' })).toHaveAttribute('href', '/evenemang/ev1abcdef')
-    expect(screen.getByText('Från 350 kr')).toBeInTheDocument()
-    expect(screen.getByText('Slutsålt')).toHaveClass('bq-chip')
-    expect(screen.getByText(/fredag 20 november kl. 19:00/)).toBeInTheDocument()
+    expect(screen.getByText('19:00, från 350 kr')).toBeInTheDocument()
+    expect(screen.getByText('Slutsålt')).toBeInTheDocument()
+    expect(screen.getByText('20', { exact: false, selector: 'strong' })).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem').map((li) => li.querySelector('h2')!.textContent)).toEqual(['Vinprovning', 'Quiz'])
   })
 
-  it('shows Gratis, not Från 0 kr, for a free event', async () => {
+  it('one event with an unreadable date never takes the list down', async () => {
+    vi.mocked(api.listEvents).mockResolvedValue({ events: [
+      { eventId: 'ev1abcdef', title: 'Trasigt', nextOccurrence: '', fromPriceSek: 100, soldOut: false },
+      { eventId: 'ev2abcdef', title: 'Quiz', nextOccurrence: '2026-11-20T18:00:00Z', fromPriceSek: 100, soldOut: false, moreDates: 2 }] })
+    site('/evenemang', '/evenemang', <EvenemangPage />)
+    expect(await screen.findByText('Quiz')).toBeInTheDocument()
+    expect(screen.getByText('Trasigt')).toBeInTheDocument()
+    expect(screen.getByText('· +2 datum')).toBeInTheDocument()
+  })
+
+  it('shows gratis, not från 0 kr, for a free event', async () => {
     vi.mocked(api.listEvents).mockResolvedValue({ events: [
       { eventId: 'ev2abcdef', title: 'Quiz', nextOccurrence: '2026-11-21T18:00:00Z', fromPriceSek: 0, soldOut: false },
     ] })
     site('/evenemang', '/evenemang', <EvenemangPage />)
-    expect(await screen.findByText('Gratis')).toBeInTheDocument()
-    expect(screen.queryByText(/Från 0 kr/)).not.toBeInTheDocument()
+    expect(await screen.findByText('19:00, gratis')).toBeInTheDocument()
+    expect(screen.queryByText(/från 0 kr/)).not.toBeInTheDocument()
   })
 
   it('shows nothing about events when the API answers 404 (feature off)', async () => {
     vi.mocked(api.listEvents).mockRejectedValue(new ApiError(404, 'not found'))
     site('/evenemang', '/evenemang', <EvenemangPage />)
-    expect(await screen.findByText(/har inga evenemang till salu just nu/)).toBeInTheDocument()
+    expect(await screen.findByText('Inga evenemang just nu.')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Vinprovning/ })).not.toBeInTheDocument()
   })
 })
@@ -146,9 +160,13 @@ describe('EvenemangDetaljPage', () => {
     open()
     fireEvent.click(await screen.findByRole('button', { name: 'En Vuxen till' }))
     fireEvent.click(screen.getByRole('button', { name: 'En Vuxen till' }))
-    expect(screen.getByRole('button', { name: 'Till betalning, 900 kr' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning · 900 kr' }))
+    expect(screen.getByText('Fyll i ditt namn')).toBeInTheDocument()
+    expect(screen.getByText('Fyll i din e-post')).toBeInTheDocument()
+    expect(screen.getByLabelText('Namn')).toHaveFocus()
+    expect(api.checkout).not.toHaveBeenCalled()
     fillBuyer()
-    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 900 kr' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning · 900 kr' }))
     await waitFor(() => expect(api.checkout).toHaveBeenCalled())
     const [locationId, body] = vi.mocked(api.checkout).mock.calls[0]
     expect(locationId).toBe('loc-1')
@@ -168,7 +186,7 @@ describe('EvenemangDetaljPage', () => {
     fillBuyer()
     fireEvent.click(screen.getByRole('button', { name: 'Hämta biljetterna' }))
     expect(await screen.findByRole('heading', { name: 'Klart!' })).toBeInTheDocument()
-    expect(screen.getByText(/kommer via e-post/)).toBeInTheDocument()
+    expect(screen.getByText(/kommer till din e-post/)).toBeInTheDocument()
   })
 
   it('explains sold_out, reloads the event and uses a new order id next time', async () => {
@@ -176,14 +194,34 @@ describe('EvenemangDetaljPage', () => {
     open()
     fireEvent.click(await screen.findByRole('button', { name: 'En Vuxen till' }))
     fillBuyer()
-    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 450 kr' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning · 450 kr' }))
     expect(await screen.findByText(/Det finns inte så många platser kvar/)).toBeInTheDocument()
     await waitFor(() => expect(api.getEvent).toHaveBeenCalledTimes(2))
     vi.mocked(api.checkout).mockResolvedValueOnce({ amountSek: 450, expiresAt: '2026-11-05T12:15:00Z', clientSecret: 's', stripeAccount: 'a' })
-    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 450 kr' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning · 450 kr' }))
     await waitFor(() => expect(api.checkout).toHaveBeenCalledTimes(2))
     const ids = vi.mocked(api.checkout).mock.calls.map(([, b]) => b.orderId)
     expect(ids[0]).not.toBe(ids[1])
+  })
+
+  it('the payment step starts at its heading, not at the form below it', async () => {
+    pay.stripe = Promise.resolve({})
+    vi.mocked(api.checkout).mockResolvedValue({ clientSecret: 'pi_1_secret', amountSek: 450, expiresAt: '2026-11-20T18:15:00Z', stripeAccount: 'acct_1' })
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    try {
+      site('/evenemang/ev1abcdef', '/evenemang/:eventId', <EvenemangDetaljPage />,
+        { ...siteConfig({ features: FEATURES }), stripe: { publishableKey: 'pk_test_1', accountId: null } })
+      fireEvent.click(await screen.findByRole('button', { name: 'En Vuxen till' }))
+      fillBuyer()
+      fireEvent.click(screen.getAllByRole('button', { name: /Till betalning/ })[0])
+      const step = (await screen.findByRole('heading', { name: 'Betala' })).parentElement
+      // Två gånger: när steget visas, och när Stripes formulär är klart och steget har vuxit.
+      await waitFor(() => expect(scroll.mock.contexts).toEqual([step, step]))
+      expect(scroll.mock.calls).toEqual([[{ block: 'start' }], [{ block: 'start' }]])
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    }
   })
 
   it('can buy again right after Ändra biljetterna, with a new order id and no bot check field', async () => {
@@ -191,14 +229,169 @@ describe('EvenemangDetaljPage', () => {
     open()
     fireEvent.click(await screen.findByRole('button', { name: 'En Vuxen till' }))
     fillBuyer()
-    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 450 kr' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning · 450 kr' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Ändra biljetterna' }))
-    expect(screen.getByRole('button', { name: 'Till betalning, 450 kr' })).toBeEnabled()
-    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 450 kr' }))
+    expect(screen.getByRole('button', { name: 'Till betalning · 450 kr' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning · 450 kr' }))
     await waitFor(() => expect(api.checkout).toHaveBeenCalledTimes(2))
     const bodies = vi.mocked(api.checkout).mock.calls.map(([, b]) => b)
     expect(bodies[0].orderId).not.toBe(bodies[1].orderId)
     for (const body of bodies) expect(Object.keys(body).some((k) => /token/i.test(k))).toBe(false)
+  })
+
+  const HELD = { clientSecret: 's', amountSek: 450, expiresAt: '2026-11-05T12:15:00Z', stripeAccount: 'a' }
+  const refused = (code: string, status = 409) => new ApiError(status, code, { error: code, code })
+  const bodies = () => vi.mocked(api.checkout).mock.calls.map(([, b]) => b)
+  const toPay = () => fireEvent.click(screen.getByRole('button', { name: 'Till betalning · 450 kr' }))
+  const chooseOne = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'En Vuxen till' }))
+    fillBuyer()
+  }
+
+  it('releases the held seats: the next checkout names the order it replaces', async () => {
+    vi.mocked(api.checkout).mockResolvedValue(HELD)
+    open()
+    await chooseOne()
+    toPay()
+    fireEvent.click(await screen.findByRole('button', { name: 'Ändra biljetterna' }))
+    toPay()
+    await screen.findByRole('button', { name: 'Ändra biljetterna' })
+    expect(bodies()[0]).not.toHaveProperty('replacesOrderId')
+    expect(bodies()[1].replacesOrderId).toBe(bodies()[0].orderId)
+  })
+
+  it('names the held order after a reload too, but only for the same event', async () => {
+    vi.mocked(api.checkout).mockResolvedValue(HELD)
+    const first = open()
+    await chooseOne()
+    toPay()
+    await screen.findByRole('button', { name: 'Ändra biljetterna' })
+    first.unmount()
+    const second = open()
+    await chooseOne()
+    toPay()
+    await screen.findByRole('button', { name: 'Ändra biljetterna' })
+    expect(bodies()[1].replacesOrderId).toBe(bodies()[0].orderId)
+    second.unmount()
+    api.rememberPurchase({ orderId: 'other', eventId: 'ev2abcdef', title: 'Quiz', amountSek: 100, qty: 1 })
+    open()
+    await chooseOne()
+    toPay()
+    await waitFor(() => expect(api.checkout).toHaveBeenCalledTimes(3))
+    expect(bodies()[2]).not.toHaveProperty('replacesOrderId')
+  })
+
+  it('a payment that went through is never replaced, not even after a reload', async () => {
+    pay.stripe = Promise.resolve({})
+    pay.confirmPayment.mockResolvedValue({ paymentIntent: { status: 'succeeded' } })
+    vi.mocked(api.checkout).mockResolvedValue(HELD)
+    const paying = () => site('/evenemang/ev1abcdef', '/evenemang/:eventId', <EvenemangDetaljPage />,
+      { ...siteConfig({ features: FEATURES }), stripe: { publishableKey: 'pk_test_1', accountId: null } })
+    paying()
+    await chooseOne()
+    toPay()
+    const payButton = await screen.findByRole('button', { name: 'Betala 450 kr' })
+    await waitFor(() => expect(payButton).toBeEnabled())
+    fireEvent.click(payButton)
+    expect(await screen.findByText('1 biljett')).toBeInTheDocument()
+    await waitFor(() => expect(api.rememberedPurchase()?.orderId).toBeUndefined())
+  })
+
+  it('shows the thank you page for tickets from its heading, not where the pay button was', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    pay.stripe = Promise.resolve({})
+    pay.confirmPayment.mockResolvedValue({ paymentIntent: { status: 'succeeded' } })
+    vi.mocked(api.checkout).mockResolvedValue(HELD)
+    site('/evenemang/ev1abcdef', '/evenemang/:eventId', <EvenemangDetaljPage />,
+      { ...siteConfig({ features: FEATURES }), stripe: { publishableKey: 'pk_test_1', accountId: null } })
+    await chooseOne()
+    toPay()
+    const payButton = await screen.findByRole('button', { name: 'Betala 450 kr' })
+    await waitFor(() => expect(payButton).toBeEnabled())
+    expect(scrollTo).not.toHaveBeenCalled()
+    fireEvent.click(payButton)
+    expect(await screen.findByRole('heading', { name: 'Tack för köpet!' })).toBeInTheDocument()
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 0 }))
+    scrollTo.mockRestore()
+  })
+
+  it('previous_order_paid points to the e-mailed tickets and is not sent again', async () => {
+    vi.mocked(api.checkout).mockResolvedValueOnce(HELD).mockRejectedValueOnce(refused('previous_order_paid')).mockResolvedValue(HELD)
+    open()
+    await chooseOne()
+    toPay()
+    fireEvent.click(await screen.findByRole('button', { name: 'Ändra biljetterna' }))
+    toPay()
+    expect(await screen.findByText(/redan betalt.*Biljetterna finns i mejlet/)).toBeInTheDocument()
+    toPay()
+    await screen.findByRole('button', { name: 'Ändra biljetterna' })
+    expect(bodies()[2]).not.toHaveProperty('replacesOrderId')
+  })
+
+  const correctEmail = () => fireEvent.change(screen.getByLabelText(/^E-post/), { target: { value: 'sara.ek@example.se' } })
+
+  it('a lost answer and then a corrected e-mail: sent once more as a new order that replaces the first', async () => {
+    vi.mocked(api.checkout).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(refused('changed_retry')).mockResolvedValue(HELD)
+    open()
+    await chooseOne()
+    toPay()
+    await screen.findByRole('alert')
+    correctEmail()
+    toPay()
+    await screen.findByRole('button', { name: 'Ändra biljetterna' })
+    expect(bodies()).toHaveLength(3)
+    expect(bodies()[1].orderId).toBe(bodies()[0].orderId)
+    expect(bodies()[2].orderId).not.toBe(bodies()[0].orderId)
+    expect(bodies()[2]).toMatchObject({ replacesOrderId: bodies()[0].orderId, buyerEmail: 'sara.ek@example.se' })
+    expect(api.rememberedPurchase()?.orderId).toBe(bodies()[2].orderId)
+  })
+
+  it('a lost answer and then other tickets: the new order releases the seats the first may hold', async () => {
+    vi.mocked(api.checkout).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(HELD)
+    open()
+    await chooseOne()
+    toPay()
+    await screen.findByRole('alert')
+    fireEvent.click(screen.getByRole('button', { name: 'En Vuxen till' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning · 900 kr' }))
+    await screen.findByRole('button', { name: 'Ändra biljetterna' })
+    expect(bodies()[0]).not.toHaveProperty('replacesOrderId')
+    expect(bodies()[1].replacesOrderId).toBe(bodies()[0].orderId)
+  })
+
+  it('sends it again only once, and never when the tickets themselves changed', async () => {
+    vi.mocked(api.checkout).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValue(refused('changed_retry'))
+    open()
+    await chooseOne()
+    toPay()
+    await screen.findByRole('alert')
+    correctEmail()
+    toPay()
+    expect(await screen.findByText(/Biljetterna har ändrats sedan sidan laddades/)).toBeInTheDocument()
+    expect(bodies()).toHaveLength(3)
+    toPay()
+    await waitFor(() => expect(bodies()).toHaveLength(4))
+    await screen.findByRole('button', { name: 'Till betalning · 450 kr' })
+    expect(bodies()).toHaveLength(4)
+  })
+
+  it('free tickets that were already sent are never ordered twice: contact the restaurant', async () => {
+    vi.mocked(api.getEvent).mockResolvedValue({ ...EVENT, ticketTypes: [{ ...EVENT.ticketTypes[0], priceSek: 0 }] })
+    vi.mocked(api.checkout).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValue(refused('free_tickets_sent'))
+    open()
+    await chooseOne()
+    const get = async (calls: number) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Hämta biljetterna' }))
+      await waitFor(() => expect(bodies()).toHaveLength(calls))
+      await screen.findByRole('button', { name: 'Hämta biljetterna' })
+    }
+    await get(1)
+    correctEmail()
+    await get(2)
+    expect(await screen.findByText(/redan skickade till den första e-postadressen. Kontakta restaurangen/)).toBeInTheDocument()
+    await get(3)
+    expect(new Set(bodies().map((b) => b.orderId)).size).toBe(1)
   })
 
   it('keeps the choice within the seats left after the event is reloaded on sold_out', async () => {
@@ -210,13 +403,13 @@ describe('EvenemangDetaljPage', () => {
     const more = await screen.findByRole('button', { name: 'En Vuxen till' })
     for (let i = 0; i < 3; i++) fireEvent.click(more)
     fillBuyer()
-    fireEvent.click(screen.getByRole('button', { name: /^Till betalning, 1.350 kr$/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Till betalning · 1.350 kr$/ }))
     expect(await screen.findByText(/Det finns inte så många platser kvar/)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByLabelText('Antal Vuxen')).toHaveTextContent('1'))
     expect(screen.getByText('Totalt 450 kr')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'En Vuxen till' })).toBeDisabled()
     vi.mocked(api.checkout).mockResolvedValueOnce({ amountSek: 450, expiresAt: '2026-11-05T12:15:00Z', clientSecret: 's', stripeAccount: 'a' })
-    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 450 kr' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning · 450 kr' }))
     await waitFor(() => expect(api.checkout).toHaveBeenCalledTimes(2))
     expect(vi.mocked(api.checkout).mock.calls[1][1].lines).toEqual([{ typeId: 'vuxen0001', qty: 1 }])
   })
@@ -237,13 +430,23 @@ describe('EvenemangDetaljPage', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /Tidig fågel, 350 kr/ }))
     expect(screen.getByText('Totalt 800 kr')).toBeInTheDocument()
     fillBuyer()
-    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 800 kr' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning · 800 kr' }))
     await waitFor(() => expect(api.checkout).toHaveBeenCalled())
     const body = vi.mocked(api.checkout).mock.calls[0][1]
     expect(body).toMatchObject({ occurrenceId: EVENT.occurrences[1].occurrenceId, resaleTransferIds: ['rs1aaaaaaaa', 'rs2aaaaaaaa'] })
     expect(body.lines).toBeUndefined()
     expect(await screen.findByText(/2 biljetter från andra gäster/)).toBeInTheDocument()
     expect(screen.getByText(/Biljetterna hålls till kl. 13:15/)).toBeInTheDocument()
+  })
+
+  it('on a date with only listed tickets the gap points at them', async () => {
+    vi.mocked(api.getEvent).mockResolvedValue(WITH_RESALE)
+    open()
+    fireEvent.click((await screen.findAllByRole('radio'))[1])
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning' }))
+    const listed = screen.getByRole('group', { name: 'Biljetter från andra gäster' })
+    expect(within(listed).getByText('Välj minst en biljett')).toBeInTheDocument()
+    expect(within(listed).getAllByRole('checkbox')[0]).toHaveFocus()
   })
 
   it('never mixes listed tickets with new seats: picking one clears the other', async () => {
@@ -268,11 +471,13 @@ describe('EvenemangDetaljPage', () => {
     fireEvent.click((await screen.findAllByRole('radio'))[1])
     fireEvent.click(screen.getByRole('checkbox', { name: /Vuxen, 450 kr/ }))
     fillBuyer()
-    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 450 kr' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning · 450 kr' }))
     expect(await screen.findByText(/Biljetten är inte längre till salu/)).toBeInTheDocument()
     await waitFor(() => expect(api.getEvent).toHaveBeenCalledTimes(2))
     expect(screen.getByRole('checkbox', { name: /Vuxen, 450 kr/ })).not.toBeChecked()
-    expect(screen.getByRole('button', { name: 'Välj biljetter' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning' }))
+    expect(screen.getByText('Välj minst en biljett')).toBeInTheDocument()
+    expect(api.checkout).toHaveBeenCalledTimes(1)
   })
 
   it('caps the resale pick at min(perOrderMax, 4)', async () => {
@@ -301,7 +506,29 @@ describe('EvenemangDetaljPage', () => {
     window.sessionStorage.setItem('booqy-ticket-purchase', JSON.stringify({ orderId: 'o', eventId: 'ev1abcdef', title: 'Vinprovning', amountSek: 900, qty: 2 }))
     open()
     expect(screen.getByRole('heading', { name: 'Tack för köpet!' })).toBeInTheDocument()
-    expect(screen.getByText(/De 2 biljetterna till Vinprovning är betalda \(900 kr\)/)).toBeInTheDocument()
+    expect(screen.getByText('Vinprovning')).toBeInTheDocument()
+    expect(screen.getByText('2 biljetter')).toBeInTheDocument()
+    expect(screen.getByText('900 kr')).toBeInTheDocument()
+    expect(screen.getByText('Biljetterna kommer till din e-post. Visa QR-koden i dörren.')).toBeInTheDocument()
+  })
+
+  it('the thank-you receipt has the time and a calendar file with the start and end', () => {
+    window.history.replaceState(null, '', '/evenemang/ev1abcdef?klart=1&redirect_status=processing')
+    window.sessionStorage.setItem('booqy-ticket-purchase', JSON.stringify({ eventId: 'ev1abcdef', title: 'Vinprovning', amountSek: 900, qty: 2,
+      startAt: '2026-11-20T18:00:00Z', endAt: '2026-11-20T21:00:00Z' }))
+    open()
+    expect(screen.getByText('fredag 20 november kl. 19:00-22:00')).toBeInTheDocument()
+    const file = [...document.querySelectorAll('a')].find((a) => a.download === 'evenemang.ics')!
+    const ics = decodeURIComponent(file.getAttribute('href')!)
+    expect(ics).toContain('DTSTART:20261120T180000Z')
+    expect(ics).toContain('DTEND:20261120T210000Z')
+    expect(document.body).not.toHaveTextContent(/betald/i)
+  })
+
+  it('preselects one ticket only for one date and one ticket type', async () => {
+    vi.mocked(api.getEvent).mockResolvedValue({ ...EVENT, occurrences: [EVENT.occurrences[0]], ticketTypes: [EVENT.ticketTypes[0]] })
+    open()
+    expect(await screen.findByLabelText(`Antal ${EVENT.ticketTypes[0].name}`)).toHaveTextContent('1')
   })
 
   it('never thanks for a payment Stripe reports as failed', async () => {
@@ -319,7 +546,7 @@ describe('EvenemangDetaljPage', () => {
       { ...siteConfig({ features: FEATURES }), stripe: { publishableKey: 'pk_test_1', accountId: null } })
     fireEvent.click(await screen.findByRole('button', { name: 'En Vuxen till' }))
     fillBuyer()
-    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 450 kr' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning · 450 kr' }))
     expect(await screen.findByText('Betalningen sker hos Stripe. Dina betaluppgifter går direkt dit och sparas aldrig hos oss.')).toBeInTheDocument()
     expect(screen.queryByText(/Kortuppgifterna/)).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Betala 450 kr' }))
@@ -475,7 +702,7 @@ describe('loading, retry and stale state', () => {
     site('/evenemang/ev1abcdef', '/evenemang/:eventId', <EvenemangDetaljPage />)
     fireEvent.click(await screen.findByRole('button', { name: 'En Vuxen till' }))
     fillBuyer()
-    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 450 kr' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning · 450 kr' }))
     const email = screen.getByLabelText(/^E-post/)
     await waitFor(() => expect(email).toHaveFocus())
     expect(email).toHaveAttribute('aria-invalid', 'true')
@@ -489,9 +716,9 @@ describe('loading, retry and stale state', () => {
     site('/evenemang/ev1abcdef', '/evenemang/:eventId', <EvenemangDetaljPage />)
     fireEvent.click(await screen.findByRole('button', { name: 'En Vuxen till' }))
     fillBuyer()
-    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 450 kr' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning · 450 kr' }))
     expect(await screen.findByText('Det gick inte att starta köpet. Försök igen.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Till betalning, 450 kr' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Till betalning · 450 kr' })).toBeEnabled()
   })
 
   it('says who acts when the bot check cannot load', async () => {
@@ -499,7 +726,7 @@ describe('loading, retry and stale state', () => {
     site('/evenemang/ev1abcdef', '/evenemang/:eventId', <EvenemangDetaljPage />)
     fireEvent.click(await screen.findByRole('button', { name: 'En Vuxen till' }))
     fillBuyer()
-    fireEvent.click(screen.getByRole('button', { name: 'Till betalning, 450 kr' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Till betalning · 450 kr' }))
     expect(await screen.findByText(/Säkerhetskontrollen kunde inte laddas/)).toBeInTheDocument()
   })
 

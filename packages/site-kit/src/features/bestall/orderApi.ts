@@ -1,9 +1,11 @@
 import { apiGet, apiPost, ApiError } from '../../shared/api'
 import { guestErrorPrelude, UNKNOWN_TEXT } from '../../shared/guestError'
 import { clock } from '../../shared/clock'
+import { openStatus } from '../../shared/locationApi'
+import type { SiteLocation } from '../../shared/site'
 import { formatOre } from '../../shared/money'
 import { withAttribution } from '../../shared/visits'
-import { CART_KEY_PREFIX, ORDER_TOKEN_PREFIX } from '../../shared/storageRegistry'
+import { CART_KEY_PREFIX, ORDER_TOKEN_PREFIX, ORDER_UNPAID_PREFIX } from '../../shared/storageRegistry'
 import type { PaidWith } from '../../shared/payment/paidWith'
 
 /**
@@ -115,6 +117,8 @@ export interface GuestOrder {
   paidWith?: PaidWith
   /** En återbetalning kom tillbaka till restaurangen (Swish nekade): restaurangen betalar tillbaka på annat sätt. */
   refundIssue?: boolean
+  /** Obetald och betalningen är fortfarande öppen hos Stripe: gästen kan betala samma beställning här. */
+  payment?: { clientSecret: string; stripeAccount: string; chargedAmount?: number }
   /** Betalningen kom in efter beställningens dag: maten lagas inte och restaurangen betalar tillbaka. */
   paidLate?: boolean
 }
@@ -166,6 +170,36 @@ export function rememberToken(orderId: string, token: string): void {
 export function recallToken(orderId: string): string | null {
   try {
     return sessionStorage.getItem(tokenKey(orderId))
+  } catch {
+    return null
+  }
+}
+
+// --- den obetalda beställningen (per plats): nästa beställning ersätter den ----
+
+export interface UnpaidOrder {
+  requestId: string
+  orderId: string
+  statusToken: string
+}
+
+const unpaidKey = (locationId: string) => `${ORDER_UNPAID_PREFIX}${locationId}`
+
+export function saveUnpaid(locationId: string, order: UnpaidOrder | null): void {
+  try {
+    if (order) sessionStorage.setItem(unpaidKey(locationId), JSON.stringify(order))
+    else sessionStorage.removeItem(unpaidKey(locationId))
+  } catch {
+    // Som ovan: utan lagring ersätts den bara tills sidan laddas om.
+  }
+}
+
+export function loadUnpaid(locationId: string): UnpaidOrder | null {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(unpaidKey(locationId)) ?? 'null') as Partial<UnpaidOrder> | null
+    return typeof raw?.requestId === 'string' && typeof raw.orderId === 'string' && typeof raw.statusToken === 'string'
+      ? { requestId: raw.requestId, orderId: raw.orderId, statusToken: raw.statusToken }
+      : null
   } catch {
     return null
   }
@@ -269,6 +303,7 @@ export function lineExtras(n: LineNote | undefined): LineNote {
 }
 
 export function clearCart(locationId: string): void {
+  saveUnpaid(locationId, null)
   try {
     sessionStorage.removeItem(notesKey(locationId))
   } catch {
@@ -333,6 +368,44 @@ export function closedMessage(state: OrderingState, phone: string): string {
     default:
       return `Det går inte att beställa online just nu.${phone ? ` Ring oss på ${phone}.` : ''}`
   }
+}
+
+const WEEKDAYS: Record<string, string> = {
+  mån: 'måndag', tis: 'tisdag', ons: 'onsdag', tor: 'torsdag', fre: 'fredag', lör: 'lördag', sön: 'söndag',
+}
+
+/** Morgondagens veckodag på platsen, räknad på datumet (ett dygn är 23 eller 25 timmar när klockan ställs om). */
+function tomorrow(now: Date, timeZone: string): string {
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone }).format(now)
+  return new Intl.DateTimeFormat('sv-SE', { weekday: 'long', timeZone: 'UTC' })
+    .format(new Date(Date.parse(`${today}T12:00:00Z`) + 86_400_000))
+}
+
+/**
+ * Stängt för dagen eller inte öppnat än, sagt efter platsens öppettider:
+ * "Beställningen öppnar 12:00" (med veckodag om det inte är i dag), eller
+ * "Sista beställning har passerat" medan restaurangen fortfarande är öppen.
+ * Null utan öppettider.
+ */
+export function openingText(location: SiteLocation, now = new Date()): string | null {
+  const timeZone = location.timezone || 'Europe/Stockholm'
+  const status = openStatus(location.businessHours ?? {}, location.specialDays ?? [], timeZone, now)
+  if (status.open) return 'Sista beställning har passerat'
+  const match = /^Öppnar (?:(.+) )?(\d{2}:\d{2})$/.exec(status.text)
+  if (!match) return null
+  const [, when, time] = match
+  const day = when === 'i morgon' ? tomorrow(now, timeZone) : when && (WEEKDAYS[when] ?? when)
+  return `Beställningen öppnar ${day ? `${day} ` : ''}${time}`
+}
+
+/**
+ * Två rader som blir en: båda textererna följer med. Null när de inte ryms
+ * tillsammans: hellre två rader än en avklippt allergi.
+ */
+export function mergeLineNotes(a: LineNote | undefined, b: LineNote | undefined): LineNote | null {
+  const join = (x = '', y = '') => [...new Set([x.trim(), y.trim()].filter(Boolean))].join(', ')
+  const merged = { note: join(a?.note, b?.note), allergy: join(a?.allergy, b?.allergy) }
+  return merged.note.length > LINE_TEXT_MAX || merged.allergy.length > LINE_TEXT_MAX ? null : merged
 }
 
 /** När menyn hämtats om och rätten faktiskt plockats ur varukorgen. */

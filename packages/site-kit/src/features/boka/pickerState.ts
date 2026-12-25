@@ -18,6 +18,11 @@ export function sameTables(a: TableOption | null, b: TableOption | null): boolea
   return Boolean(a && b && a.tableIds.join('+') === b.tableIds.join('+'))
 }
 
+/** Bordet vi föreslår: ett enda bord före en kombination, sedan så få platser över som möjligt. */
+export function bestOption(options: TableOption[]): TableOption | null {
+  return [...options].sort((a, b) => a.tableIds.length - b.tableIds.length || a.seats - b.seats)[0] ?? null
+}
+
 /** Planritningens våningar (för bordsvalet); [] när den inte kan visas. */
 export function useFloors(locationId: string, enabled = true) {
   const [floors, setFloors] = useState<FloorGroup[] | null>(null)

@@ -16,6 +16,7 @@ import { useRequestId } from '../../shared/requestId'
 import {
   allergenText,
   DEFAULT_CATEGORIES,
+  lacksAllergenAnswer,
   getPublicMenuWithCategories,
   groupByCategory,
   menuImagePosition,
@@ -42,6 +43,9 @@ import {
   kronor,
   loadCart,
   loadLineNotes,
+  loadUnpaid,
+  mergeLineNotes,
+  openingText,
   lineExtras,
   lineKey,
   LINE_TEXT_MAX,
@@ -50,11 +54,12 @@ import {
   orderErrorMessage,
   rememberToken,
   saveCart,
+  saveUnpaid,
   stepQuantity,
   vatBreakdown,
   vatRate,
 } from './orderApi'
-import type { Cart, LineNotes, OptionPick, OrderCreated, OrderingState } from './orderApi'
+import type { Cart, LineNotes, OptionPick, OrderCreated, OrderingState, UnpaidOrder } from './orderApi'
 import KassanPage from './KassanPage'
 import { checkCode, codeErrorMessage, discounted, normalizeCode } from '../erbjudande/offerApi'
 import type { CodeTerms } from '../erbjudande/offerApi'
@@ -101,23 +106,26 @@ type Field = 'name' | 'phone' | 'email' | 'notes' | 'accept' | 'giftCard'
 const ERROR_ID = 'order-error'
 const PHONE_ID = 'order-phone'
 
-/** Det som saknas i ett steg och i vilket fält (null när steget är klart). */
-function stepError(step: Step, g: Guest): { field: Field; message: string } | null {
+/** Allt som saknas i ett steg, fält för fält i sidans ordning (tomt när steget är klart). */
+function stepErrors(step: Step, g: Guest): Partial<Record<Field, string>> {
+  const errors: Partial<Record<Field, string>> = {}
   if (step === 'who') {
-    if (!g.name.trim()) return { field: 'name', message: 'Fyll i ditt namn.' }
-    if (!normalizePhone(g.phone)) return { field: 'phone', message: 'Fyll i ett giltigt mobilnummer, t.ex. 070-123 45 67.' }
+    if (!g.name.trim()) errors.name = 'Fyll i ditt namn.'
+    if (!normalizePhone(g.phone)) errors.phone = 'Fyll i ett giltigt mobilnummer, t.ex. 070-123 45 67.'
   }
   if (step === 'receipt') {
-    if (!validEmail(g.email)) return { field: 'email', message: 'Fyll i en giltig e-postadress - kvittot skickas dit.' }
-    if (g.notes.length > NOTES_MAX) return { field: 'notes', message: `Meddelandet får vara högst ${NOTES_MAX} tecken.` }
+    if (!validEmail(g.email)) errors.email = 'Fyll i en giltig e-postadress - kvittot skickas dit.'
+    if (g.notes.length > NOTES_MAX) errors.notes = `Meddelandet får vara högst ${NOTES_MAX} tecken.`
   }
-  if (step === 'confirm' && !g.accept) return { field: 'accept', message: 'Godkänn villkoren för att gå vidare till betalning.' }
-  return null
+  if (step === 'confirm' && !g.accept) errors.accept = 'Godkänn villkoren för att gå vidare till betalning.'
+  return errors
 }
+
+const firstFault = (errors: Partial<Record<Field, string>>) => Object.keys(errors)[0] as Field | undefined
 
 /** Första steget med något som saknas. */
 function firstGap(g: Guest): Step | null {
-  return STEP_ORDER.find((step) => stepError(step, g)) ?? null
+  return STEP_ORDER.find((step) => firstFault(stepErrors(step, g))) ?? null
 }
 
 /**
@@ -153,8 +161,13 @@ function PickupOrder() {
   const [menu, setMenu] = useState<PublicMenuItem[] | null>(null)
   useKeepTerms((menu ?? []).map((d) => d.name))
   const [categories, setCategories] = useState<MenuCategoryEntry[]>(DEFAULT_CATEGORIES)
-  /** Rätten vars tillval gästen väljer just nu, och knappen som öppnade valet. */
-  const [picking, setPicking] = useState<{ dish: PublicMenuItem; from: HTMLElement } | null>(null)
+  /** Rätten i rutan och knappen som öppnade den; `edit` är raden i varukorgen som ändras. */
+  const [picking, setPicking] = useState<{ dish: PublicMenuItem; from: HTMLElement | null; edit?: string } | null>(null)
+  // Rutan behåller sin rätt medan den spelar utgången; varje öppning börjar om.
+  const [sheet, setSheet] = useState({ shown: picking, round: 0 })
+  if (picking && picking !== sheet.shown) setSheet({ shown: picking, round: sheet.round + 1 })
+  // Stegets fält har försökts: felen står kvar under fälten tills de rättats.
+  const [tried, setTried] = useState(false)
   const [cart, setCart] = useState<Cart>(() => loadCart(locationId))
   const [guest, setGuest] = useState<Guest>(EMPTY_GUEST)
   const [error, setError] = useState<string | null>(null)
@@ -169,7 +182,9 @@ function PickupOrder() {
   const [busy, setBusy] = useState(false)
   const requestIds = useRequestId()
   // Senaste beställningen som väntar på betalning: ändrar gästen den släpper servern den gamla.
-  const unpaid = useRef<{ requestId: string; orderId: string; statusToken: string } | null>(null)
+  // Den ligger även i fliken, så att det gäller efter en omladdning.
+  const [storedUnpaid] = useState(() => loadUnpaid(locationId))
+  const unpaid = useRef(storedUnpaid)
   // Servern säger att den redan är betald: länken till den visas vid felet.
   const [paidOrderId, setPaidOrderId] = useState<string | null>(null)
   // Beställningen är registrerad: betalningskvittot visas (steg 3).
@@ -280,8 +295,21 @@ function PickupOrder() {
     return () => io.disconnect()
   }, [onMenu, groups.length])
 
+  // Från startsidan: /bestall?ratt=<id> öppnar rätten en gång.
+  const asked = useRef(new URLSearchParams(search).get('ratt'))
+  useEffect(() => {
+    if (!asked.current || !menu || !ordering) return
+    const dish = menu.find((d) => d.menuItemId === asked.current)
+    asked.current = null
+    if (dish) setPicking({ dish, from: null })
+    const params = new URLSearchParams(search)
+    params.delete('ratt')
+    navigate({ search: params.toString() }, { replace: true })
+  }, [menu, ordering, search, navigate])
+
   /** Visa ett fel; med ett fält markeras det och får fokus. */
   function fail(message: string | null, field: Field | null = null) {
+    setTried(false)
     setError(message)
     setPaidOrderId(null)
     setErrorField(message ? field : null)
@@ -332,9 +360,20 @@ function PickupOrder() {
     el?.focus()
   }, [errorField, errorTick, step])
 
+  // Felen i stegets egna fält; ett fel försvinner när fältet rättats.
+  const fieldErrors = tried ? stepErrors(step, guest) : {}
+  /** Markera alla fält som fattas och flytta fokus till det första. */
+  function markFields(field: Field) {
+    fail(null)
+    setTried(true)
+    setErrorField(field)
+    setErrorTick((n) => n + 1)
+  }
   /** Markeringen för ett fält med fel. */
   const invalid = (field: Field) =>
-    error && errorField === field ? { 'aria-invalid': true as const, 'aria-describedby': ERROR_ID } : {}
+    fieldErrors[field] ? { 'aria-invalid': true as const, 'aria-describedby': `order-error-${field}` } : {}
+  const fieldError = (field: Field) => fieldErrors[field]
+    && <p className="field-error" id={`order-error-${field}`}>{fieldErrors[field]}</p>
   const fieldRef = (field: Field) => (el: HTMLInputElement | HTMLTextAreaElement | null) => {
     fieldRefs.current[field] = el
   }
@@ -347,6 +386,30 @@ function PickupOrder() {
       if (quantity === 0) delete next[id]
       else if (!prev[id] && Object.keys(prev).length >= MAX_LINES) return prev
       else next[id] = quantity
+      return next
+    })
+  }
+
+  /** Spara ändrade val. Blir raden likadan som en annan slås de ihop, texterna med. */
+  function saveLine(from: string, to: string, quantity: number) {
+    fail(null)
+    const other = to !== from ? cart[to] ?? 0 : 0
+    const notes = other ? mergeLineNotes(lineNotes[to], lineNotes[from]) : lineNotes[from]
+    if (other + quantity > MAX_QUANTITY) {
+      return fail(`Raderna kunde inte slås ihop: högst ${MAX_QUANTITY} av samma rätt.`)
+    }
+    if (notes === null) {
+      return fail('Raderna kunde inte slås ihop: texterna om önskemål och allergi får inte plats. Korta dem och spara igen.')
+    }
+    // Samma plats i listan när raden bara byter val.
+    setCart((prev) => Object.fromEntries(Object.entries(prev).flatMap(([key, n]) => {
+      if (key === from) return other ? [] : [[to, quantity]]
+      return [[key, key === to ? n + quantity : n]]
+    })))
+    setLineNotes((prev) => {
+      const next = { ...prev }
+      delete next[from]
+      if (notes) next[to] = notes
       return next
     })
   }
@@ -365,8 +428,11 @@ function PickupOrder() {
   const barRef = useRef<HTMLAnchorElement>(null)
 
   /** Lägg till och låt tallriken glida till beställningen (brickan). */
-  function add(id: string, from: HTMLElement) {
-    change(id, 1)
+  function add(id: string, from: HTMLElement | null, quantity = 1) {
+    change(id, quantity)
+    // Från rutan kan antalet bli för stort tillsammans med det som redan ligger där.
+    if ((cart[id] ?? 0) + quantity > MAX_QUANTITY) fail(`Högst ${MAX_QUANTITY} av samma rätt i en beställning.`)
+    if (!from) return
     const plate = from.closest('.dish')?.querySelector<HTMLElement>('.plate')
     const bar = barRef.current && barRef.current.offsetParent ? barRef.current : null
     const target = bar ?? trayRef.current
@@ -424,8 +490,8 @@ function PickupOrder() {
     e.preventDefault()
     if (step === 'confirm') return void submit()
     if (!lines.length || tooLarge || !open) return
-    const problem = stepError(step, guest)
-    if (problem) return fail(problem.message, problem.field)
+    const fault = firstFault(stepErrors(step, guest))
+    if (fault) return markFields(fault)
     go(STEP_ORDER[STEP_ORDER.indexOf(step) + 1])
   }
 
@@ -433,14 +499,18 @@ function PickupOrder() {
     go(STEP_ORDER[Math.max(0, STEP_ORDER.indexOf(step) - 1)])
   }
 
+  function keepUnpaid(order: UnpaidOrder | null) {
+    unpaid.current = order
+    saveUnpaid(locationId, order)
+  }
+
   async function submit() {
     fail(null)
     if (!lines.length) return fail('Lägg till något från menyn först.')
     const gap = firstGap(guest)
     if (gap) {
-      const problem = stepError(gap, guest)!
       if (gap !== step) go(gap)
-      return fail(problem.message, problem.field)
+      return markFields(firstFault(stepErrors(gap, guest))!)
     }
     setBusy(true)
     const request = {
@@ -487,7 +557,7 @@ function PickupOrder() {
         throw err
       })
       rememberToken(created.orderId, created.statusToken)
-      unpaid.current = { requestId, orderId: created.orderId, statusToken: created.statusToken }
+      keepUnpaid({ requestId, orderId: created.orderId, statusToken: created.statusToken })
       if (created.chargedAmount === 0) {
         // Inget kvar att betala. Täckte inte presentkortet allt har ett tidigare försök betalats,
         // kanske med Swish eller Klarna som inte svarat än: statussidan tömmer varukorgen när det är klart.
@@ -501,7 +571,7 @@ function PickupOrder() {
     } catch (err) {
       fail(orderErrorMessage(err), isGiftCardError(err) ? 'giftCard' : null)
       if (previous && err instanceof Error && err.message === 'previous_order_paid') {
-        unpaid.current = null
+        keepUnpaid(null)
         setPaidOrderId(previous.orderId)
       }
       if (err instanceof Error && /^discount_/.test(err.message)) setCode(null)
@@ -567,6 +637,14 @@ function PickupOrder() {
     total: (applied ? discounted(l.unit, applied.percent) : l.unit) * l.quantity,
   })))
   const place = `Hämtas hos ${config.tenant.name}${location.name ? `, ${location.name}` : ''}`
+  // Tiden till maten är klar lovas bara medan det går att beställa.
+  const prep = open ? ordering?.prepMinutes : undefined
+  const ready = prep ? <div className="sum-ready"><dt>Klar ca</dt><dd>{prep} min efter betalning</dd></div> : null
+  // Räknat när svaret kom: en sida som stått öppen får inte byta "öppnar 12:00" mot "sista beställning har passerat".
+  const opening = useMemo(() => (ordering?.reason === 'closed' ? openingText(location) : null), [ordering, location])
+  const closedText = !ordering || open ? null
+    : ordering.open && !ordering.pickup ? 'Avhämtning går inte att beställa online just nu.'
+      : opening || closedMessage(ordering, formatPhoneNational(info.phone))
 
   /** Sammanfattningen till höger (och i "Visa beställning" på mobilen). */
   const summary = (
@@ -589,10 +667,14 @@ function PickupOrder() {
         {applied && <div><dt>Rabatt {applied.percent} % ({applied.code})</dt><dd>-{kronor(subtotal - total)}</dd></div>}
         {vat.map((v) => <div key={v.rate}><dt>Varav moms {v.rate} %</dt><dd>{kronor(v.vat)}</dd></div>)}
         {gift && <div><dt>Presentkort ****{gift.last4}</dt><dd>-{kronor(gift.debitedOre)}</dd></div>}
+        {ready}
       </dl>
       <div className="sum-total"><span>Totalt</span><span>{kronor(payTotal)}</span></div>
     </>
   )
+
+  /** Valen och antalet på raden som ändras. */
+  const editing = (key: string) => ({ picks: parseLineKey(key).picks, quantity: cart[key] })
 
   const crumbs = <FlowSteps steps={STEPS} current={stepAt} label="Beställning" />
 
@@ -644,7 +726,7 @@ function PickupOrder() {
                   <div className="checkout-card checkout-card--facts">
                     <p className="checkout-fact-strong" translate="no">{guest.name}</p>
                     <p translate="no" dir="ltr">{formatPhoneNational(guest.phone)} · {guest.email}</p>
-                    <p>{place}</p>
+                    <p>{place}{prep ? ` · klar ca ${prep} min efter betalning` : ''}</p>
                   </div>
                 </section>
                 <section className="checkout-block" aria-labelledby="checkout-pay">
@@ -675,6 +757,7 @@ function PickupOrder() {
                         <input autoComplete="name" value={guest.name} ref={fieldRef('name')} {...invalid('name')}
                           onChange={(e) => setGuest({ ...guest, name: e.target.value })} />
                       </label>
+                      {fieldError('name')}
                       <label className="booking-field">
                         <span>Mobilnummer</span>
                         <span className="field-hint">
@@ -683,6 +766,7 @@ function PickupOrder() {
                         <PhoneInput value={guest.phone} onChange={(phone) => setGuest({ ...guest, phone })}
                           id={PHONE_ID} {...invalid('phone')} />
                       </label>
+                      {fieldError('phone')}
                     </>
                   )}
 
@@ -694,12 +778,14 @@ function PickupOrder() {
                         <input type="email" autoComplete="email" value={guest.email} ref={fieldRef('email')}
                           {...invalid('email')} onChange={(e) => setGuest({ ...guest, email: e.target.value })} />
                       </label>
+                      {fieldError('email')}
                       <label className="booking-field">
                         <span>Allergier eller önskemål</span>
                         <span className="field-hint">Valfritt, till exempel nötallergi.</span>
                         <textarea rows={3} maxLength={NOTES_MAX} value={guest.notes} ref={fieldRef('notes')}
                           {...invalid('notes')} onChange={(e) => setGuest({ ...guest, notes: e.target.value })} />
                       </label>
+                      {fieldError('notes')}
                     </>
                   )}
 
@@ -714,6 +800,7 @@ function PickupOrder() {
                           jag pengarna tillbaka.
                         </span>
                       </label>
+                      {fieldError('accept')}
                       <div ref={giftRef}>
                         <Slot id="bestall.checkout.giftcard" props={{ value: giftCardCode, onChange: setGiftCardCode, totalOre: total }} />
                       </div>
@@ -804,11 +891,9 @@ function PickupOrder() {
           </span>
         </div>
       )}
-      {ordering && !open && (
+      {closedText && (
         <p className="notice" role="status">
-          {ordering.open && !ordering.pickup
-            ? 'Avhämtning går inte att beställa online just nu.'
-            : closedMessage(ordering, formatPhoneNational(info.phone))}
+          {closedText}
         </p>
       )}
       {ordering?.open && ordering.lastOrderAt && (
@@ -820,6 +905,7 @@ function PickupOrder() {
       <div className="order-layout">
         <div className="order-menu">
           {menu === null && !loadError && <SkelDishes />}
+          {menu && lacksAllergenAnswer(menu) && <p className="allergy-line">Allergi? Fråga oss.</p>}
           {groups.length > 1 && (
             <nav className="chip-rail" aria-label="Kategorier">
               {groups.map((g) => (
@@ -843,10 +929,15 @@ function PickupOrder() {
                   const blocked = dish.alcohol
                   const allergens = allergenText(dish.allergens)
                   return (
-                    <li className={`dish dish--order${quantity ? ' is-in-cart' : ''}`} key={dish.menuItemId} data-dish={dish.menuItemId}>
+                    <li className={`dish dish--order dish--sheet${quantity ? ' is-in-cart' : ''}`} key={dish.menuItemId} data-dish={dish.menuItemId}>
                       <Plate src={menuImageUrl(dish.imageKey)} position={menuImagePosition(dish.imageFocus)} name={dish.name} />
                       <div className="dish-text">
-                        <h3 className="dish-name" translate="no">{dish.name}</h3>
+                        <h3 className="dish-name" translate="no">
+                          <button type="button" className="dish-open" aria-haspopup="dialog"
+                            onClick={(e) => setPicking({ dish, from: e.currentTarget })}>
+                            {dish.name}
+                          </button>
+                        </h3>
                         {dish.description && <p className="dish-desc">{dish.description}</p>}
                         {allergens && <p className="dish-allergens">{allergens}</p>}
                         <span className="dish-price">{hasOptions ? `från ${kronor(ore(dish.price))}` : kronor(ore(dish.price))}</span>
@@ -901,26 +992,43 @@ function PickupOrder() {
           </div>
 
           {lines.length === 0 ? (
-            <p className="cart-empty">Brickan är tom. Tryck på + vid en rätt, så hamnar den här.</p>
+            <p className="cart-empty">
+              {closedText ? `Brickan är tom. ${closedText}${/[.!]$/.test(closedText) ? '' : '.'}` : 'Brickan är tom. Tryck på + vid en rätt, så hamnar den här.'}
+            </p>
           ) : (
           <form className="order-form" onSubmit={next} noValidate>
             <div className="checkout-step">
                 <ul className="cart-list">
                   {lines.map(({ key, dish, picks, quantity, unit }, i) => (
-                    <li key={key}>
-                      <span className="cart-item-name" key={quantity}>
-                        <span translate="no">{`${quantity}\u00a0×\u00a0${dish.name}`}</span>
+                    <li key={key} className="cart-line">
+                      <span className="cart-item-name">
+                        <span translate="no">{dish.name}</span>
                         {picks.length > 0 && <span className="cart-item-options">{picks.map((p) => p.choice).join(', ')}</span>}
                       </span>
-                      <span className="cart-qty">
-                        <button type="button" aria-label={`En ${dish.name} mindre`}
-                          onClick={() => change(key, -1)}>−</button>
+                      <span className="stepper" role="group" aria-label={`Antal ${dish.name} i varukorgen`}>
+                        <button type="button" aria-label={`En ${dish.name} mindre`} onClick={() => change(key, -1)}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
+                        </button>
+                        <span>{quantity}</span>
                         <button type="button" aria-label={`En ${dish.name} till`}
-                          disabled={quantity >= MAX_QUANTITY} onClick={() => change(key, 1)}>+</button>
+                          disabled={quantity >= MAX_QUANTITY} onClick={() => change(key, 1)}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                        </button>
                       </span>
                       <span className="cart-item-price">{kronor(unit * quantity)}</span>
-                      <details className="cart-line-notes" open={Boolean(lineNotes[key]?.note || lineNotes[key]?.allergy) || undefined}>
-                        <summary>Önskemål eller allergi?</summary>
+                      {Boolean(dish.options?.length) && (
+                        <button type="button" className="link-button cart-line-edit" aria-label={`Ändra ${dish.name}`}
+                          onClick={(e) => { fail(null); setPicking({ dish, from: e.currentTarget, edit: key }) }}>
+                          Ändra
+                        </button>
+                      )}
+                      <details className="cart-line-notes">
+                        <summary>
+                          {[
+                            lineNotes[key]?.note && `Önskemål: ${lineNotes[key]?.note}`,
+                            lineNotes[key]?.allergy && `Allergi: ${lineNotes[key]?.allergy}`,
+                          ].filter(Boolean).join(' · ') || 'Önskemål eller allergi?'}
+                        </summary>
                         <label htmlFor={`line-note-${i}`}>Önskemål</label>
                         <input id={`line-note-${i}`} maxLength={LINE_TEXT_MAX} placeholder="Till exempel ingen lök"
                           value={lineNotes[key]?.note ?? ''} onChange={(e) => setLineNote(key, 'note', e.target.value)} />
@@ -937,6 +1045,7 @@ function PickupOrder() {
                     <span>-{kronor(subtotal - total)}</span>
                   </div>
                 )}
+                {ready && <dl className="cart-ready">{ready}</dl>}
                 <div className="cart-total">
                   <span>Totalt</span>
                   <span>
@@ -988,8 +1097,7 @@ function PickupOrder() {
             </div>
             <div className="checkout-actions">
               <button type="submit" className="btn-primary checkout-next" disabled={!open || tooLarge}>
-                Fortsätt
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+                Till kassan · {kronor(total)}
               </button>
             </div>
           </form>
@@ -1006,14 +1114,21 @@ function PickupOrder() {
         </a>
       )}
 
-      {picking && (
+      {sheet.shown && (
         <OptionPicker
-          dish={picking.dish}
+          key={sheet.round}
+          open={picking !== null}
+          dish={sheet.shown.dish}
+          {...(sheet.shown.edit ? { saving: true, ...editing(sheet.shown.edit) } : {})}
+          canOrder={open}
+          closed={closedText ?? stateError}
           onClose={() => setPicking(null)}
-          onAdd={(picks) => {
-            const { dish, from } = picking
+          onSubmit={(picks, quantity) => {
+            const { dish, from, edit } = sheet.shown!
             setPicking(null)
-            add(lineKey(dish.menuItemId, picks), from)
+            const key = lineKey(dish.menuItemId, picks)
+            if (edit) saveLine(edit, key, quantity)
+            else add(key, from, quantity)
           }}
         />
       )}

@@ -73,6 +73,12 @@ describe('PhoneLink', () => {
     expect(link).toHaveAttribute('href', 'tel:+46701740605')
     expect(phoneHref('070-174 06 05')).toBe('tel:+46701740605')
   })
+
+  it('never breaks in the middle of the number, and keeps a style of its own', () => {
+    render(<PhoneLink phone="+46701740605" style={{ color: 'red' }} />)
+    expect(screen.getByRole('link')).toHaveStyle({ whiteSpace: 'nowrap' })
+    expect(screen.getByRole('link').style.color).toBe('red')
+  })
 })
 
 describe('editPhone', () => {

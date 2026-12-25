@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useSite } from '../../shared/SiteContext'
@@ -13,11 +13,14 @@ import {
   NAME_MAX,
   NOTES_MAX,
   bookableDates,
+  closedDay,
+  nextOpenDate,
   HOLD_EXPIRED_TEXT,
   bookingErrorMessage,
   createReservation,
   dayMessage,
   formatDate,
+  formatShortDate,
   getAvailability,
   holdTables,
   lengthText,
@@ -31,10 +34,10 @@ import {
   validEmail,
 } from './bookingApi'
 import type { Availability, AvailabilitySlot, GuestReservation, TableHold, TableOption, TableUnavailable } from './bookingApi'
-import { GuaranteeConfirmation, GuaranteeNotice, GuaranteeStep } from './GuaranteeStep'
+import { CardNeeded, cardLine, GuaranteeConfirmation, GuaranteeNotice, GuaranteeStep } from './GuaranteeStep'
 import { ApiError } from '../../shared/api'
-import { DateTiles, HoldBanner, LargerPartyNote, PartyStepper, TablePlan, TimePills } from './BookingPicker'
-import { sameTables, useFloors, useTableLabels } from './pickerState'
+import { DateTiles, HoldBanner, LargerPartyNote, NoTimes, PartyStepper, TablePlan, TimePills } from './BookingPicker'
+import { bestOption, sameTables, useFloors, useTableLabels } from './pickerState'
 import { PICK_EFFECT_MS, playPickEffect } from './pickEffect'
 import { tableNames, tableTitle } from './tableNames'
 import { glideTo, prefersReducedMotion } from '../../shared/glide'
@@ -70,16 +73,29 @@ const EMPTY_GUEST: Guest = {
 
 type GuestField = 'name' | 'email' | 'phone' | 'acceptTerms'
 
-/** Fältet som är fel och texten om det, eller null. */
-function guestError(g: Guest): { field: GuestField; message: string } | null {
-  if (!g.name.trim()) return { field: 'name', message: 'Fyll i ditt namn.' }
-  if (!validEmail(g.email)) return { field: 'email', message: 'Fyll i en giltig e-postadress.' }
-  if (!normalizePhone(g.phone)) return { field: 'phone', message: 'Fyll i ett giltigt telefonnummer, t.ex. 070-123 45 67.' }
-  if (!g.acceptTerms) return { field: 'acceptTerms', message: 'Du behöver godkänna bokningsvillkoren.' }
-  return null
+type GuestErrors = Partial<Record<GuestField, string>>
+
+/** Alla fel på en gång, i fältens ordning. */
+function guestErrors(g: Guest): GuestErrors {
+  const errors: GuestErrors = {}
+  if (!g.name.trim()) errors.name = 'Fyll i ditt namn.'
+  if (!validEmail(g.email)) errors.email = 'Skriv e-posten så här: namn@exempel.se.'
+  if (!normalizePhone(g.phone)) errors.phone = 'Skriv numret så här: 070-123 45 67.'
+  if (!g.acceptTerms) errors.acceptTerms = 'Godkänn bokningsvillkoren.'
+  return errors
 }
 
-const FORM_ERROR_ID = 'booking-form-error'
+/** Stämmer mediafrågan? Utan matchMedia (tester, gamla webbvyer) räknas skärmen som smal. */
+function useMedia(query: string): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      const list = window.matchMedia?.(query)
+      list?.addEventListener?.('change', changed)
+      return () => list?.removeEventListener?.('change', changed)
+    },
+    () => Boolean(window.matchMedia?.(query).matches),
+  )
+}
 
 
 /**
@@ -115,8 +131,15 @@ export default function BokaBordPage() {
   const today = todayIn(location.timezone)
   const dates = useMemo(() => bookableDates(today), [today])
 
+  const hours = location.businessHours ?? {}
+  // Har restaurangen stängt i dag börjar väljaren på nästa öppna dag.
+  const firstDate =
+    (closedDay(hours, location.specialDays, today) && nextOpenDate(dates, today, hours, location.specialDays)) || today
+
   const [partySize, setPartySize] = useState(2)
-  const [date, setDate] = useState(today)
+  const [date, setDate] = useState(firstDate)
+  /** Gästen har rört dag eller sällskap: då räknas första steget som klart. */
+  const [touched, setTouched] = useState(false)
   // Hämta om: efter en nekad bokning (refresh) och varje minut (tick). Listan
   // som visas ligger kvar under tiden - bara en ny dag visar "Hämtar…".
   const [refresh, setRefresh] = useState(0)
@@ -146,8 +169,8 @@ export default function BokaBordPage() {
   const [view, setView] = useState<'2d' | '3d'>('3d')
   const [guest, setGuest] = useState<Guest>(EMPTY_GUEST)
   const [formError, setFormError] = useState<string | null>(null)
-  // Fältet som var fel vid senaste försöket (markeras och får fokus).
-  const [badField, setBadField] = useState<GuestField | null>(null)
+  // Felen vid senaste försöket, under sina fält. formError är för servern.
+  const [errors, setErrors] = useState<GuestErrors>({})
   const [submitting, setSubmitting] = useState(false)
   const [booked, setBooked] = useState<GuestReservation | null>(null)
   const [pending, setPending] = useState<GuestReservation | null>(null)
@@ -164,16 +187,35 @@ export default function BokaBordPage() {
   const copiedTimer = useRef<number | undefined>(undefined)
   const manageLinkRef = useRef<HTMLAnchorElement>(null)
   useEffect(() => () => window.clearTimeout(copiedTimer.current), [])
+  // Gick kopieringen inte visas adressen, markerad, så att gästen kan kopiera den själv.
+  useEffect(() => {
+    const el = manageLinkRef.current
+    const selection = window.getSelection()
+    if (!copyFailed || !el || !selection) return
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    selection.removeAllRanges()
+    selection.addRange(range)
+  }, [copyFailed])
   const secondsLeft = deadline === null ? null : Math.max(0, Math.ceil((deadline - now) / 1000))
   const headRef = useRef<HTMLElement>(null)
   const confirmRef = useRef<HTMLDivElement>(null)
   const confirmButtonRef = useRef<HTMLButtonElement>(null)
-  /** Steg 3 (bordsvalet): klickeffekten letar bord och knappar här. */
+  /** Steg 3 ("Ert bord"): hit glider sidan när gästen valt en tid. */
+  const choiceRef = useRef<HTMLDivElement>(null)
+  /** Bordslistan och planen: klickeffekten letar bord och knappar här. */
   const tablesRef = useRef<HTMLDivElement>(null)
   /** Steg 4:s rubrik: fokus flyttas hit när bordet hålls. */
   const detailsHeadRef = useRef<HTMLHeadingElement>(null)
   /** Satt när borden just blivit hållna: rulla till steg 4 och flytta fokus dit. */
   const justHeld = useRef(false)
+  // Från 1024 px är planen framme, från 1200 px står den bredvid valet. Smalare
+  // än så öppnar "Välj bord själv" den.
+  const planAlways = useMedia('(min-width: 1024px)')
+  const wide = useMedia('(min-width: 1200px)')
+  const [planOpen, setPlanOpen] = useState(false)
+  /** Gästens egen rörelse som sidan ska följa: en tid eller ett bord. Aldrig en omhämtning. */
+  const [glide, setGlide] = useState<{ to: 'time' | 'pick' } | null>(null)
   const terms = location.guarantee ?? null
   const cardNeeded = needsCard(terms, partySize, true)
 
@@ -190,10 +232,12 @@ export default function BokaBordPage() {
     setDeadline(null)
     setPending(null)
     setPartySize(2)
-    setDate(today)
+    setDate(firstDate)
+    setTouched(false)
     setStartTime(null)
     setOption(null)
     setGuest(EMPTY_GUEST)
+    setErrors({})
     setFormError(null)
     setSlotNotice(null)
     setRefresh((n) => n + 1)
@@ -269,8 +313,14 @@ export default function BokaBordPage() {
           return
         }
         if (cur.option && !(still.options ?? []).some((o) => sameTables(o, cur.option))) {
-          setOption(null)
-          setSlotNotice({ step: 'tables', text: 'Bordet du valt har hunnit bokas. Välj bord igen.' })
+          const next = bestOption(still.options ?? [])
+          setOption(next)
+          setSlotNotice({
+            step: 'tables',
+            text: next
+              ? 'Bordet du valt har hunnit bokas. Vi har valt ett annat åt dig.'
+              : 'Bordet du valt har hunnit bokas. Välj bord igen.',
+          })
         }
       })
       .catch((err: unknown) => {
@@ -314,10 +364,9 @@ export default function BokaBordPage() {
   const dayText = dayMessage(day, formatPhoneNational(info.phone))
   const { nameOf, planLabels } = useTableLabels(floors, slot)
   const optionLabels = option ? option.tableIds.map(nameOf) : []
-  const nextDate = dates[dates.indexOf(date) + 1] ?? null
+  const nextDate = nextOpenDate(dates, date, hours, location.specialDays)
 
-  // Stegraden: var gästen är. Dag och sällskap har alltid ett giltigt val,
-  // så det steget räknas som klart från början.
+  // Stegraden: var gästen är. Första steget är aktuellt tills gästen rört det.
   const steps = useMemo(
     () => [
       { label: 'Dag & sällskap' },
@@ -329,20 +378,26 @@ export default function BokaBordPage() {
     ],
     [cardNeeded],
   )
-  const stepAt = pending ? 5 : hold ? 4 : slot ? 3 : 2
+  const stepAt = pending ? 5 : hold ? 4 : slot ? 3 : touched ? 2 : 1
 
-  // Ett valt bord: sammanfattningen och Bekräfta-knappen ligger under
-  // planritningen. Först får klickeffekten spela klart (en halv sekund),
-  // sedan rullar sidan mjukt fram dem och fokus flyttas till Bekräfta bord.
+  // En vald tid: glid till "Ert bord", där knappen står. Ett eget bordsval: låt
+  // klickeffekten spela klart (en halv sekund), visa valet och flytta fokus
+  // till knappen. Med reducerad rörelse hoppar sidan direkt.
   useEffect(() => {
-    if (!option || hold) return undefined
+    if (!glide) return undefined
+    if (glide.to === 'time') {
+      void glideTo(choiceRef.current, { block: wide ? 'nearest' : 'start' })
+      return undefined
+    }
     const id = window.setTimeout(() => {
       void glideTo(confirmRef.current, { block: 'nearest' }).then(() =>
         confirmButtonRef.current?.focus({ preventScroll: true }),
       )
     }, prefersReducedMotion() ? 0 : PICK_EFFECT_MS)
     return () => window.clearTimeout(id)
-  }, [option, hold])
+    // Bara gästens egna val, inte en ny fönsterbredd.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [glide])
 
   // Borden hålls: stegen 1-3 viks ihop. Visa stegraden och uppgifterna från
   // början (inte sidfoten som sidan annars står kvar vid på en telefon) och
@@ -386,8 +441,16 @@ export default function BokaBordPage() {
     setTableInfo(u ? reasonText(u) : `${label ? tableTitle(label) : 'Bordet'} går inte att välja vid den här tiden.`)
   }
 
+  /** En vald tid får det bästa bordet förvalt, så att ett tryck räcker för att gå vidare. */
+  function chooseTime(time: string) {
+    choose(() => setStartTime(time))
+    setOption(bestOption(slots.find((s) => s.startTime === time)?.options ?? []))
+    setGlide({ to: 'time' })
+  }
+
   function chooseDate(d: string) {
     // En annan dag har egna tider - välj tid igen.
+    setTouched(true)
     choose(() => {
       setDate(d)
       setStartTime(null)
@@ -396,6 +459,7 @@ export default function BokaBordPage() {
 
   function choosePartySize(n: number) {
     // Ett annat sällskap får andra bord (och kanske andra tider): välj om.
+    setTouched(true)
     choose(() => {
       setPartySize(n)
       setStartTime(null)
@@ -418,6 +482,7 @@ export default function BokaBordPage() {
       null
     if (next) celebrate(next)
     setOption(next)
+    setGlide(next ? { to: 'pick' } : null)
   }
 
   function pickOption(o: TableOption) {
@@ -426,10 +491,12 @@ export default function BokaBordPage() {
     setTableInfo(null)
     if (sameTables(o, option)) {
       setOption(null)
+      setGlide(null)
       return
     }
     celebrate(o)
     setOption(o)
+    setGlide({ to: 'pick' })
   }
 
   /** Bekräfta bord: borden spärras för andra i 15 minuter. */
@@ -454,6 +521,7 @@ export default function BokaBordPage() {
         tableIds: option!.tableIds,
         partySize,
       })
+      setGlide(null)
       setHold(held)
       setNow(Date.now())
       setDeadline(Date.now() + held.holdMinutes * 60_000)
@@ -463,9 +531,12 @@ export default function BokaBordPage() {
       const stale = staleSelection(err)
       if (stale) {
         // Tiden passerade 30-minutersgränsen eller bordet hann tas: välj
-        // igen ur en nyhämtad lista.
-        if (stale === 'time') setStartTime(null)
-        setOption(null)
+        // igen ur en nyhämtad lista. Ett taget bord byts mot det näst bästa
+        // när listan kommer.
+        if (stale === 'time') {
+          setStartTime(null)
+          setOption(null)
+        }
         setSlotNotice(null)
         setRefresh((n) => n + 1)
       }
@@ -485,11 +556,23 @@ export default function BokaBordPage() {
     void glideTo(headRef.current, { block: 'start' })
   }
 
-  /** Ändra gästens uppgifter; ett ändrat fält är inte längre markerat som fel. */
+  /** Ändra gästens uppgifter; ett rättat fält tappar sitt fel. */
   function editGuest(patch: Partial<Guest>) {
-    setGuest((g) => ({ ...g, ...patch }))
-    if (badField && badField in patch) setBadField(null)
+    const next = { ...guest, ...patch }
+    setGuest(next)
+    const now = guestErrors(next)
+    setErrors((shown) => Object.fromEntries(
+      (Object.keys(shown) as GuestField[]).filter((f) => now[f]).map((f) => [f, now[f]]),
+    ))
   }
+
+  const fieldProps = (f: GuestField) => ({
+    id: `booking-${f}`,
+    'aria-invalid': errors[f] ? true : undefined,
+    'aria-describedby': errors[f] ? `booking-${f}-error` : undefined,
+  })
+  const fieldError = (f: GuestField) =>
+    errors[f] && <p className="field-error" id={`booking-${f}-error`}>{errors[f]}</p>
 
   async function copyLink(link: string) {
     window.clearTimeout(copiedTimer.current)
@@ -502,14 +585,6 @@ export default function BokaBordPage() {
       // Ingen Clipboard API (http, äldre webbvyer) eller nekad: gästen kopierar själv.
       setCopied(false)
       setCopyFailed(true)
-      const el = manageLinkRef.current
-      const selection = window.getSelection()
-      if (el && selection) {
-        const range = document.createRange()
-        range.selectNodeContents(el)
-        selection.removeAllRanges()
-        selection.addRange(range)
-      }
     }
   }
 
@@ -519,14 +594,16 @@ export default function BokaBordPage() {
       setFormError('Bekräfta ditt bord först.')
       return
     }
-    const problem = guestError(guest)
-    if (problem) {
-      setFormError(problem.message)
-      setBadField(problem.field)
-      document.getElementById(`booking-${problem.field}`)?.focus()
+    const problems = guestErrors(guest)
+    setErrors(problems)
+    const [first] = Object.keys(problems)
+    if (first) {
+      setFormError(null)
+      const field = document.getElementById(`booking-${first}`)
+      field?.focus({ preventScroll: true })
+      field?.scrollIntoView?.({ block: 'center' })
       return
     }
-    setBadField(null)
     setSubmitting(true)
     setFormError(null)
     try {
@@ -649,25 +726,19 @@ export default function BokaBordPage() {
           })}
         />
         <GuaranteeConfirmation booking={booked} />
-        <div className="next-up">
-          <h2>Vad händer nu</h2>
-          <ol>
-            <li>Vi mejlar en bekräftelse till <strong>{guest.email.trim()}</strong> inom några minuter.</li>
-            <li>I mejlet finns en länk där du kan se eller avboka bokningen.</li>
-          </ol>
-        </div>
+        <p className="booking-sent">Bekräftelsen skickas till <strong translate="no">{guest.email.trim()}</strong></p>
         {link && (
           <div className="booking-manage">
-            <p>
-              Du kan också spara länken här:
-            </p>
-            <p className="booking-manage-link">
-              <a ref={manageLinkRef} href={link}>{link}</a>
-            </p>
-            <button type="button" className="btn-secondary" onClick={() => void copyLink(link)}>
+            <a className="btn-secondary btn-outline" href={link}>Ändra eller avboka</a>
+            <button type="button" className="booking-text-link" onClick={() => void copyLink(link)}>
               {copied ? 'Länken är kopierad' : 'Kopiera länken'}
             </button>
             <p className="cell-muted" role="status">{copyFailed ? 'Markera länken och kopiera den.' : ''}</p>
+            {copyFailed && (
+              <p className="booking-manage-link">
+                <a ref={manageLinkRef} href={link}>{link}</a>
+              </p>
+            )}
           </div>
         )}
         <p className="cell-muted">
@@ -678,27 +749,58 @@ export default function BokaBordPage() {
     )
   }
 
+  const split = wide && !!slot && !hold
+  const showPlan = planAlways || planOpen || !option
+  const picker = slot && (
+    <div className="booking-picker" ref={tablesRef} id="booking-picker">
+      <p className="cell-muted">
+        Borden som lyser går att boka för ert sällskap. Tryck på ett mörkt bord så berättar vi varför det inte går.
+      </p>
+      <TablePlan
+        floors={floors}
+        activeFloor={activeFloor}
+        onFloor={setFloorId}
+        view={view}
+        onView={setView}
+        free={free}
+        selected={selected}
+        unavailable={unavailable}
+        partySize={partySize}
+        planLabels={planLabels}
+        onToggle={pickTable}
+        onExplain={explainTable}
+        tableInfo={tableInfo}
+        options={options}
+        option={option}
+        nameOf={nameOf}
+        onPickOption={pickOption}
+        reasonText={reasonText}
+      />
+    </div>
+  )
+
   return (
     <>
       <section className="page-head" ref={headRef}>
         {info.name !== config.tenant.name && <p className="hero-kicker" translate="no">{info.name}</p>}
         <h1>Boka bord</h1>
-        <p className="page-lede">Välj hur många ni är, dag och tid - sedan ert bord.</p>
         <FlowSteps steps={steps} current={stepAt} label="Bokning" />
         {restartNotice && <p className="notice error" role="alert">{restartNotice}</p>}
       </section>
 
-      <form className="booking" onSubmit={submit} noValidate>
+      <form className={`booking${split ? ' is-split' : ''}`} onSubmit={submit} noValidate>
+        <div className="booking-col">
         {/* När bordet hålls visas bara uppgifterna - "Byt bord" tar tillbaka stegen. */}
         {!hold && (<>
-        <BookingStep no={1} title="Hur många och när?" disabled={holding}>
+        <BookingStep title="Hur många och när?" disabled={holding}>
           <PartyStepper value={partySize} max={maxParty} onChange={choosePartySize} />
-          <LargerPartyNote max={maxParty} phone={info.phone || undefined} />
+          {cardNeeded && terms && <CardNeeded terms={terms} partySize={partySize} />}
           <DateTiles dates={dates} today={today} value={date} onChange={chooseDate}
-            specialDays={location.specialDays} intlLocale={intlLocale} />
+            hours={hours} specialDays={location.specialDays} intlLocale={intlLocale} />
+          <LargerPartyNote max={maxParty} phone={info.phone || undefined} />
         </BookingStep>
 
-        <BookingStep no={2} title="Välj tid" disabled={holding}>
+        <BookingStep title="Välj tid" disabled={holding}>
           {loadingSlots && (
             <SkelTimes />
           )}
@@ -717,50 +819,26 @@ export default function BokaBordPage() {
             <div className="notice notice--stack" role="status">
               <p>{`Inga lediga tider för ${persons(partySize)} ${formatDate(date)}.`}</p>
               <p className="cell-muted">Prova en annan dag, eller ändra antalet personer.</p>
-              {nextDate && (
-                <button type="button" className="btn-secondary btn-small" onClick={() => chooseDate(nextDate)}>
-                  Prova nästa dag
-                </button>
-              )}
               <Slot id="boka.full" props={{ locationId: location.locationId }} />
             </div>
           )}
+          {!loadingSlots && !slotsRetry && slots.length === 0 && (
+            <NoTimes next={nextDate} onNext={chooseDate}
+              phone={day?.kind === 'no_online' ? info.phone || undefined : undefined} />
+          )}
           {slotNotice?.step === 'time' && <p className="notice" role="status">{slotNotice.text}</p>}
-          <TimePills slots={slots} closed={availability?.closedTimes} value={startTime} onChange={(t) => choose(() => setStartTime(t))} />
+          <TimePills slots={slots} closed={availability?.closedTimes} value={startTime} onChange={chooseTime} />
         </BookingStep>
 
         {slot && (
-          <BookingStep no={3} title="Välj ert bord" disabled={holding} stepRef={tablesRef}>
-            <p className="cell-muted">
-              Borden som lyser går att boka för ert sällskap. Tryck på ett mörkt bord så berättar vi varför det inte går.
-            </p>
+          <BookingStep title="Ert bord" disabled={holding} stepRef={choiceRef}>
             {slotNotice?.step === 'tables' && <p className="notice" role="status">{slotNotice.text}</p>}
-            <TablePlan
-              floors={floors}
-              activeFloor={activeFloor}
-              onFloor={setFloorId}
-              view={view}
-              onView={setView}
-              free={free}
-              selected={selected}
-              unavailable={unavailable}
-              partySize={partySize}
-              planLabels={planLabels}
-              onToggle={pickTable}
-              onExplain={explainTable}
-              tableInfo={tableInfo}
-              options={options}
-              option={option}
-              nameOf={nameOf}
-              onPickOption={pickOption}
-              reasonText={reasonText}
-            />
-            {option && !hold && (
+            {option ? (
               <div className="booking-confirm-tables step-enter" ref={confirmRef}>
                 <p className="booking-summary-line" aria-live="polite">
                   <span className="summary-kicker">Ditt val</span>
                   <span>
-                    {`${formatDate(date)} kl ${slot.startTime}-${slot.endTime} · ${persons(partySize)} · ${tableNames(option.tableIds.map(nameOf), { word: 'bord' })}`}
+                    {`${formatShortDate(date)} · ${slot.startTime}-${slot.endTime} · ${persons(partySize)} · ${tableNames(option.tableIds.map(nameOf), { word: 'bord' })}`}
                   </span>
                 </p>
                 {lengthText(slot) && <p className="cell-muted booking-length">{`Bokningstid: ${lengthText(slot)}.`}</p>}
@@ -771,9 +849,6 @@ export default function BokaBordPage() {
                       : 'Borden ställs ihop för ert sällskap.'}
                   </p>
                 )}
-                <p className="cell-muted">
-                  När du bekräftar hålls bordet åt dig i 15 minuter medan du fyller i dina uppgifter.
-                </p>
                 {formError && <p className="notice error" role="alert">{formError}</p>}
                 <button
                   ref={confirmButtonRef}
@@ -782,10 +857,24 @@ export default function BokaBordPage() {
                   disabled={holding}
                   onClick={() => void confirmTables()}
                 >
-                  {holding ? <><span className="spinner" aria-hidden="true" />Håller bordet åt dig…</> : 'Bekräfta bord'}
+                  {holding
+                    ? <><span className="spinner" aria-hidden="true" />Håller bordet åt dig…</>
+                    : `Fortsätt med ${tableNames(option.tableIds.map(nameOf), { word: 'bord' })}`}
                 </button>
+                <p className="cell-muted">
+                  När du fortsätter hålls bordet åt dig i 15 minuter medan du fyller i dina uppgifter.
+                </p>
               </div>
+            ) : (
+              <p className="cell-muted">Välj ett bord.</p>
             )}
+            {!planAlways && option && (
+              <button type="button" className="btn-secondary btn-outline booking-own-pick" aria-expanded={planOpen}
+                aria-controls="booking-picker" onClick={() => setPlanOpen((open) => !open)}>
+                Välj bord själv
+              </button>
+            )}
+            {!split && showPlan && picker}
           </BookingStep>
         )}
         </>)}
@@ -795,7 +884,7 @@ export default function BokaBordPage() {
         )}
 
         {hold && (
-          <BookingStep no={4} title="Dina uppgifter" enter busy={submitting} titleRef={detailsHeadRef}>
+          <BookingStep title="Dina uppgifter" enter busy={submitting} titleRef={detailsHeadRef}>
             <div className="booking-summary-line" aria-live="polite">
               <span className="summary-kicker">Ditt bord</span>
               <span>
@@ -803,37 +892,48 @@ export default function BokaBordPage() {
               </span>
             </div>
             {lengthText(hold) && <p className="cell-muted booking-length">{`Bokningstid: ${lengthText(hold)}.`}</p>}
+            {cardNeeded && terms && <GuaranteeNotice terms={terms} partySize={partySize} />}
             <div className="booking-grid">
-              <label className="booking-field">
-                <span>Namn</span>
-                <input id="booking-name" autoComplete="name" maxLength={NAME_MAX} value={guest.name} aria-invalid={badField === 'name' || undefined} aria-describedby={badField === 'name' ? FORM_ERROR_ID : undefined}
-                  onChange={(e) => editGuest({ name: e.target.value })} />
-              </label>
-              <label className="booking-field">
-                <span>E-post</span>
-                <input id="booking-email" type="email" autoComplete="email" maxLength={EMAIL_MAX} value={guest.email} aria-invalid={badField === 'email' || undefined} aria-describedby={badField === 'email' ? FORM_ERROR_ID : undefined}
-                  onChange={(e) => editGuest({ email: e.target.value })} />
-              </label>
-              <label className="booking-field">
-                <span>Telefon</span>
-                <PhoneInput id="booking-phone" value={guest.phone} aria-invalid={badField === 'phone' || undefined} aria-describedby={badField === 'phone' ? FORM_ERROR_ID : undefined} onChange={(phone) => editGuest({ phone })} />
-              </label>
+              <div className="booking-cell">
+                <label className="booking-field">
+                  <span>Namn</span>
+                  <input {...fieldProps('name')} autoComplete="name" maxLength={NAME_MAX} value={guest.name}
+                    onChange={(e) => editGuest({ name: e.target.value })} />
+                </label>
+                {fieldError('name')}
+              </div>
+              <div className="booking-cell">
+                <label className="booking-field">
+                  <span>E-post</span>
+                  <input {...fieldProps('email')} type="email" autoComplete="email" maxLength={EMAIL_MAX} value={guest.email}
+                    onChange={(e) => editGuest({ email: e.target.value })} />
+                </label>
+                {fieldError('email')}
+              </div>
+              <div className="booking-cell">
+                <label className="booking-field">
+                  <span>Telefon</span>
+                  <PhoneInput {...fieldProps('phone')} value={guest.phone} onChange={(phone) => editGuest({ phone })} />
+                </label>
+                {fieldError('phone')}
+              </div>
               <label className="booking-field booking-field--wide">
                 <span>Meddelande till restaurangen (valfritt)</span>
                 <textarea maxLength={NOTES_MAX} rows={3} placeholder="Allergier, barnstol, firande…" value={guest.notes} onChange={(e) => setGuest({ ...guest, notes: e.target.value })} />
               </label>
             </div>
             <GuestDataNotice kind="booking" />
-            {cardNeeded && terms && <GuaranteeNotice terms={terms} partySize={partySize} />}
             <label className="booking-check">
-              <input id="booking-acceptTerms" type="checkbox" checked={guest.acceptTerms} aria-invalid={badField === 'acceptTerms' || undefined} aria-describedby={badField === 'acceptTerms' ? FORM_ERROR_ID : undefined}
+              <input {...fieldProps('acceptTerms')} type="checkbox" checked={guest.acceptTerms}
                 onChange={(e) => editGuest({ acceptTerms: e.target.checked })} />
               <span>
                 Jag godkänner <Link to="/bokningsvillkor" target="_blank">bokningsvillkoren</Link>.
               </span>
             </label>
+            {fieldError('acceptTerms')}
             <MarketingConsent value={guest.consent} onChange={(consent) => setGuest({ ...guest, consent })} />
-            {formError && <p className="notice error" role="alert" id={FORM_ERROR_ID}>{formError}</p>}
+            {formError && <p className="notice error" role="alert">{formError}</p>}
+            {cardNeeded && terms && <p className="booking-card-line">{cardLine(terms, partySize)}</p>}
             <button type="submit" className={`btn-primary${submitting ? ' is-busy' : ''}`} disabled={submitting}>
               {submitting
                 ? <><span className="spinner" aria-hidden="true" />{cardNeeded ? 'Förbereder kortsteget…' : 'Bokar bordet…'}</>
@@ -843,6 +943,12 @@ export default function BokaBordPage() {
         )}
         {formError && !hold && !(slot && option) && (
           <p className="notice error" role="alert">{formError}</p>
+        )}
+        </div>
+        {split && (
+          <div className="booking-plan">
+            <BookingStep title="Bordsplan" disabled={holding}>{picker}</BookingStep>
+          </div>
         )}
       </form>
     </>

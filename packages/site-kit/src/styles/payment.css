@@ -70,9 +70,23 @@
   margin: 0;
 }
 
-.pay-form {
+.pay-form,
+.pay-step {
   display: grid;
   gap: 14px;
+}
+
+/* Biljetter och presentkort: betalsteget direkt på sidan, utan kvitto runt. */
+.pay-step {
+  margin-block: 14px;
+  scroll-margin-top: calc(var(--header-h) + 12px);
+}
+.pay-step > .bq-btn {
+  justify-self: start;
+}
+/* Telefonnumret i felet delas aldrig på två rader. */
+.pay-step a[href^='tel:'] {
+  white-space: nowrap;
 }
 
 .pay-form .notice {
