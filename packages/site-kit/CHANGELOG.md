@@ -8,7 +8,7 @@ CSS variable or class name a site styles) is a major version.
 
 - Order status: an order partly paid with a gift card shows what the gift card and the card paid, and a cancelled one says what goes back to each (`GuestOrder.giftCard`; an API without it keeps the old text).
 - A guest who comes back from Klarna or the bank with the browser's Back button is told that nothing was charged, on orders, gift cards and tickets, only after Stripe or the API has confirmed it. The cart stays; a gift card or ticket payment opens again (tickets while the seats are held).
-- `/ko` says that the restaurant is closed and when it opens, instead of that every table is taken. Closed for the day: a link to book instead of the queue.
+- `/ko` says that the restaurant is closed and when it opens, instead of that every table is taken. Closed for the day (or longer): a link to book instead of the queue.
 - The gift card, balance, queue and event pages use the site's own colours, corners and fonts: the `--bq-*` tokens follow `--accent`, `--surface`, `--r-*` and `--font`.
 - At least 44 px to tap on phones: dish names, gift card amounts, catering portions.
 - Table plan: a table's accessible name contains the text written on it (2D and 3D).

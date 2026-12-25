@@ -35,7 +35,7 @@ describe('FloorPlan3D - table choice', () => {
     const { onToggle, onExplain } = setup()
     fireEvent.click(screen.getByRole('button', { name: /^Bord 1, 4 platser, ledigt$/ }))
     expect(onToggle).toHaveBeenCalledWith('t1')
-    fireEvent.click(screen.getByRole('button', { name: /^Bord 2, .+, 2 platser, går inte att välja/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Bord 2, bokat, 2 platser, går inte att välja/ }))
     expect(onExplain).toHaveBeenCalledWith('t2')
   })
 

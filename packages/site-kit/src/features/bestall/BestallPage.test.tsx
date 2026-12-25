@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -199,7 +199,7 @@ describe('BestallPage', () => {
 
   describe('back from Klarna without paying (the page loads again)', () => {
     const NOT_PAID = 'Betalningen avbröts - inget har dragits. Din varukorg finns kvar.'
-    const back = (answer: () => Response) => {
+    const back = (answer: () => Response | Promise<Response>) => {
       const orderId = 'o'.repeat(32)
       saveUnpaid('loc-1', { requestId: 'r'.repeat(32), orderId, statusToken: 'tok', left: true })
       sessionStorage.setItem('order-cart:loc-1', JSON.stringify({ pizza: 1 }))
@@ -226,6 +226,27 @@ describe('BestallPage', () => {
     it('goes to the order when the payment did go through', async () => {
       back(() => order({ status: 'confirmed' }))
       expect(await screen.findByText('Statussidan')).toBeInTheDocument()
+    })
+
+    it('an answer that comes after a new order was placed says nothing about it', async () => {
+      const user = userEvent.setup()
+      let settle = () => {}
+      const late = new Promise<void>((done) => { settle = done })
+      orderResponse = () => json({ orderId: 'n'.repeat(32), locationId: 'loc-1', clientSecret: 'cs_new', stripeAccount: 'acct_1', statusToken: 'tok2', totalAmount: 12500 }, 201)
+      back(async () => {
+        await late
+        return order({ status: 'failed' })
+      })
+      await screen.findByRole('button', { name: 'Lägg till Cola' })
+      await fill(user)
+      await user.click(screen.getByRole('button', { name: 'Till betalning · 125 kr' }))
+      await screen.findByText('Stripes betalformulär')
+      await act(async () => {
+        settle()
+        await new Promise((done) => setTimeout(done, 20))
+      })
+      expect(screen.queryByText(/inget har dragits/)).toBeNull()
+      expect(loadUnpaid('loc-1')).toMatchObject({ orderId: 'n'.repeat(32) })
     })
 
     it('claims nothing when the answer is unclear', async () => {

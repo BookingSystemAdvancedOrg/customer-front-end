@@ -185,12 +185,13 @@ function JoinForm({ onJoined }: { onJoined: (token: string) => void }) {
 
   // Utan några öppettider alls går det inte att säga att det är stängt.
   const status = openStatus(location.businessHours ?? {}, location.specialDays ?? [], location.timezone || undefined)
-  const closed = !status.open && status.text !== 'Stängt'
+  const hasHours = Object.values(location.businessHours ?? {}).some((day) => day?.length)
+  const closed = !status.open && (hasHours || status.text !== 'Stängt')
   if (closed && !/^Öppnar \d/.test(status.text)) {
     return (
       <section className="page-hero page-prose ko-page" data-bq-theme="restaurant">
         <h1>Kö</h1>
-        <p>{`${location.name} är stängt just nu. ${status.text}.`}</p>
+        <p>{`${location.name} är stängt just nu.${status.text === 'Stängt' ? '' : ` ${status.text}.`}`}</p>
         {config.tenant.features.reservations ? <p><Link to="/boka-bord">Boka bord</Link></p> : null}
       </section>
     )

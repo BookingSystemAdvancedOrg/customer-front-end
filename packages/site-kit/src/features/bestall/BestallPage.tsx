@@ -537,29 +537,42 @@ function PickupOrder() {
     saveUnpaid(locationId, order)
   }
 
-  /** Tillbaka från Klarna eller banken: betald går vidare till statussidan, obetald får veta att inget har dragits. */
-  function checkLeft(order: UnpaidOrder) {
-    let live = true
-    void leftOrderState(locationId, order).then((state) => {
-      if (!live) return
-      if (unpaid.current?.orderId === order.orderId) keepUnpaid({ ...order, left: undefined })
-      if (state === 'paid') navigate(`/bestallning/${encodeURIComponent(locationId)}/${encodeURIComponent(order.orderId)}`, { replace: true })
-      else setNotPaid(state === 'unpaid')
-    })
+  const payBusy = payStatus.busy
+  const paying = useRef(false)
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
     return () => {
-      live = false
+      mounted.current = false
     }
+  }, [])
+
+  /**
+   * Tillbaka från Klarna eller banken: betald går vidare till statussidan,
+   * obetald får veta att inget har dragits. Svaret tar några sekunder: har
+   * gästen hunnit betala igen eller göra en ny beställning gäller det inte längre.
+   */
+  function checkLeft(order: UnpaidOrder) {
+    void leftOrderState(locationId, order).then((state) => {
+      if (!mounted.current) return
+      if (state === 'paid') return navigate(`/bestallning/${encodeURIComponent(locationId)}/${encodeURIComponent(order.orderId)}`, { replace: true })
+      if (paying.current || unpaid.current?.orderId !== order.orderId) return
+      keepUnpaid({ ...order, left: undefined })
+      setNotPaid(state === 'unpaid')
+    })
   }
 
   // Sidan öppnades på nytt (varukorgen ligger kvar i fliken) ...
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => (storedUnpaid?.left ? checkLeft(storedUnpaid) : undefined), [])
+  useEffect(() => {
+    if (storedUnpaid?.left) checkLeft(storedUnpaid)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   // ... eller visades igen ur webbläsarens minne, mitt i betalsteget.
   useRestored(() => {
     if (unpaid.current?.left) checkLeft(unpaid.current)
   })
-  const payBusy = payStatus.busy
   useEffect(() => {
+    paying.current = payBusy
     if (!payment || !unpaid.current || Boolean(unpaid.current.left) === payBusy) return
     if (payBusy) setNotPaid(false)
     keepUnpaid({ ...unpaid.current, left: payBusy || undefined })

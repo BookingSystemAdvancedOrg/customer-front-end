@@ -6,6 +6,7 @@ import KoPage from './KoPage'
 import * as api from './koApi'
 import { ApiError } from '../../shared/api'
 import type { BusinessHours } from '../../shared/locationApi'
+import type { SpecialDay } from '../../shared/site'
 
 vi.mock('./koApi', async (orig) => ({
   ...(await orig<typeof import('./koApi')>()),
@@ -14,9 +15,10 @@ vi.mock('./koApi', async (orig) => ({
 
 const FEATURES = { reservations: true, ordering: true, catering: false, terminal: false, waitlist: true }
 
-function page(publicJoin = true, features: Record<string, boolean> = FEATURES, hours?: BusinessHours) {
+function page(publicJoin = true, features: Record<string, boolean> = FEATURES, hours?: BusinessHours, specialDays?: SpecialDay[]) {
   const config = siteConfig({ features })
   if (hours) config.locations[0].businessHours = hours
+  if (specialDays) config.locations[0].specialDays = specialDays
   config.locations[0].waitlist = { publicJoin }
   return render(<WithSite config={config}><KoPage /></WithSite>)
 }
@@ -51,6 +53,12 @@ describe('KoPage', () => {
     expect(screen.queryByText(/Alla bord/)).toBeNull()
     expect(screen.queryByRole('button', { name: 'Ställ mig i kö' })).toBeNull()
     expect(screen.getByRole('link', { name: 'Boka bord' })).toHaveAttribute('href', '/boka-bord')
+  })
+
+  it('closed for longer than a week: says closed, not that every table is taken', () => {
+    page(true, FEATURES, undefined, Array.from({ length: 10 }, (_, i) => ({ date: `2026-10-${19 + i}`, kind: 'closed' as const })))
+    expect(screen.getByText(/är stängt just nu\.$/)).toBeInTheDocument()
+    expect(screen.queryByText(/Alla bord/)).toBeNull()
   })
 
   it('without opening hours it never says closed', () => {
