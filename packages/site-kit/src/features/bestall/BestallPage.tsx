@@ -161,7 +161,8 @@ function PickupOrder() {
   useEffect(() => savePickup(locationId, wantedAt), [locationId, wantedAt])
   const timeZone = location.timezone
   const { open, times, pickupAt, canOrder } = useMemo(() => pickupState(ordering, wantedAt), [ordering, wantedAt])
-  // Det stängde medan gästen hade "så snart som möjligt": tiden som gäller i stället.
+  // Det stängde medan gästen ville ha maten så snart som möjligt: tiden som gäller i stället
+  // ('asap' när det öppnat igen och önskemålet gäller på nytt). Tiden är sidans, inte gästens val.
   const [movedTo, setMovedTo] = useState('')
   // Det öppnade medan gästen väntade på sidan.
   const [nowOpen, setNowOpen] = useState(false)
@@ -169,8 +170,10 @@ function PickupOrder() {
   const lostText = ordering && canOrder && wantedAt && wantedAt !== pickupAt
     && !times.some((at) => clock(at, timeZone) === clock(wantedAt, timeZone))
     ? `Kl. ${clock(wantedAt, timeZone)} går inte att välja längre. Nu hämtas maten ${pickupAt ? `kl. ${clock(pickupAt, timeZone)}` : 'så snart som möjligt'}.`
-    : movedTo && movedTo === pickupAt && !open
-      ? `Så snart som möjligt går inte att välja längre. Nu hämtas maten kl. ${clock(pickupAt, timeZone)}.`
+    : ordering && !wantedAt && movedTo && movedTo === (pickupAt || 'asap')
+      ? pickupAt
+        ? `Så snart som möjligt går inte att välja längre. Nu hämtas maten kl. ${clock(pickupAt, timeZone)}.`
+        : open ? 'Nu hämtas maten så snart som möjligt igen.' : null
       : null
   /** Tiderna gästen kan välja mellan, "så snart som möjligt" ('') först när det är öppet. */
   const choices = useMemo(() => (open || !times.length ? ['', ...times] : times), [open, times])
@@ -332,20 +335,48 @@ function PickupOrder() {
   }, [onMenu, groups.length])
 
   // Det som gäller nu, för ett svar som kommer senare.
-  const current = useRef({ ordering, allDishes, canOrder, pickupAt, inCart: [] as { id: string; picks: OptionPick[] }[], quiet: false })
+  const current = useRef({
+    ordering, allDishes, canOrder, wantedAt, pickupAt, movedTo, quiet: false,
+    inCart: [] as { key: string; id: string; picks: OptionPick[] }[],
+  })
   useEffect(() => {
     current.current = {
-      ordering, allDishes, canOrder, pickupAt,
-      inCart: lines.map((l) => ({ id: l.dish.menuItemId, picks: l.picks })),
+      ordering, allDishes, canOrder, wantedAt, pickupAt, movedTo,
+      inCart: lines.map((l) => ({ key: l.key, id: l.dish.menuItemId, picks: l.picks })),
       quiet: busy || Boolean(payment),
     }
   })
   const refreshing = useRef(false)
 
   /**
+   * Ta emot ett nytt läge. Tiden gästen ser gäller tills den går ut, och byts
+   * den sägs det bredvid tiden tills gästen väljer själv; rätterna i
+   * varukorgen ligger kvar även om de inte serveras mer i dag. Svarar true
+   * när "så snart som möjligt" byttes mot en tid.
+   */
+  function adopt(fresh: OrderingState): boolean {
+    const was = current.current
+    let moved = false
+    if (was.inCart.length && was.canOrder && !was.wantedAt) {
+      if (was.pickupAt && was.pickupAt !== was.movedTo) setWantedAt(was.pickupAt)
+      else {
+        const next = pickupState(fresh, '')
+        moved = Boolean(next.pickupAt) && next.pickupAt !== was.pickupAt
+        if (next.pickupAt) setMovedTo(next.pickupAt)
+        else if (next.open && was.pickupAt) setMovedTo('asap')
+      }
+    }
+    const { canOrder: can } = pickupState(fresh, was.wantedAt)
+    if (was.ordering && was.canOrder !== can) setNowOpen(can)
+    if (was.inCart.length) setKept(was.inCart.map((l) => l.id))
+    if (JSON.stringify(fresh) !== JSON.stringify(was.ordering)) setOrdering(fresh)
+    return moved
+  }
+
+  /**
    * Hämta läget igen utan att gästen märker det, om inget har ändrats.
-   * Varukorgen, fälten och steget rörs aldrig; ett fel lämnar sidan som den
-   * är, och servern prövar ändå beställningen när den skickas.
+   * Fälten rörs aldrig, och bara en rätt som togs bort från menyn lämnar
+   * varukorgen; ett fel lämnar sidan som den är, och servern prövar ändå beställningen när den skickas.
    */
   async function refresh() {
     if (refreshing.current || current.current.quiet || !isApiConfigured()) return
@@ -359,25 +390,25 @@ function PickupOrder() {
       const was = current.current
       // Beställningen skickas eller betalas: tiden på skärmen är den som gäller.
       if (!mounted.current || was.quiet) return
-      const next = pickupState(fresh, was.pickupAt)
-      if (was.inCart.length && was.canOrder) {
-        // Tiden gästen såg gäller tills den går ut, även om det var sidans förslag.
-        if (was.pickupAt) setWantedAt(was.pickupAt)
-        else if (next.pickupAt) setMovedTo(next.pickupAt)
-      }
-      if (was.ordering && was.canOrder !== next.canOrder) setNowOpen(next.canOrder)
-      if (JSON.stringify(fresh) !== JSON.stringify(was.ordering)) setOrdering(fresh)
+      adopt(fresh)
       setStateError(null)
-      if (was.inCart.length) setKept(was.inCart.map((l) => l.id))
       if (fetched) {
         menuAt.current = Date.now()
         setAllDishes(fetched.items)
         setCategories(fetched.categories)
-        // Rätten togs bort från menyn: säg det. Raden finns kvar i fliken om den kommer tillbaka.
+        // Rätten togs bort från menyn: säg det, och ta bort raden så att den inte kommer tillbaka osagt.
         const gone = was.inCart.filter((l) => !fetched.items.some((d) => d.menuItemId === l.id && validPicks(d, l.picks)))
-        if (gone.length) setError(MENU_ITEM_REMOVED)
-        if (gone.length === was.inCart.length) setCheckout('cart')
-      }
+        if (gone.length) {
+          const keys = new Set(gone.map((l) => l.key))
+          setCart((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => !keys.has(key))))
+          setPicking(null)
+          setError(MENU_ITEM_REMOVED)
+          if (gone.length === was.inCart.length) {
+            stepMoved.current = true
+            setCheckout('cart')
+          }
+        }
+      } else if (old || fresh.open !== was.ordering?.open) menuAt.current = 0 // Menyn svarade inte: nästa fråga hämtar den.
       if (fetched || was.allDishes) setLoadError(false)
     } catch {
       // Nästa fråga kommer om en minut.
@@ -705,7 +736,12 @@ function PickupOrder() {
       if (err instanceof Error && ['pickup_time_unavailable', 'ordering_closed', 'ordering_paused'].includes(err.message)) {
         // Tiden har passerat eller köket har stängt eller pausat: hämta läget igen, så att gästen kan välja en ny tid.
         const fresh = await getOrdering(locationId).catch(() => null)
-        if (fresh) setOrdering(fresh)
+        if (fresh && mounted.current) {
+          // Vad som serveras kan också ha ändrats: nästa fråga hämtar menyn.
+          menuAt.current = 0
+          // Bytt till en senare tid sägs det bredvid tiden; "slutat för idag" stämmer då inte.
+          if (adopt(fresh)) fail(null)
+        }
       }
       if (err instanceof Error && (err.message === 'menu_item_unavailable' || /^option_/.test(err.message))) {
         // En rätt har gått ut eller stängts av sedan menyn hämtades: hämta om
@@ -786,7 +822,8 @@ function PickupOrder() {
       <span id="order-pickup">Hämtas</span>
       <Select
         value={pickupAt}
-        onChange={(at) => { fail(null); setMovedTo(''); setWantedAt(at) }}
+        // Felen under fälten står kvar: en ny tid rättar inte dem.
+        onChange={(at) => { setError(null); setErrorField(null); setPaidOrderId(null); setMovedTo(''); setWantedAt(at) }}
         aria-labelledby="order-pickup"
         aria-describedby={unservedText ? 'order-unserved' : undefined}
         aria-invalid={unservedText ? true : undefined}

@@ -1359,6 +1359,102 @@ describe('BestallPage notices by itself when ordering changes', () => {
     expect(postedOrder().pickupAt).toBe(SIX)
   })
 
+  it('says a lost time until the guest chooses, however many times the page asks', async () => {
+    const user = userEvent.setup()
+    ordering = { ...OPEN, open: false, reason: 'closed', pickupTimes: [NOON, SIX] }
+    page()
+    await user.click(await screen.findByRole('button', { name: 'Lägg till Margherita' }))
+    ordering = { ...OPEN, open: false, reason: 'closed', pickupTimes: [NOON, SIX], prepMinutes: 25 }
+    await look()
+    ordering = { ...OPEN, open: false, reason: 'closed', pickupTimes: [SIX] }
+    await look()
+    await look()
+    await look()
+    expect(screen.getByText('Kl. 11:30 går inte att välja längre. Nu hämtas maten kl. 18:00.')).toBeInTheDocument()
+  })
+
+  it('a short pause does not leave a later time behind', async () => {
+    const user = userEvent.setup()
+    ordering = { ...OPEN, pickupTimes: [NOON, SIX] }
+    page()
+    await user.click(await screen.findByRole('button', { name: 'Lägg till Margherita' }))
+    await fill(user)
+    ordering = { ...OPEN, open: false, reason: 'paused', pickupTimes: [SIX] }
+    await look()
+    await look()
+    ordering = { ...OPEN, pickupTimes: [SIX] }
+    await look()
+    expect(screen.getByRole('combobox', { name: 'Hämtas' })).toHaveTextContent(/Så snart som möjligt/)
+    expect(screen.getByText('Nu hämtas maten så snart som möjligt igen.')).toBeInTheDocument()
+  })
+
+  it.each(['ordering_paused', 'ordering_closed'])('%s from the server: the later time is said, not only shown', async (code) => {
+    const user = userEvent.setup()
+    ordering = { ...OPEN, pickupTimes: [NOON, SIX] }
+    orderResponse = () => json({ error: code }, 409)
+    page()
+    await user.click(await screen.findByRole('button', { name: 'Lägg till Margherita' }))
+    await fill(user)
+    ordering = { ...OPEN, open: false, reason: 'paused', pickupTimes: [SIX] }
+    await user.click(screen.getByRole('button', { name: /Till betalning/ }))
+    expect(await screen.findByText('Så snart som möjligt går inte att välja längre. Nu hämtas maten kl. 18:00.')).toBeInTheDocument()
+    expect(screen.queryByText(/slutat ta emot|pausat beställningar/)).toBeNull()
+  })
+
+  it('a refused time never drops a dish from the order in silence', async () => {
+    const user = userEvent.setup()
+    const day = [{ opensAt: '11:00', closesAt: '14:00' }]
+    const hours = Object.fromEntries(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map((d) => [d, day]))
+    const lunch = { menuItemId: 'lunch', name: 'Dagens lunch', description: '', price: 120, category: 'mains', imageKey: 'k', availability: hours, availableNow: false }
+    const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => (url.endsWith('/menu') ? json({ items: [...MENU.items, lunch] }) : base(url, init)))
+    ordering = { ...OPEN, open: false, reason: 'closed', pickupTimes: [NOON, SIX] }
+    orderResponse = () => json({ error: 'pickup_time_unavailable' }, 409)
+    page()
+    await user.click(await screen.findByRole('button', { name: 'Lägg till Margherita' }))
+    await user.click(screen.getByRole('button', { name: 'Lägg till Dagens lunch' }))
+    await fill(user)
+    ordering = { ...OPEN, open: false, reason: 'closed', pickupTimes: [SIX] }
+    await user.click(screen.getByRole('button', { name: 'Till betalning · 245 kr' }))
+    expect(await screen.findByText('Dagens lunch serveras inte kl. 18:00. Ta bort rätten för att gå vidare.')).toBeInTheDocument()
+    expect(screen.getByText('Kl. 11:30 går inte att välja längre. Nu hämtas maten kl. 18:00.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Till betalning · 245 kr' })).toBeDisabled()
+  })
+
+  it('a dish taken off the menu leaves the cart, is said, and does not come back by itself', async () => {
+    const user = userEvent.setup()
+    let items = MENU.items
+    const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => (url.endsWith('/menu') ? json({ items }) : base(url, init)))
+    page()
+    await user.click(await screen.findByRole('button', { name: 'Lägg till Margherita' }))
+    await user.click(screen.getByRole('button', { name: 'Lägg till Cola' }))
+    await fill(user)
+    const now = Date.now()
+    items = MENU.items.filter((d) => d.menuItemId !== 'cola')
+    const clockNow = vi.spyOn(Date, 'now').mockReturnValue(now + 11 * 60_000)
+    await look()
+    expect(screen.getByText(/finns inte längre på menyn och har tagits bort/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Namn')).toHaveValue('Anna')
+    items = MENU.items
+    clockNow.mockReturnValue(now + 22 * 60_000)
+    await look()
+    expect(screen.getByRole('button', { name: 'Till betalning · 125 kr' })).toBeEnabled()
+    expect(loadCart('loc-1')).toEqual({ pizza: 1 })
+  })
+
+  it('choosing another time keeps the errors under the fields', async () => {
+    const user = userEvent.setup()
+    ordering = { ...OPEN, pickupTimes: [NOON, SIX] }
+    page()
+    await user.click(await screen.findByRole('button', { name: 'Lägg till Margherita' }))
+    await forward(user)
+    await user.click(screen.getByRole('button', { name: /Till betalning/ }))
+    await user.click(screen.getByRole('combobox', { name: 'Hämtas' }))
+    await user.click(screen.getByRole('option', { name: '18:00' }))
+    expect(screen.getByText('Fyll i ditt namn.')).toBeInTheDocument()
+  })
+
   it('keeps a dish that is no longer served today in the cart, and says what to do', async () => {
     const user = userEvent.setup()
     const lunch = (availableNow: boolean) => ({ menuItemId: 'lunch', name: 'Dagens lunch', description: '', price: 120, category: 'mains', imageKey: 'k', availableNow })
