@@ -4,6 +4,12 @@ All notable changes to `@booqy/site-kit`. Semver: removing or renaming
 anything exported from `index.ts`, `testing.ts` or `styles.css` (including a
 CSS variable or class name a site styles) is a major version.
 
+## 0.17.0 (unreleased)
+
+- Bookings past midnight: a booking that ends at midnight reads 22:00-00:00, not 22:00-23:59, when picking a table,
+  paying, on the confirmation and on the booking page. Times that end after midnight (23:30-01:30) come from the API
+  and need no change on the site.
+
 ## 0.16.0 (unreleased)
 
 - Order status: an order partly paid with a gift card shows what the gift card and the card paid, and a cancelled one says what goes back to each (`GuestOrder.giftCard`; an API without it keeps the old text).

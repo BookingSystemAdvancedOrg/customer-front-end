@@ -7,7 +7,7 @@ import { Slot } from '../../shared/slots'
 import { PhoneInput } from '../../shared/PhoneInput'
 import { useLocationInfo } from '../../shared/useLocationInfo'
 import AddToCalendar from '../../shared/AddToCalendar'
-import { bookingEvent, restaurantName } from '../../shared/calendar'
+import { bookingEvent, restaurantName, timeSpan } from '../../shared/calendar'
 import {
   EMAIL_MAX,
   NAME_MAX,
@@ -709,7 +709,7 @@ export default function BokaBordPage() {
         <dl className="booking-summary">
           <div><dt>Restaurang</dt><dd translate="no">{booked.location?.name ?? info.name}</dd></div>
           <div><dt>Datum</dt><dd>{formatDate(booked.date)}</dd></div>
-          <div><dt>Tid</dt><dd>{booked.startTime}-{booked.endTime}</dd></div>
+          <div><dt>Tid</dt><dd>{timeSpan(booked)}</dd></div>
           {lengthText(booked) && <div><dt>Bokningstid</dt><dd>{lengthText(booked)}</dd></div>}
           <div><dt>Antal</dt><dd>{persons(booked.partySize)}</dd></div>
           {bookedLabels.every(Boolean) && bookedLabels.length > 0 && (
@@ -840,7 +840,7 @@ export default function BokaBordPage() {
                 <p className="booking-summary-line" aria-live="polite">
                   <span className="summary-kicker">Ditt val</span>
                   <span>
-                    {`${formatShortDate(date)} · ${slot.startTime}-${slot.endTime} · ${persons(partySize)} · ${tableNames(option.tableIds.map(nameOf), { word: 'bord' })}`}
+                    {`${formatShortDate(date)} · ${timeSpan(slot)} · ${persons(partySize)} · ${tableNames(option.tableIds.map(nameOf), { word: 'bord' })}`}
                   </span>
                 </p>
                 {lengthText(slot) && <p className="cell-muted booking-length">{`Bokningstid: ${lengthText(slot)}.`}</p>}
@@ -890,7 +890,7 @@ export default function BokaBordPage() {
             <div className="booking-summary-line" aria-live="polite">
               <span className="summary-kicker">Ditt bord</span>
               <span>
-                {`${formatDate(hold.date)} kl ${hold.startTime}-${hold.endTime} · ${persons(hold.partySize)} · ${tableNames(heldLabels, { word: 'bord' })}`}
+                {`${formatDate(hold.date)} kl ${timeSpan(hold)} · ${persons(hold.partySize)} · ${tableNames(heldLabels, { word: 'bord' })}`}
               </span>
             </div>
             {lengthText(hold) && <p className="cell-muted booking-length">{`Bokningstid: ${lengthText(hold)}.`}</p>}

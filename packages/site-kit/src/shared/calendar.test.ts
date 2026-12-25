@@ -7,6 +7,7 @@ import {
   foldLine,
   googleCalendarUrl,
   restaurantName,
+  timeSpan,
   zonedTimeToUtc,
 } from './calendar'
 
@@ -115,4 +116,9 @@ describe('helpers', () => {
     expect(calendarTarget({ userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9)' })).toBe('android')
     expect(calendarTarget({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' })).toBe('other')
   })
+})
+
+it('writes an end at midnight as 00:00', () => {
+  expect(timeSpan({ startTime: '22:00', endTime: '23:59' })).toBe('22:00-00:00')
+  expect(timeSpan({ startTime: '22:30', endTime: '00:30' })).toBe('22:30-00:30')
 })
