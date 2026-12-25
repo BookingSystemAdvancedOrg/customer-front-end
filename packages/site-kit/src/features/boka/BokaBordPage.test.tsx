@@ -265,6 +265,20 @@ describe('BokaBordPage', () => {
     )
   })
 
+  it('says one thing when the taken table is replaced by the next best', async () => {
+    const user = userEvent.setup()
+    render(<WithSite><BokaBordPage /></WithSite>)
+    await pickTime(user)
+    expect(screen.getByRole('button', { name: 'Fortsätt med bord 1' })).toBeInTheDocument()
+    holdResponse = () => json({ error: 'table_taken' }, 409)
+    availabilityBody = availability([{ tableId: 'table-b', seats: 4 }])
+    await user.click(screen.getByRole('button', { name: 'Fortsätt med bord 1' }))
+
+    expect(await screen.findByText('Bordet du valt har hunnit bokas. Vi har valt ett annat åt dig.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Fortsätt med bord 2' })).toBeEnabled()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('large parties get a formatted number that dials E.164', async () => {
     render(
       <WithSite>

@@ -141,18 +141,17 @@ export function DateTiles({ dates, today, value, onChange, hours = {}, specialDa
     () => new Map((specialDays ?? []).map((d) => [d.date, d] as const)),
     [specialDays],
   )
-  // Den valda dagen syns från början (Ändra bokning börjar på bokningens dag,
-  // som kan ligga utanför raden på en telefon). Bara raden rullas, inte sidan.
+  // Den valda dagen syns: från början (Ändra bokning börjar på bokningens dag,
+  // som kan ligga utanför raden på en telefon) och när "Visa <dag>" hoppar till
+  // en dag längre fram. Bara raden rullas, inte sidan.
   const rowRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const row = rowRef.current
     const tile = row?.querySelector<HTMLElement>('.date-tile.active')
     if (!row || !tile) return
     const left = tile.offsetLeft - row.offsetLeft
-    if (left + tile.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = left - 8
-    // bara när raden ritas första gången
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    if (left < row.scrollLeft || left + tile.offsetWidth > row.scrollLeft + row.clientWidth) row.scrollLeft = left - 8
+  }, [value])
   return (
     <div className="booking-dates" role="group" aria-label="Välj datum" ref={rowRef}>
       {dates.map((d) => {

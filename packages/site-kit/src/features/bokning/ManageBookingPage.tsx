@@ -271,6 +271,7 @@ export default function ManageBookingPage() {
   const canChange = !!booking?.changeable && booking.status === 'reserved'
 
   function startChange() {
+    setError(null)
     setChangeNotice(null)
     setConfirming(false)
     setChanging(true)
@@ -364,7 +365,11 @@ export default function ManageBookingPage() {
               )}
               {error && <p id="manage-booking-error" className="notice error" role="alert">{error}</p>}
               <div className="booking-actions">
-                <button type="button" className="btn-primary" disabled={busy} onClick={() => setConfirming(false)}>
+                <button type="button" className="btn-primary" disabled={busy} onClick={() => {
+                  // Ett fel från avbokningen hör till frågan, inte till bokningen som är kvar.
+                  setError(null)
+                  setConfirming(false)
+                }}>
                   Behåll bokningen
                 </button>
                 <button type="button" className="btn-secondary btn-danger-outline" disabled={busy || (fee > 0 && !acceptFee)}

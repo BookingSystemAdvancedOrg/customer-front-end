@@ -259,6 +259,19 @@ describe('ManageBookingPage', () => {
     expect(await screen.findByText('Avbokad - avgift debiterad')).toBeInTheDocument()
   })
 
+  it('leaves a failed cancellation behind when the guest keeps the booking', async () => {
+    const user = userEvent.setup()
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith('/cancel') ? json({ error: 'changed_retry' }, 409) : json(BOOKING))
+    renderAt('#tok')
+    await user.click(await screen.findByRole('button', { name: 'Avboka' }))
+    const ask = screen.getByRole('group', { name: 'Avboka bordet?' })
+    await user.click(screen.getByRole('button', { name: 'Avboka bordet' }))
+    expect(ask).toContainElement(await screen.findByRole('alert'))
+    await user.click(screen.getByRole('button', { name: 'Behåll bokningen' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('an unfinished card step points to a new booking', async () => {
     fetchMock.mockImplementation(async (url: string) => {
       if (url.endsWith('/confirm')) return json({ error: 'card_not_confirmed' }, 409)

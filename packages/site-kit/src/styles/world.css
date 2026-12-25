@@ -4015,6 +4015,23 @@ a,
   }
 }
 
+/* Telefoner: sex steg med det längsta namnet först ("Dag & sällskap", med kort) ryms på raden. */
+@media (max-width: 600px) {
+  .flow-step {
+    gap: 0;
+    min-width: auto;
+  }
+
+  .flow-step.is-current .flow-label {
+    margin-inline-start: 8px;
+  }
+
+  .flow-step + .flow-step::before {
+    min-width: 6px;
+    margin: 0 3px;
+  }
+}
+
 /* Smalaste telefonerna: stegraden och kassaraden får inte vidga sidan. */
 @media (max-width: 359px) {
   .checkout-bar,
@@ -4022,9 +4039,19 @@ a,
     min-width: 0;
   }
 
+  .flow-no {
+    width: 22px;
+    height: 22px;
+  }
+
+  .flow-step.is-current .flow-label {
+    margin-inline-start: 5px;
+    letter-spacing: 0;
+  }
+
   .flow-step + .flow-step::before {
-    min-width: 6px;
-    margin: 0 4px;
+    min-width: 3px;
+    margin: 0 2px;
   }
 }
 

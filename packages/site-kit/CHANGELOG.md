@@ -28,6 +28,7 @@ order status answers with `payment` while the payment is open (without it the pa
   opens the list and plan below 1024 px, and from 1200 px the plan stands beside the choice. Every field fault is
   shown at once under its field. Days without times offer the next open day; closed weekdays say "Stängt". The
   numbered circles on the steps are gone (`.step-no` is no longer used). The confirmation has "Ändra eller avboka".
+- The step rail (`FlowSteps`) fits a phone with six steps (card needed), also at 320 px.
 - Din bokning: "Ändra bokning" and "Avboka" sit under the summary, the cancel question stands under the status.
 - `AddToCalendar` takes `variant` ('filled', 'outline', 'link') and `fileName`.
 
