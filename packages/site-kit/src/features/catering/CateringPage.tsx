@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '@booqy/brand'
 import { ApiError, isApiConfigured } from '../../shared/api'
@@ -37,6 +38,7 @@ import { GuestDataNotice } from '../../shared/GuestDataNotice'
 import { MarketingConsent, NO_CONSENT, consentFields } from '../../shared/MarketingConsent'
 import type { ConsentChoice } from '../../shared/MarketingConsent'
 import { DateInput, TimeInput, formatDate } from '../../shared/DateInput'
+import { StickyBar, glideTo } from '../../shared/StickyBar'
 import { SkelCard } from '../../shared/Skeleton'
 import { Plate } from '../../shared/Plate'
 import { DishSheet } from '../../shared/DishSheet'
@@ -68,7 +70,6 @@ interface Form {
   city: string
   guests: string
   notes: string
-  accept: boolean
   consent: ConsentChoice
 }
 
@@ -76,7 +77,7 @@ const EMPTY: Form = {
   customerType: 'private', name: '', email: '', phone: '', companyName: '', orgNumber: '', invoiceReference: '',
   signatoryName: '', signatoryRole: '', signatoryAuthority: false,
   deliveryDate: '', deliveryTime: '12:00', fulfilment: 'delivery', equipmentReturn: '', street: '', postalCode: '',
-  city: '', guests: '', notes: '', accept: false, consent: NO_CONSENT,
+  city: '', guests: '', notes: '', consent: NO_CONSENT,
 }
 
 const addressComplete = (f: Form) => Boolean(f.street.trim() && /^\d{3} ?\d{2}$/.test(f.postalCode.trim()) && f.city.trim())
@@ -88,6 +89,8 @@ const addressComplete = (f: Form) => Boolean(f.street.trim() && /^\d{3} ?\d{2}$/
  */
 type FieldKey = keyof Form | 'split' | 'percent' | null
 const ERROR_ID = 'catering-error'
+const errorId = (key: string) => `catering-error-${key}`
+type Errors = Partial<Record<keyof Form | 'split' | 'percent' | 'choice', string>>
 const SHEET_QTY_ID = 'catering-sheet-qty'
 const SPLIT_LEFT_ID = 'catering-split-left'
 /** Minuter Leverans måste ligga fram i tiden när den är i dag (som servern). */
@@ -122,39 +125,39 @@ interface Split {
 }
 
 function check(form: Form, guests: number, minGuests: number, chosen: number, dates: { min: string; max: string },
-  split: Split, now: Date = new Date()): { field: FieldKey; message: string } | null {
-  const fail = (field: FieldKey, message: string) => ({ field, message })
-  if (!guests) return fail('guests', 'Fyll i antal gäster.')
-  if (guests < minGuests) return fail('guests', `Minst ${minGuests} gäster.`)
-  if (split.on && split.count === 0) return fail('split', 'Välj minst en rätt att fördela, eller stäng av Fördela mängden.')
-  if (chosen === 0) return fail(null, 'Välj minst ett paket eller en rätt.')
-  if (split.on && split.sum !== 100) return fail('percent', `Procenten ska bli 100 tillsammans. Nu är det ${split.sum} %.`)
-  if (!form.deliveryDate) return fail('deliveryDate', `Välj ett datum mellan ${formatDate(dates.min)} och ${formatDate(dates.max)}.`)
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(form.deliveryTime)) return fail('deliveryTime', 'Välj en tid.')
-  if (form.deliveryDate === firstDate(0, now)) {
+  split: Split, now: Date = new Date()): { field: FieldKey; message: string }[] {
+  const found: { field: FieldKey; message: string }[] = []
+  const fail = (field: FieldKey, message: string) => found.push({ field, message })
+  if (!guests) fail('guests', 'Fyll i antal gäster.')
+  else if (guests < minGuests) fail('guests', `Minst ${minGuests} gäster.`)
+  if (split.on && split.count === 0) fail('split', 'Välj minst en rätt att fördela, eller stäng av Fördela mängden.')
+  else if (chosen === 0) fail(null, 'Välj minst ett paket eller en rätt.')
+  else if (split.on && split.sum !== 100) fail('percent', `Procenten ska bli 100 tillsammans. Nu är det ${split.sum} %.`)
+  if (!form.deliveryDate) fail('deliveryDate', `Välj ett datum mellan ${formatDate(dates.min)} och ${formatDate(dates.max)}.`)
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(form.deliveryTime)) fail('deliveryTime', 'Välj en tid.')
+  else if (form.deliveryDate === firstDate(0, now)) {
     const [h, m] = form.deliveryTime.split(':').map(Number)
     if (h * 60 + m < stockholmMinutes(now) + MIN_MINUTES_AHEAD) {
-      return fail('deliveryTime', 'Välj en tid som är minst en timme fram i tiden.')
+      fail('deliveryTime', 'Välj en tid som är minst en timme fram i tiden.')
     }
   }
-  if (form.fulfilment === 'delivery' && !addressComplete(form)) {
-    const field = !form.street.trim() ? 'street' : !/^\d{3} ?\d{2}$/.test(form.postalCode.trim()) ? 'postalCode' : 'city'
-    return fail(field, 'Fyll i leveransadressen (gata, postnummer och ort).')
+  if (form.fulfilment === 'delivery') {
+    if (!form.street.trim()) fail('street', 'Fyll i gatuadressen.')
+    if (!/^\d{3} ?\d{2}$/.test(form.postalCode.trim())) fail('postalCode', 'Fyll i postnumret (fem siffror).')
+    if (!form.city.trim()) fail('city', 'Fyll i orten.')
   }
-  if (!form.equipmentReturn) return fail('equipmentReturn', 'Välj hur fat och utrustning lämnas tillbaka.')
-  if (!form.name.trim()) return fail('name', 'Fyll i ditt namn.')
-  if (!validEmail(form.email)) return fail('email', 'Fyll i en giltig e-postadress - offerten skickas dit.')
-  if (!normalizePhone(form.phone)) return fail('phone', 'Fyll i ett giltigt mobilnummer, t.ex. 070-123 45 67.')
+  if (!form.equipmentReturn) fail('equipmentReturn', 'Välj hur fat och utrustning lämnas tillbaka.')
+  if (!form.name.trim()) fail('name', 'Fyll i ditt namn.')
+  if (!validEmail(form.email)) fail('email', 'Fyll i en giltig e-postadress - offerten skickas dit.')
+  if (!normalizePhone(form.phone)) fail('phone', 'Fyll i ett giltigt mobilnummer, t.ex. 070-123 45 67.')
   if (form.customerType === 'company') {
-    if (!form.companyName.trim()) return fail('companyName', 'Fyll i företagets namn.')
-    if (!/^\d{6}-?\d{4}$/.test(form.orgNumber.trim())) return fail('orgNumber', 'Fyll i organisationsnummer (NNNNNN-NNNN).')
-    if (!form.signatoryName.trim() || !form.signatoryRole.trim()) {
-      return fail(form.signatoryName.trim() ? 'signatoryRole' : 'signatoryName', 'Fyll i vem som signerar för företaget och hens roll.')
-    }
-    if (!form.signatoryAuthority) return fail('signatoryAuthority', 'Bekräfta att den som signerar får teckna avtal för företaget.')
+    if (!form.companyName.trim()) fail('companyName', 'Fyll i företagets namn.')
+    if (!/^\d{6}-?\d{4}$/.test(form.orgNumber.trim())) fail('orgNumber', 'Fyll i organisationsnummer (NNNNNN-NNNN).')
+    if (!form.signatoryName.trim()) fail('signatoryName', 'Fyll i vem som signerar för företaget.')
+    if (!form.signatoryRole.trim()) fail('signatoryRole', 'Fyll i rollen för den som signerar.')
+    if (!form.signatoryAuthority) fail('signatoryAuthority', 'Bekräfta att den som signerar får teckna avtal för företaget.')
   }
-  if (!form.accept) return fail('accept', 'Godkänn villkoren för att skicka förfrågan.')
-  return null
+  return found
 }
 
 function Tags({ allergens, dietary }: { allergens?: string[]; dietary?: string[] }) {
@@ -181,6 +184,11 @@ function Tags({ allergens, dietary }: { allergens?: string[]; dietary?: string[]
  */
 export default function CateringPage() {
   const cartRef = useStickyCart<HTMLElement>()
+  const [cartEl, setCartEl] = useState<HTMLElement | null>(null)
+  const cart = useCallback((el: HTMLElement | null) => {
+    cartRef(el)
+    setCartEl(el)
+  }, [cartRef])
   const { config, location } = useSite()
   const navigate = useNavigate()
   const locationId = location.locationId
@@ -203,8 +211,11 @@ export default function CateringPage() {
   const [percents, setPercents] = useState<Record<string, number>>({})
   const [lastShare, setLastShare] = useState<string | null>(null)
   const [form, setForm] = useState<Form>(EMPTY)
+  /** Serverns fel (rutan ovanför knappen) och fältens fel (under fältet). */
   const [error, setError] = useState<string | null>(null)
-  const [badField, setBadField] = useState<FieldKey>(null)
+  const [errors, setErrors] = useState<Errors>({})
+  /** Paket vars antal följer antalet gäster tills gästen ändrar det. */
+  const [following, setFollowing] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const requestIds = useRequestId()
   const [quote, setQuote] = useState<Quote | null>(null)
@@ -242,17 +253,23 @@ export default function CateringPage() {
     }
   }, [locationId, attempt])
 
+  /** Felet försvinner när gästen rättar det. */
+  const clear = (...keys: (keyof Errors)[]) => {
+    setError(null)
+    setErrors((e) => (keys.some((k) => e[k]) ? Object.fromEntries(Object.entries(e).filter(([k]) => !keys.includes(k as keyof Errors))) : e))
+  }
   const set = <K extends keyof Form>(key: K, value: Form[K]) => {
     setForm((f) => ({ ...f, [key]: value }))
-    setError(null)
-    setBadField(null)
+    clear(key)
   }
   /** id, aria-invalid och aria-describedby för ett fält som kan vara fel. */
   const field = (key: keyof Form, hint?: string) => ({
     id: `catering-${key}`,
-    'aria-invalid': badField === key || undefined,
-    'aria-describedby': badField === key ? ERROR_ID : hint,
+    'aria-invalid': Boolean(errors[key]) || undefined,
+    'aria-describedby': errors[key] ? errorId(key) : hint,
   })
+  const fieldError = (key: keyof Errors) => errors[key]
+    ? <small className="field-hint error" id={errorId(key)}>{errors[key]}</small> : null
   const phone = info.phone ? formatPhoneNational(info.phone) : undefined
   const minGuests = settings?.minGuests ?? 1
   const guests = Number(form.guests) || 0
@@ -326,15 +343,32 @@ export default function CateringPage() {
 
   function setQty(id: string, value: number) {
     setQuantities((q) => ({ ...q, [id]: Math.max(0, Math.min(5000, Math.round(value) || 0)) }))
-    setError(null)
+    setFollowing((f) => (f.includes(id) ? f.filter((x) => x !== id) : f))
+    clear('choice')
+  }
+
+  /** Paketets minsta antal gäster. */
+  const packageMin = (id: string) => cateringMenu.packages.find((p) => `p:${p.packageId}` === id)?.minGuests || minGuests
+
+  /** Välj: paketet får antalet gäster (aldrig under minsta) och följer det tills gästen ändrar. */
+  function pickPackage(id: string) {
+    setQuantities((q) => ({ ...q, [id]: Math.max(guests, packageMin(id)) }))
+    setFollowing((f) => [...f, id])
+    if (!guests) set('guests', String(Math.max(minGuests, packageMin(id))))
+    clear('choice')
+  }
+
+  function setGuests(value: string) {
+    set('guests', value)
+    const n = Number(value) || 0
+    setQuantities((q) => ({ ...q, ...Object.fromEntries(following.map((id) => [id, Math.max(n, packageMin(id))])) }))
   }
 
   function setPercent(id: string, text: string) {
     const value = Math.min(100, Number(text.replace(/\D/g, '').slice(0, 3)) || 0)
     setPercents((p) => ({ ...p, [id]: value }))
     setLastShare(value > 0 ? id : null)
-    setError(null)
-    setBadField(null)
+    clear('percent', 'split', 'choice')
   }
 
   /** Brytaren: andelarna börjar från de portioner som redan är ifyllda, och tvärtom. */
@@ -356,8 +390,7 @@ export default function CateringPage() {
     }
     setSplit(on)
     setLastShare(null)
-    setError(null)
-    setBadField(null)
+    clear('percent', 'split', 'choice')
   }
 
   /** "Fördela resten": det som är kvar läggs på den senast ändrade rätten, annars den sista. */
@@ -366,14 +399,14 @@ export default function CateringPage() {
     const target = lastShare && percents[lastShare] > 0 ? lastShare : shareIds[shareIds.length - 1]
     if (left <= 0 || !target) return
     setPercents((p) => ({ ...p, [target]: (p[target] || 0) + left }))
-    setError(null)
-    setBadField(null)
+    clear('percent')
   }
 
-  /** Visa felet vid fältet: markera det och flytta fokus dit. */
-  function showAt(key: FieldKey, message: string) {
-    setError(message)
-    setBadField(key)
+  /** Markera fälten, skriv felet under vart och ett och flytta fokus till det första. */
+  function showAt(problems: { field: FieldKey; message: string }[]) {
+    setError(null)
+    setErrors(Object.fromEntries(problems.map((p) => [p.field ?? 'choice', p.message])))
+    const key = problems[0]?.field
     const id = key === 'percent' ? (shareIds[0] ? percentId(shareIds[0]) : 'catering-split') : key ? `catering-${key}` : null
     if (id) document.getElementById(id)?.focus()
   }
@@ -381,12 +414,14 @@ export default function CateringPage() {
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!settings) return
-    const problem = check(form, guests, minGuests, chosenCount, { min: minDate, max: maxDate },
+    const problems = check(form, guests, minGuests, chosenCount, { min: minDate, max: maxDate },
       { on: split, count: shareIds.length, sum: percentSum })
-    if (problem) {
-      showAt(problem.field, problem.message)
+    if (problems.length) {
+      showAt(problems)
       return
     }
+    setErrors({})
+    setError(null)
     if (!form.equipmentReturn || !quoteInput) return
     setBusy(true)
     const request = {
@@ -421,8 +456,10 @@ export default function CateringPage() {
       const key: FieldKey = at === 'split' || at === 'percent' ? (split ? 'percent' : null)
         : at === 'deliveryAddress' ? 'street'
           : at && at in EMPTY ? (at as keyof Form) : null
-      showAt(key && (key === 'percent' || document.getElementById(`catering-${key}`)) ? key : null,
-        err instanceof ApiError && err.message === 'changed_retry' ? RESEND_TEXT : errorMessage(err, phone))
+      const message = err instanceof ApiError && err.message === 'changed_retry' ? RESEND_TEXT : errorMessage(err, phone)
+      // Ett fält servern pekar ut får felet; allt annat står i rutan.
+      if (key && (key === 'percent' || document.getElementById(`catering-${key}`))) showAt([{ field: key, message }])
+      else setError(message)
     } finally {
       setBusy(false)
     }
@@ -463,7 +500,7 @@ export default function CateringPage() {
   /** Andel i procent för en rätt (Fördela mängden). */
   const percentInput = (id: string, name: string, inputId?: string) => {
     const own = inputId ?? percentId(id)
-    const bad = badField === 'percent'
+    const bad = Boolean(errors.percent)
     return (
       <span className="catering-percent">
         {!inputId && <label className="sr-only" htmlFor={own}>{`Andel för ${name} (%)`}</label>}
@@ -476,7 +513,7 @@ export default function CateringPage() {
           value={percents[id] || ''}
           placeholder="0"
           aria-invalid={bad || undefined}
-          aria-describedby={bad ? ERROR_ID : SPLIT_LEFT_ID}
+          aria-describedby={bad ? errorId('percent') : SPLIT_LEFT_ID}
           onClick={(e) => e.stopPropagation()}
           onChange={(e) => setPercent(id, e.target.value)}
         />
@@ -493,25 +530,49 @@ export default function CateringPage() {
       {split && estimated.get(id) ? `≈ ${estimated.get(id)} portioner` : ''}
     </span>
   )
-  /** Antal gäster för ett paket, med "Alla N" när det inte redan är alla. */
-  const packageQty = (id: string, name: string, inputId?: string) => (
-    <>
-      {qtyInput(id, `Gäster ${name}`, inputId)}
-      {guests > 0 && quantities[id] !== guests && (
-        <button
-          type="button"
-          className="link-button"
+  /** Antal gäster för ett paket: "Välj", sedan en stegare, och "Alla N" när det inte redan är alla. */
+  const packageQty = (id: string, name: string, inputId?: string) => {
+    const n = quantities[id] ?? 0
+    const min = packageMin(id)
+    if (!n) {
+      return (
+        <button type="button" id={inputId} className="btn-secondary catering-pick" aria-label={`Välj ${name}`}
           onClick={(e) => {
-            // Knappen försvinner när värdet blir alla; fokus stannar på fältet bredvid.
-            e.currentTarget.parentElement?.querySelector('input')?.focus()
-            setQty(id, guests)
-          }}
-        >
-          Alla {guests}
+            e.stopPropagation()
+            // Knappen blir en stegare: fokus stannar där gästen tryckte, på plus.
+            const box = e.currentTarget.parentElement
+            flushSync(() => pickPackage(id))
+            box?.querySelector<HTMLButtonElement>('.catering-stepper [data-more]')?.focus()
+          }}>
+          Välj
         </button>
-      )}
-    </>
-  )
+      )
+    }
+    return (
+      <span className="catering-stepper" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="btn-secondary" aria-label={n <= min ? `Ta bort ${name}` : `En gäst färre för ${name}`}
+          onClick={() => setQty(id, n <= min ? 0 : n - 1)}>−</button>
+        <input id={inputId} type="number" min={min} max={5000} inputMode="numeric" aria-label={inputId ? undefined : `Gäster ${name}`}
+          value={n} onChange={(e) => setQty(id, Number(e.target.value))}
+          onBlur={() => quantities[id] > 0 && quantities[id] < min && setQty(id, min)} />
+        <button type="button" data-more className="btn-secondary" aria-label={`En gäst till för ${name}`} onClick={() => setQty(id, n + 1)}>+</button>
+        {guests >= min && n !== guests && (
+          <button
+            type="button"
+            className="link-button"
+            onClick={(e) => {
+              // Knappen försvinner när värdet blir alla; fokus stannar på fältet bredvid.
+              e.currentTarget.parentElement?.querySelector('input')?.focus()
+              setQty(id, guests)
+              setFollowing((f) => [...f, id])
+            }}
+          >
+            Alla {guests}
+          </button>
+        )}
+      </span>
+    )
+  }
   const openButton = (id: string, name: string) => (
     <h3 className="dish-name" translate="no">
       <button type="button" className="dish-open" aria-haspopup="dialog" onClick={() => setSheet(id)}>{name}</button>
@@ -584,11 +645,14 @@ export default function CateringPage() {
         <div className="order-menu">
           <h2 className="catering-step-title">1. Antal gäster och meny</h2>
           <div className="booking-grid catering-guests">
-            <label className="booking-field">
-              Antal gäster
-              <input inputMode="numeric" value={form.guests} {...field('guests', 'catering-guest-hint')}
-                onChange={(e) => set('guests', e.target.value.replace(/\D/g, '').slice(0, 4))} />
-            </label>
+            <div className="catering-field">
+              <label className="booking-field">
+                Antal gäster
+                <input inputMode="numeric" value={form.guests} {...field('guests', 'catering-guest-hint')}
+                  onChange={(e) => setGuests(e.target.value.replace(/\D/g, '').slice(0, 4))} />
+              </label>
+              {fieldError('guests')}
+            </div>
           </div>
           <p className="order-hint" id="catering-guest-hint">
             Minst {minGuests} gäster
@@ -599,7 +663,7 @@ export default function CateringPage() {
           {cateringMenu.packages.length > 0 && (
             <section aria-label="Paket">
               <h2 className="menu-content-title">Paket</h2>
-              <p className="order-hint">Fyll i hur många gäster som ska ha paketet.</p>
+              <p className="order-hint">Välj paket. Ändra antalet om inte alla ska ha det.</p>
               <ul className="dish-list catering-dishes">
                 {cateringMenu.packages.map((p) => {
                   const id = `p:${p.packageId}`
@@ -622,21 +686,6 @@ export default function CateringPage() {
                 })}
               </ul>
             </section>
-          )}
-
-          {(cateringMenu.dishes.length > 0 || legacyMenu.length > 0) && (
-            <div className="catering-split">
-              <label className="catering-switch">
-                <input type="checkbox" role="switch" id="catering-split" checked={split}
-                  aria-invalid={badField === 'split' || undefined}
-                  aria-describedby={badField === 'split' ? ERROR_ID : 'catering-split-hint'}
-                  onChange={(e) => toggleSplit(e.target.checked)} />
-                <span>Fördela mängden (valfritt)</span>
-              </label>
-              <p className="order-hint" id="catering-split-hint">
-                Välj hur stor del av maten varje rätt ska vara. Annars väljer restaurangen.
-              </p>
-            </div>
           )}
 
           {cateringMenu.dishes.length > 0 && (
@@ -678,6 +727,22 @@ export default function CateringPage() {
             </section>
           ))}
 
+          {(split || shareIds.length > 1) && (
+            <div className="catering-split">
+              <label className="catering-switch">
+                <input type="checkbox" role="switch" id="catering-split" checked={split}
+                  aria-invalid={Boolean(errors.split) || undefined}
+                  aria-describedby={errors.split ? errorId('split') : 'catering-split-hint'}
+                  onChange={(e) => toggleSplit(e.target.checked)} />
+                <span>Fördela mängden (valfritt)</span>
+              </label>
+              <p className="order-hint" id="catering-split-hint">
+                Välj hur stor del av maten varje rätt ska vara. Annars väljer restaurangen.
+              </p>
+              {fieldError('split')}
+            </div>
+          )}
+
           {split && (
             <div className="catering-split-left">
               <p role="status" aria-live="polite" id={SPLIT_LEFT_ID}>
@@ -687,6 +752,7 @@ export default function CateringPage() {
                 onClick={fillRest}>
                 Fördela resten
               </button>
+              {fieldError('percent')}
             </div>
           )}
 
@@ -702,16 +768,22 @@ export default function CateringPage() {
               <legend>Leverans</legend>
               <p className="order-hint" id="catering-when-hint">När vill du ha maten?</p>
               <div className="booking-grid">
-                <label className="booking-field">
-                  Datum
-                  <DateInput min={minDate} max={maxDate}
-                    value={form.deliveryDate} {...field('deliveryDate')}
-                    onChange={(e) => set('deliveryDate', e.target.value)} />
-                </label>
-                <label className="booking-field">
-                  Tid
-                  <TimeInput value={form.deliveryTime} {...field('deliveryTime')} onChange={(e) => set('deliveryTime', e.target.value)} />
-                </label>
+                <div className="catering-field">
+                  <label className="booking-field">
+                    Datum
+                    <DateInput min={minDate} max={maxDate}
+                      value={form.deliveryDate} {...field('deliveryDate')}
+                      onChange={(e) => set('deliveryDate', e.target.value)} />
+                  </label>
+                  {fieldError('deliveryDate')}
+                </div>
+                <div className="catering-field">
+                  <label className="booking-field">
+                    Tid
+                    <TimeInput value={form.deliveryTime} {...field('deliveryTime')} onChange={(e) => set('deliveryTime', e.target.value)} />
+                  </label>
+                  {fieldError('deliveryTime')}
+                </div>
               </div>
               {quote?.earliestDate && (
                 <p className="order-hint">{`Tidigast ${new Date(`${quote.earliestDate}T12:00:00Z`).toLocaleDateString('sv-SE',
@@ -732,19 +804,28 @@ export default function CateringPage() {
             {form.fulfilment === 'delivery' && (
               <>
                 <div className="booking-grid">
-                  <label className="booking-field">
-                    Gatuadress
-                    <input autoComplete="street-address" value={form.street} {...field('street')} onChange={(e) => set('street', e.target.value)} />
-                  </label>
-                  <label className="booking-field">
-                    Postnummer
-                    <input autoComplete="postal-code" inputMode="numeric" value={form.postalCode} {...field('postalCode')}
-                      onChange={(e) => set('postalCode', e.target.value)} />
-                  </label>
-                  <label className="booking-field">
-                    Ort
-                    <input autoComplete="address-level2" value={form.city} {...field('city')} onChange={(e) => set('city', e.target.value)} />
-                  </label>
+                  <div className="catering-field">
+                    <label className="booking-field">
+                      Gatuadress
+                      <input autoComplete="street-address" value={form.street} {...field('street')} onChange={(e) => set('street', e.target.value)} />
+                    </label>
+                    {fieldError('street')}
+                  </div>
+                  <div className="catering-field">
+                    <label className="booking-field">
+                      Postnummer
+                      <input autoComplete="postal-code" inputMode="numeric" value={form.postalCode} {...field('postalCode')}
+                        onChange={(e) => set('postalCode', e.target.value)} />
+                    </label>
+                    {fieldError('postalCode')}
+                  </div>
+                  <div className="catering-field">
+                    <label className="booking-field">
+                      Ort
+                      <input autoComplete="address-level2" value={form.city} {...field('city')} onChange={(e) => set('city', e.target.value)} />
+                    </label>
+                    {fieldError('city')}
+                  </div>
                 </div>
                 <p className="order-hint">Leveranspriset räknas på vägavståndet från restaurangen.</p>
               </>
@@ -754,7 +835,7 @@ export default function CateringPage() {
               {(['cleaned', 'not_cleaned'] as const).map((v, i) => (
                 <label key={v} className={`booking-check${form.equipmentReturn === v ? ' on' : ''}`}>
                   <input type="radio" name="equipmentReturn" value={v} checked={form.equipmentReturn === v}
-                    {...(i === 0 ? field('equipmentReturn') : { 'aria-invalid': badField === 'equipmentReturn' || undefined })}
+                    {...(i === 0 ? field('equipmentReturn') : { 'aria-invalid': Boolean(errors.equipmentReturn) || undefined })}
                     onChange={() => set('equipmentReturn', v)} />
                   <span>
                     {v === 'cleaned' ? 'Rengjord utrustning (ingen extra kostnad)' : notCleanedLabel}
@@ -764,6 +845,7 @@ export default function CateringPage() {
                   </span>
                 </label>
               ))}
+              {fieldError('equipmentReturn')}
             </fieldset>
           </section>
 
@@ -789,46 +871,68 @@ export default function CateringPage() {
             <div className="booking-grid">
               {form.customerType === 'company' && (
                 <>
-                  <label className="booking-field">
-                    Företag
-                    <input autoComplete="organization" value={form.companyName} {...field('companyName')} onChange={(e) => set('companyName', e.target.value)} />
-                  </label>
-                  <label className="booking-field">
-                    Organisationsnummer
-                    <input placeholder="556677-8899" value={form.orgNumber} {...field('orgNumber')} onChange={(e) => set('orgNumber', e.target.value)} />
-                  </label>
+                  <div className="catering-field">
+                    <label className="booking-field">
+                      Företag
+                      <input autoComplete="organization" value={form.companyName} {...field('companyName')} onChange={(e) => set('companyName', e.target.value)} />
+                    </label>
+                    {fieldError('companyName')}
+                  </div>
+                  <div className="catering-field">
+                    <label className="booking-field">
+                      Organisationsnummer
+                      <input placeholder="556677-8899" value={form.orgNumber} {...field('orgNumber')} onChange={(e) => set('orgNumber', e.target.value)} />
+                    </label>
+                    {fieldError('orgNumber')}
+                  </div>
                   <label className="booking-field">
                     Fakturareferens (valfritt)
                     <input value={form.invoiceReference} onChange={(e) => set('invoiceReference', e.target.value)} />
                   </label>
-                  <label className="booking-field">
-                    Den som signerar
-                    <input autoComplete="name" value={form.signatoryName} {...field('signatoryName')} onChange={(e) => set('signatoryName', e.target.value)} />
-                  </label>
-                  <label className="booking-field">
-                    Roll (t.ex. VD, inköpare)
-                    <input autoComplete="organization-title" value={form.signatoryRole} {...field('signatoryRole')}
-                      onChange={(e) => set('signatoryRole', e.target.value)} />
-                  </label>
+                  <div className="catering-field">
+                    <label className="booking-field">
+                      Den som signerar
+                      <input autoComplete="name" value={form.signatoryName} {...field('signatoryName')} onChange={(e) => set('signatoryName', e.target.value)} />
+                    </label>
+                    {fieldError('signatoryName')}
+                  </div>
+                  <div className="catering-field">
+                    <label className="booking-field">
+                      Roll (t.ex. VD, inköpare)
+                      <input autoComplete="organization-title" value={form.signatoryRole} {...field('signatoryRole')}
+                        onChange={(e) => set('signatoryRole', e.target.value)} />
+                    </label>
+                    {fieldError('signatoryRole')}
+                  </div>
                   <label className="booking-check booking-field--wide">
                     <input type="checkbox" checked={form.signatoryAuthority} {...field('signatoryAuthority')}
                       onChange={(e) => set('signatoryAuthority', e.target.checked)} />
                     <span>Jag intygar att den som signerar har rätt att teckna avtal för företaget.</span>
                   </label>
+                  {fieldError('signatoryAuthority')}
                 </>
               )}
-              <label className="booking-field">
-                {form.customerType === 'company' ? 'Kontaktperson' : 'Namn'}
-                <input autoComplete="name" value={form.name} {...field('name')} onChange={(e) => set('name', e.target.value)} />
-              </label>
-              <label className="booking-field">
-                E-post
-                <input type="email" autoComplete="email" value={form.email} {...field('email')} onChange={(e) => set('email', e.target.value)} />
-              </label>
-              <label className="booking-field">
-                Mobilnummer
-                <PhoneInput value={form.phone} {...field('phone')} onChange={(v) => set('phone', v)} />
-              </label>
+              <div className="catering-field">
+                <label className="booking-field">
+                  {form.customerType === 'company' ? 'Kontaktperson' : 'Namn'}
+                  <input autoComplete="name" value={form.name} {...field('name')} onChange={(e) => set('name', e.target.value)} />
+                    </label>
+                {fieldError('name')}
+              </div>
+              <div className="catering-field">
+                <label className="booking-field">
+                  E-post
+                  <input type="email" autoComplete="email" value={form.email} {...field('email')} onChange={(e) => set('email', e.target.value)} />
+                    </label>
+                {fieldError('email')}
+              </div>
+              <div className="catering-field">
+                <label className="booking-field">
+                  Mobilnummer
+                  <PhoneInput value={form.phone} {...field('phone')} onChange={(v) => set('phone', v)} />
+                    </label>
+                {fieldError('phone')}
+              </div>
               <label className="booking-field booking-field--wide">
                 Önskemål, allergier, servering (valfritt)
                 <textarea rows={3} maxLength={1000} value={form.notes} onChange={(e) => set('notes', e.target.value)} />
@@ -839,7 +943,7 @@ export default function CateringPage() {
           )}
         </div>
 
-        <aside className="order-cart" ref={cartRef} aria-label="Kalkyl" aria-busy={quoting}>
+        <aside className="order-cart" ref={cart} aria-label="Kalkyl" aria-busy={quoting}>
           <h2>Kalkyl{guests > 0 && ` · ${guests} gäster`}</h2>
           {!quote ? (
             <p className="cart-empty" role="status">
@@ -853,8 +957,9 @@ export default function CateringPage() {
               <CateringLines lines={quote.lines} stale={quoting} />
               <CateringTotals totals={quote} estimate
                 delivery={form.fulfilment === 'delivery' ? {
-                  label: `Leveransavgift${quote.distanceKm != null ? ` (${String(quote.distanceKm).replace('.', ',')} km)` : ''}`,
-                  value: quote.deliveryFeeManual ? (address ? 'Sätts i offerten' : 'Ange adress') : kronor(quote.deliveryFee),
+                  label: !address ? 'Leverans räknas på adressen'
+                    : `Leveransavgift${quote.distanceKm != null ? ` (${String(quote.distanceKm).replace('.', ',')} km)` : ''}`,
+                  value: !address ? '' : quote.deliveryFeeManual ? 'Sätts i offerten' : kronor(quote.deliveryFee),
                 } : null} />
               {quoteError && <p className="notice error" role="alert">{quoteError}</p>}
             </>
@@ -865,18 +970,21 @@ export default function CateringPage() {
             </p>
           )}
           <p className="cart-note catering-estimate">Uppskattat pris, bindande först när offerten signerats.</p>
-          <label className="booking-check">
-            <input type="checkbox" checked={form.accept} {...field('accept')} onChange={(e) => set('accept', e.target.checked)} />
-            <span>Jag godkänner att restaurangen kontaktar mig om förfrågan.</span>
-          </label>
           <MarketingConsent value={form.consent} onChange={(v) => set('consent', v)} />
           <GuestDataNotice kind="catering" />
+          {fieldError('choice')}
           {error && <p className="notice error" role="alert" id={ERROR_ID}>{error}</p>}
           <button type="submit" className={`btn-primary${busy ? ' is-busy' : ''}`} disabled={busy || chosenCount === 0}>
             {busy ? <><span className="spinner" aria-hidden="true" />Skickar förfrågan…</> : 'Skicka förfrågan'}
           </button>
         </aside>
       </form>
+      {quote && (
+        <StickyBar targets={[cartEl]} max={1073}>
+          <p><strong>{`${quote.guests} gäster · ca ${kronor(quote.total)}`}</strong></p>
+          <button type="button" className="btn-primary" onClick={() => glideTo(cartEl)}>Till förfrågan</button>
+        </StickyBar>
+      )}
       {renderSheet()}
     </>
   )

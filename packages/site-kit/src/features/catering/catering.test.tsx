@@ -278,17 +278,16 @@ describe('CateringPage', () => {
     await user.click(screen.getByRole('radio', { name: 'Rengjord utrustning (ingen extra kostnad)' }))
 
     await user.click(within(cart).getByRole('button', { name: 'Skicka förfrågan' }))
-    expect(await within(cart).findByRole('alert')).toHaveTextContent('Fyll i ditt namn.')
+    expect(await screen.findByText('Fyll i ditt namn.')).toBeInTheDocument()
     const nameInput = screen.getByLabelText('Namn')
     expect(nameInput).toHaveAttribute('aria-invalid', 'true')
-    expect(nameInput).toHaveAttribute('aria-describedby', 'catering-error')
+    expect(nameInput).toHaveAttribute('aria-describedby', expect.stringMatching(/^catering-error-/))
     expect(nameInput).toHaveFocus()
     expect(document.querySelector('[data-max]')).toHaveAttribute('data-max', firstDate(365))
     await user.type(nameInput, 'Anna Andersson')
     expect(nameInput).not.toHaveAttribute('aria-invalid')
     await user.type(screen.getByLabelText('E-post'), 'anna@example.se')
     await user.type(screen.getByLabelText('Mobilnummer'), '070-123 45 67')
-    await user.click(within(cart).getByRole('checkbox', { name: /kontaktar mig/ }))
     await user.click(within(cart).getByRole('button', { name: 'Skicka förfrågan' }))
     expect(api.createRequest).toHaveBeenCalledWith('loc-1', expect.objectContaining({
       guests: 30, items: [{ menuItemId: 'm1', quantity: 30 }], customerType: 'private', fulfilment: 'pickup',
@@ -314,10 +313,10 @@ describe('CateringPage', () => {
     await user.type(date, `${d}/${m}/${y}`)
     const cart = screen.getByRole('complementary', { name: 'Kalkyl' })
     await user.click(within(cart).getByRole('button', { name: 'Skicka förfrågan' }))
-    expect(await within(cart).findByRole('alert')).toHaveTextContent(
-      `Välj ett datum mellan ${formatDate(firstDate(SETTINGS.advanceDays))} och ${formatDate(firstDate(365))}.`)
+    expect(await screen.findByText(
+      `Välj ett datum mellan ${formatDate(firstDate(SETTINGS.advanceDays))} och ${formatDate(firstDate(365))}.`)).toBeInTheDocument()
     expect(date).toHaveFocus()
-    expect(date).toHaveAttribute('aria-describedby', 'catering-error')
+    expect(date).toHaveAttribute('aria-describedby', expect.stringMatching(/^catering-error-/))
   })
 
   it('offers the catering packages per guest and asks a company for its signatory', async () => {
@@ -335,8 +334,8 @@ describe('CateringPage', () => {
     await user.type(await screen.findByLabelText('Antal gäster'), '40')
     expect(screen.getAllByText('Innehåller mjölk')).toHaveLength(2)
     expect(screen.getByText('Glutenfri')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Alla 40' }))
-    expect(screen.getByLabelText('Gäster Buffé Roma')).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: 'Välj Buffé Roma' }))
+    expect(screen.getByLabelText('Gäster Buffé Roma')).toHaveValue(40)
     const cart = screen.getByRole('complementary', { name: 'Kalkyl' })
     expect(await within(cart).findByText('Buffé Roma')).toBeInTheDocument()
     expect(within(cart).getByText('40 gäster')).toBeInTheDocument()
@@ -355,13 +354,12 @@ describe('CateringPage', () => {
     await user.type(screen.getByLabelText('Kontaktperson'), 'Anna Andersson')
     await user.type(screen.getByLabelText('E-post'), 'anna@example.se')
     await user.type(screen.getByLabelText('Mobilnummer'), '070-123 45 67')
-    await user.click(within(cart).getByRole('checkbox', { name: /kontaktar mig/ }))
     await user.click(within(cart).getByRole('button', { name: 'Skicka förfrågan' }))
-    expect(await within(cart).findByRole('alert')).toHaveTextContent('Fyll i vem som signerar')
+    expect(await screen.findByText('Fyll i vem som signerar för företaget.')).toBeInTheDocument()
     await user.type(screen.getByLabelText('Den som signerar'), 'Karl Ek')
     await user.type(screen.getByLabelText(/^Roll/), 'VD')
     await user.click(within(cart).getByRole('button', { name: 'Skicka förfrågan' }))
-    expect(await within(cart).findByRole('alert')).toHaveTextContent('Bekräfta att den som signerar')
+    expect(await screen.findByText('Bekräfta att den som signerar får teckna avtal för företaget.')).toBeInTheDocument()
     await user.click(screen.getByRole('checkbox', { name: /rätt att teckna avtal/ }))
     await user.click(within(cart).getByRole('button', { name: 'Skicka förfrågan' }))
     expect(api.createRequest).toHaveBeenCalledWith('loc-1', expect.objectContaining({
@@ -385,7 +383,6 @@ describe('CateringPage', () => {
     await user.type(screen.getByLabelText('E-post'), 'anna@example.se')
     await user.type(screen.getByLabelText('Mobilnummer'), '070-123 45 67')
     const cart = screen.getByRole('complementary', { name: 'Kalkyl' })
-    await user.click(within(cart).getByRole('checkbox', { name: /kontaktar mig/ }))
     const send = () => user.click(within(cart).getByRole('button', { name: 'Skicka förfrågan' }))
     const ids = () => api.createRequest.mock.calls.map((call) => (call[1] as { requestId: string }).requestId)
 
@@ -518,12 +515,48 @@ describe('CateringPage dishes like the menu', () => {
     const sheet = screen.getByRole('dialog', { name: 'Buffé' })
     expect(sheet).not.toHaveTextContent(/kr/)
     expect(within(sheet).getByText(/Från 20 gäster/)).toBeInTheDocument()
+    await user.click(within(sheet).getByRole('button', { name: 'Välj Buffé' }))
+    // Välj tar antalet gäster; Alla 30 kommer tillbaka när gästen ändrar.
+    await user.click(within(sheet).getByRole('button', { name: 'En gäst färre för Buffé' }))
     await user.click(within(sheet).getByRole('button', { name: 'Alla 30' }))
     expect(within(sheet).getByLabelText('Gäster')).toHaveValue(30)
     expect(within(sheet).queryByRole('button', { name: 'Alla 30' })).toBeNull()
     expect(within(sheet).getByLabelText('Gäster')).toHaveFocus()
     await user.keyboard('{Escape}')
     expect(screen.getByLabelText('Gäster Buffé')).toHaveValue(30)
+  })
+
+  it('a chosen package follows the guest count until edited, never under its minimum', async () => {
+    const user = userEvent.setup()
+    api.getCateringMenu.mockResolvedValue({ dishes: [], packages: [{ packageId: 'p1', name: 'Buffé', dishIds: [], minGuests: 20 }] })
+    renderCalculator()
+    await user.click(await screen.findByRole('button', { name: 'Välj Buffé' }))
+    const guests = screen.getByLabelText('Antal gäster')
+    expect(guests).toHaveValue('20')
+    await user.clear(guests)
+    await user.type(guests, '45')
+    expect(screen.getByLabelText('Gäster Buffé')).toHaveValue(45)
+    await user.clear(guests)
+    await user.type(guests, '5')
+    expect(screen.getByLabelText('Gäster Buffé')).toHaveValue(20)
+    await user.click(screen.getByRole('button', { name: 'En gäst till för Buffé' }))
+    await user.clear(guests)
+    await user.type(guests, '50')
+    expect(screen.getByLabelText('Gäster Buffé')).toHaveValue(21)
+  })
+
+  it('says delivery is priced from the address instead of 0 kr', async () => {
+    const user = userEvent.setup()
+    api.getSettings.mockResolvedValue({ ...SETTINGS, delivery: true })
+    api.getCateringMenu.mockResolvedValue({ dishes: [DISH], packages: [] })
+    api.getQuote.mockResolvedValue({ ...QUOTE, deliveryFee: 0, deliveryFeeManual: false })
+    renderCalculator()
+    await user.type(await screen.findByLabelText('Antal gäster'), '30')
+    await user.type(screen.getByLabelText('Portioner Kycklingspett'), '30')
+    const cart = screen.getByRole('complementary', { name: 'Kalkyl' })
+    expect(await within(cart).findByText('Leverans räknas på adressen')).toBeInTheDocument()
+    expect(within(cart).queryByText('0 kr')).toBeNull()
+    expect(screen.queryByRole('switch')).toBeNull()
   })
 
   it('a tap on the quantity field does not open the sheet', async () => {
@@ -1058,7 +1091,7 @@ describe('CateringRequestPage', () => {
     expect(await screen.findByText('Rengöringsavgift om utrustningen lämnas tillbaka orengjord: 3 bleck x 99 kr'))
       .toBeInTheDocument()
     expect(screen.getByText('297 kr')).toBeInTheDocument()
-    expect(screen.getByText('1 647 kr')).toBeInTheDocument()
+    expect(screen.getAllByText('1 647 kr')).toHaveLength(2)
   })
 
   it('an older offer with a fixed cleaning fee keeps its plain line', async () => {
@@ -1234,7 +1267,7 @@ describe('CateringPage v2: no dish prices, Leverans, Fördela mängden', () => {
     await user.type(time, '11:30')
     const cart = screen.getByRole('complementary', { name: 'Kalkyl' })
     await user.click(within(cart).getByRole('button', { name: 'Skicka förfrågan' }))
-    expect(await within(cart).findByRole('alert')).toHaveTextContent('Välj en tid som är minst en timme fram i tiden.')
+    expect(await screen.findByText('Välj en tid som är minst en timme fram i tiden.')).toBeInTheDocument()
     expect(time).toHaveFocus()
     expect(time).toHaveAttribute('aria-invalid', 'true')
   })
@@ -1250,9 +1283,8 @@ describe('CateringPage v2: no dish prices, Leverans, Fördela mängden', () => {
     await user.type(screen.getByLabelText('E-post'), 'anna@example.se')
     await user.type(screen.getByLabelText('Mobilnummer'), '070-123 45 67')
     const cart = screen.getByRole('complementary', { name: 'Kalkyl' })
-    await user.click(within(cart).getByRole('checkbox', { name: /kontaktar mig/ }))
     await user.click(within(cart).getByRole('button', { name: 'Skicka förfrågan' }))
-    expect(await within(cart).findByRole('alert')).toHaveTextContent('Välj en tid som är minst en timme fram i tiden.')
+    expect(await screen.findByText('Välj en tid som är minst en timme fram i tiden.')).toBeInTheDocument()
     expect(screen.getByLabelText('Tid')).toHaveFocus()
   })
 
@@ -1261,13 +1293,19 @@ describe('CateringPage v2: no dish prices, Leverans, Fördela mängden', () => {
     api.createRequest.mockResolvedValue({ requestId: 'req-9', locationId: 'loc-1', token: 'tok-9' })
     renderCalculator()
     await user.type(await screen.findByLabelText('Antal gäster'), '50')
+    // Brytaren kommer först när två rätter är valda.
+    await user.type(screen.getByLabelText('Portioner Oxfilé'), '1')
+    expect(screen.queryByRole('switch')).toBeNull()
+    await user.type(screen.getByLabelText('Portioner Sallad'), '1')
     const toggle = screen.getByRole('switch', { name: 'Fördela mängden (valfritt)' })
     expect(toggle).not.toBeChecked()
     expect(screen.queryByLabelText('Andel för Oxfilé (%)')).toBeNull()
     await user.click(toggle)
     const ox = screen.getByLabelText('Andel för Oxfilé (%)')
     expect(ox).toHaveAttribute('inputmode', 'numeric')
+    await user.clear(ox)
     await user.type(ox, '40')
+    await user.clear(screen.getByLabelText('Andel för Sallad (%)'))
     await user.type(screen.getByLabelText('Andel för Sallad (%)'), '20')
     const left = screen.getByText('Kvar att fördela: 40 %')
     expect(left).toHaveAttribute('aria-live', 'polite')
@@ -1276,10 +1314,10 @@ describe('CateringPage v2: no dish prices, Leverans, Fördela mängden', () => {
 
     // Fel summa: felet vid procentrutorna, fokus på den första.
     await user.click(within(cart).getByRole('button', { name: 'Skicka förfrågan' }))
-    expect(await within(cart).findByRole('alert')).toHaveTextContent('Procenten ska bli 100 tillsammans. Nu är det 60 %.')
+    expect(await screen.findByText('Procenten ska bli 100 tillsammans. Nu är det 60 %.')).toBeInTheDocument()
     expect(ox).toHaveFocus()
     expect(ox).toHaveAttribute('aria-invalid', 'true')
-    expect(ox).toHaveAttribute('aria-describedby', 'catering-error')
+    expect(ox).toHaveAttribute('aria-describedby', expect.stringMatching(/^catering-error-/))
 
     await user.type(screen.getByLabelText('Andel för Potatissallad (%)'), '30')
     await user.click(screen.getByRole('button', { name: 'Fördela resten' }))
@@ -1298,7 +1336,6 @@ describe('CateringPage v2: no dish prices, Leverans, Fördela mängden', () => {
     await user.type(screen.getByLabelText('Namn'), 'Anna Andersson')
     await user.type(screen.getByLabelText('E-post'), 'anna@example.se')
     await user.type(screen.getByLabelText('Mobilnummer'), '070-123 45 67')
-    await user.click(within(cart).getByRole('checkbox', { name: /kontaktar mig/ }))
     await user.click(within(cart).getByRole('button', { name: 'Skicka förfrågan' }))
     const sent = api.createRequest.mock.calls[0][1]
     expect(sent).toMatchObject({ split: true, deliveryTime: '12:00' })
@@ -1324,19 +1361,19 @@ describe('CateringPage v2: no dish prices, Leverans, Fördela mängden', () => {
 describe('CateringRequestPage v2: three dates, three totals, customer signs first', () => {
   const cf = (extra: Partial<GuestRequest> = {}) => guest({ signOrder: 'customer_first', ...extra })
 
-  it('shows the three dates as three different things, and the three totals', async () => {
+  it('the white receipt has the total, the delivery, the signing day and the payment, above the three sums', async () => {
     api.getRequest.mockResolvedValue(cf({ offer: { ...guest().offer!, validUntil: '2026-11-13' } }))
     renderGuest()
-    const dates = await screen.findByRole('region', { name: 'Datum' })
-    expect(within(dates).getByRole('heading', { name: 'Leverans' })).toBeInTheDocument()
-    expect(within(dates).getByText('fre 20 nov kl 12:00')).toBeInTheDocument()
-    expect(within(dates).getByRole('heading', { name: 'Sista dag att signera' })).toBeInTheDocument()
-    expect(within(dates).getByText('13 nov 2026')).toBeInTheDocument()
-    expect(within(dates).getByRole('heading', { name: 'Betalning' })).toBeInTheDocument()
-    expect(within(dates).queryByText(/Fakturan/)).toBeNull()
+    const receipt = await screen.findByRole('region', { name: 'Offerten i korthet' })
+    expect(within(receipt).getByText('Totalt inkl. moms')).toBeInTheDocument()
+    expect(within(receipt).getByText('Hämtas fre 20 nov 12:00')).toBeInTheDocument()
+    expect(within(receipt).getByText('Signera senast 13 nov')).toBeInTheDocument()
+    expect(within(receipt).getByText('Betalas här på sidan när båda har signerat')).toBeInTheDocument()
+    expect(within(receipt).queryByText(/Faktura/)).toBeNull()
+    expect(within(receipt).getByRole('button', { name: 'Till signering' })).toBeInTheDocument()
     expect(screen.getByText('Pris exkl. moms')).toBeInTheDocument()
     expect(screen.getByText('Moms')).toBeInTheDocument()
-    expect(screen.getByText('Totalt inkl. moms')).toBeInTheDocument()
+    expect(screen.getAllByText('Totalt inkl. moms')).toHaveLength(2)
     expect(screen.getByText('30 portioner')).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent(/Gäller till och med|per portion|à-pris/i)
   })
@@ -1345,10 +1382,9 @@ describe('CateringRequestPage v2: three dates, three totals, customer signs firs
     api.getRequest.mockResolvedValue(cf({ customerType: 'company', companyName: 'Acme AB', invoiceDueDate: '2026-12-20',
       offer: { ...guest().offer!, invoiceDueDate: '2026-12-20' } }))
     renderGuest()
-    const dates = await screen.findByRole('region', { name: 'Datum' })
-    expect(within(dates).getByRole('heading', { name: 'Fakturan ska vara betald senast' })).toBeInTheDocument()
-    expect(within(dates).getByText('20 dec 2026')).toBeInTheDocument()
-    expect(within(dates).getByRole('heading', { name: 'Sista dag att signera' })).toBeInTheDocument()
+    const receipt = await screen.findByRole('region', { name: 'Offerten i korthet' })
+    expect(within(receipt).getByText('Faktura, betalas senast 20 dec 2026')).toBeInTheDocument()
+    expect(within(receipt).getByText(/^Signera senast/)).toBeInTheDocument()
   })
 
   it('customer first: the guest signs now, with no wait for the restaurant', async () => {
@@ -1366,7 +1402,7 @@ describe('CateringRequestPage v2: three dates, three totals, customer signs firs
     renderGuest()
     expect(await screen.findByText('Du har signerat. Nu signerar restaurangen.')).toBeInTheDocument()
     expect(screen.getByText(/Du får ett mejl när avtalet är klart/)).toBeInTheDocument()
-    expect(within(screen.getByRole('region', { name: 'Datum' })).getByText('Du har signerat.')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Offerten i korthet' })).getByText('Du har signerat.')).toBeInTheDocument()
     for (const name of ['Signera med BankID', 'Be om ändringar', 'Avböj offerten', /^Betala/]) {
       expect(screen.queryByRole('button', { name })).toBeNull()
     }
@@ -1378,7 +1414,7 @@ describe('CateringRequestPage v2: three dates, three totals, customer signs firs
       payBy: '2026-11-19' }))
     const { unmount } = renderGuest()
     expect(await screen.findByText('Båda har signerat. Betala här för att bekräfta beställningen.')).toBeInTheDocument()
-    expect(screen.getByText('Betala senast 19 nov 2026.')).toBeInTheDocument()
+    expect(screen.getByText('Betala senast 19 nov 2026')).toBeInTheDocument()
     unmount()
     api.getRequest.mockResolvedValue(cf({ status: 'signed', canSign: false, customerType: 'company', customerSigned: true }))
     renderGuest()
