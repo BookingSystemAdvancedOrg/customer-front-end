@@ -126,10 +126,9 @@ describe('feature routes (gift cards, queue)', () => {
     expect(await screen.findByRole('heading', { name: 'Saldo på presentkort' })).toBeInTheDocument()
   })
 
-  it('routes the queue only when the location takes queue sign-ups on the site', async () => {
+  it('routes the queue whenever the plan has it: the SMS link works without sign-ups from the site', async () => {
     renderAt('/ko', { features: ALL_ON })
-    await screen.findByRole('link', { name: 'Testkrogen - startsida' })
-    expect(screen.queryByRole('heading', { name: 'Kö' })).not.toBeInTheDocument()
+    expect(await screen.findByText(/har ingen kö via hemsidan/)).toBeInTheDocument()
     cleanup()
     renderAt('/ko', { features: ALL_ON }, true)
     expect(await screen.findByRole('heading', { name: 'Kö' })).toBeInTheDocument()

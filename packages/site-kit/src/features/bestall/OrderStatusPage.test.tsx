@@ -249,6 +249,35 @@ describe('OrderStatusPage', () => {
     expect(screen.queryByText(/via Swish/)).toBeNull()
   })
 
+  it.each([
+    [{ refundedOre: 5000 }, 'Restaurangen har betalat tillbaka 50 kr till ditt kort inom några bankdagar.'],
+    [{ giftCard: { last4: 'K7QM', debitedOre: 10000, refundedOre: 4000 } }, 'Restaurangen har betalat tillbaka 40 kr till ditt presentkort ****K7QM.'],
+    [{ refundedOre: 15000, giftCard: { last4: 'K7QM', debitedOre: 10000, refundedOre: 4000 } },
+      'Restaurangen har betalat tillbaka 190 kr: 40 kr till ditt presentkort ****K7QM och 150 kr till ditt kort inom några bankdagar.'],
+  ])('an order refunded after pickup says what went back and where: %j', async (extra, text) => {
+    statuses = [order({ status: 'completed', paymentStatus: 'partly_refunded', paidWith: { method: 'card' }, ...extra })]
+    renderAt('#tok')
+    expect(await screen.findByText(text)).toBeInTheDocument()
+  })
+
+  it('an order that is not refunded says nothing about it', async () => {
+    statuses = [order({ status: 'completed', paymentStatus: 'paid', giftCard: { last4: 'K7QM', debitedOre: 10000 } })]
+    renderAt('#tok')
+    expect(await screen.findByText('Presentkort ****K7QM')).toBeInTheDocument()
+    expect(screen.queryByText(/betala(t|r|s) tillbaka/)).toBeNull()
+  })
+
+  it('a late payment that went back says the amount; one the restaurant paid by hand says so', async () => {
+    statuses = [order({ status: 'confirmed', paymentStatus: 'refunded', paidLate: true, refundedOre: 25000, paidWith: { method: 'swish' } })]
+    const view = renderAt('#tok')
+    expect(await screen.findByText(/maten lagas inte/)).toHaveTextContent(
+      'Restaurangen har betalat tillbaka 250 kr via Swish, oftast inom några minuter.')
+    view.unmount()
+    statuses = [order({ status: 'confirmed', paymentStatus: 'refunded', paidLate: true, refundIssue: true, refundHandled: true })]
+    renderAt('#tok')
+    expect(await screen.findByText('Återbetalningen gick inte fram, så restaurangen har betalat tillbaka på annat sätt.')).toBeInTheDocument()
+  })
+
   it('without any token it asks for the link', () => {
     renderAt()
     expect(screen.getByRole('alert')).toHaveTextContent('Länken är ofullständig')
@@ -395,5 +424,34 @@ describe('OrderStatusPage for pickup later the same day', () => {
     renderAt('#tok')
     expect(await screen.findByText(/^Klar ca/)).toHaveTextContent('18:30')
     expect(screen.queryByText(/^Hämtas/)).toBeNull()
+  })
+})
+
+describe('OrderStatusPage and the cart', () => {
+  const unpaid = (orderId: string) => JSON.stringify({ requestId: 'r', orderId, statusToken: 't' })
+
+  beforeEach(() => {
+    sessionStorage.setItem(`order-token:${ID}`, 'tok')
+    sessionStorage.setItem('order-cart:loc-1', '{"pizza":1}')
+    statuses = [order({ paymentStatus: 'paid' })]
+  })
+
+  it('empties the cart when the order that was paid is the one the tab is waiting for', async () => {
+    sessionStorage.setItem('order-unpaid:loc-1', unpaid(ID))
+    renderAt()
+    await screen.findByRole('heading', { name: 'Mottagen' })
+    await waitFor(() => expect(sessionStorage.getItem('order-cart:loc-1')).toBeNull())
+    expect(sessionStorage.getItem('order-unpaid:loc-1')).toBeNull()
+  })
+
+  it.each([
+    ['a newer unpaid order', unpaid('n'.repeat(32))],
+    ['no order placed yet', null],
+  ])('keeps a new cart when an older paid order is opened: %s', async (_case, stored) => {
+    if (stored) sessionStorage.setItem('order-unpaid:loc-1', stored)
+    renderAt()
+    await screen.findByRole('heading', { name: 'Mottagen' })
+    expect(sessionStorage.getItem('order-cart:loc-1')).toBe('{"pizza":1}')
+    expect(sessionStorage.getItem('order-unpaid:loc-1')).toBe(stored)
   })
 })

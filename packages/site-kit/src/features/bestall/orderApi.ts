@@ -35,7 +35,8 @@ export type OrderMode = 'pickup' | 'table'
 
 export interface OrderingState {
   open: boolean
-  reason?: 'disabled' | 'no_payments' | 'paused' | 'closed'
+  /** full: så snart som möjligt har så många beställningar som köket tar; pickupTimes har de lediga tiderna. */
+  reason?: 'disabled' | 'no_payments' | 'paused' | 'closed' | 'full'
   pickup?: boolean
   prepMinutes?: number
   closesAt?: string
@@ -56,7 +57,8 @@ export interface OrderRequest {
   notes?: string
   /** Vald hämtningstid senare i dag, en av pickupTimes. Utelämnad = så snart som möjligt. */
   pickupAt?: string
-  language: 'sv'
+  /** SMS och mejl om beställningen (API:t har bara de två). */
+  language: 'sv' | 'en'
   acceptTerms: true
   /** Välkomsterbjudandets kod (ABCD-EFGH). */
   discountCode?: string
@@ -97,7 +99,7 @@ export interface GuestOrder {
   locationId: string
   number?: number
   status: 'pending_payment' | 'confirmed' | 'preparing' | 'ready' | 'completed' | 'cancelled' | 'failed'
-  paymentStatus?: 'processing' | 'paid' | 'failed' | 'refunded'
+  paymentStatus?: 'processing' | 'paid' | 'failed' | 'partly_refunded' | 'refunded'
   mode: OrderMode
   tableLabel?: string
   lines: {
@@ -126,10 +128,28 @@ export interface GuestOrder {
   giftCard?: { last4?: string; debitedOre?: number; refundedOre?: number }
   /** En återbetalning kom tillbaka till restaurangen (Swish nekade): restaurangen betalar tillbaka på annat sätt. */
   refundIssue?: boolean
+  /** Med refundIssue: restaurangen säger att den har betalat. */
+  refundHandled?: boolean
+  /** Återbetalt samma väg som gästen betalade (öre), utan presentkortets del. Äldre API skickar den inte. */
+  refundedOre?: number
   /** Obetald och betalningen är fortfarande öppen hos Stripe: gästen kan betala samma beställning här. */
   payment?: { clientSecret: string; stripeAccount: string; chargedAmount?: number }
   /** Betalningen kom in efter beställningens dag: maten lagas inte och restaurangen betalar tillbaka. */
   paidLate?: boolean
+}
+
+/**
+ * Det läget betyder för gästen: tiderna som går att välja, tiden som gäller
+ * ('' = så snart som möjligt) och om det alls går att beställa. En flik som
+ * stått öppen över natten behåller klockslaget gästen valde.
+ */
+export function pickupState(ordering: OrderingState | null, wantedAt: string, timeZone?: string | null) {
+  const open = Boolean(ordering?.open && ordering.pickup)
+  const times = (ordering?.pickup && ordering.pickupTimes) || []
+  const wanted = wantedAt && (times.includes(wantedAt) ? wantedAt
+    : times.find((at) => clock(at, timeZone) === clock(wantedAt, timeZone)))
+  const pickupAt = wanted || (open ? '' : times[0] ?? '')
+  return { open, times, pickupAt, canOrder: open || Boolean(pickupAt) }
 }
 
 const path = (locationId: string) => `/locations/${encodeURIComponent(locationId)}`
@@ -192,6 +212,40 @@ export interface UnpaidOrder {
   statusToken: string
   /** Gästen har tryckt på Betala och kan vara hos Klarna eller banken. */
   left?: boolean
+  /** Kvarten som beställningen räknas i hos servern, och tiden gästen valde (saknas = så snart som möjligt). */
+  slotAt?: string
+  pickupAt?: string
+}
+
+const SLOT_MS = 15 * 60_000
+/** Kvarten då något beställt nu är klart (application shared/orders.py slot_of). */
+const asapSlot = (now: number, prepMinutes = 20) =>
+  new Date(Math.floor((now + prepMinutes * 60_000) / SLOT_MS) * SLOT_MS).toISOString().replace('.000Z', 'Z')
+
+/** Platsen en ny beställning tar, sparad med den. */
+export function placeOf(pickupAt: string, ordering: OrderingState | null, now = Date.now()): Pick<UnpaidOrder, 'slotAt' | 'pickupAt'> {
+  return pickupAt ? { slotAt: pickupAt, pickupAt } : { slotAt: asapSlot(now, ordering?.prepMinutes) }
+}
+
+/**
+ * Gästens egen obetalda beställning räknas i sin tid, men servern släpper den
+ * när gästen skickar en ny: den tiden är aldrig full för gästen själv. Är den
+ * ändå det säger servern nej när beställningen skickas.
+ */
+export function withOwnPlace(ordering: OrderingState, own: UnpaidOrder | null, now = Date.now()): OrderingState {
+  if (!own?.slotAt || !ordering.pickup || ordering.reason === 'no_payments') return ordering
+  const { slotAt, pickupAt } = own
+  let mine = ordering
+  if (ordering.reason === 'full' && asapSlot(now, ordering.prepMinutes) === slotAt) {
+    mine = { ...ordering, open: true }
+    delete mine.reason
+  }
+  const kitchen = Math.max(now, Date.parse(ordering.pausedUntil ?? '') || 0)
+  const inTime = Date.parse(pickupAt ?? '') >= kitchen + (ordering.prepMinutes ?? 20) * 60_000
+  if (pickupAt && inTime && ordering.pickupTimes && !ordering.pickupTimes.includes(pickupAt)) {
+    mine = { ...mine, pickupTimes: [...ordering.pickupTimes, pickupAt].sort() }
+  }
+  return mine
 }
 
 const unpaidKey = (locationId: string) => `${ORDER_UNPAID_PREFIX}${locationId}`
@@ -209,7 +263,8 @@ export function loadUnpaid(locationId: string): UnpaidOrder | null {
   try {
     const raw = JSON.parse(sessionStorage.getItem(unpaidKey(locationId)) ?? 'null') as Partial<UnpaidOrder> | null
     return typeof raw?.requestId === 'string' && typeof raw.orderId === 'string' && typeof raw.statusToken === 'string'
-      ? { requestId: raw.requestId, orderId: raw.orderId, statusToken: raw.statusToken, ...(raw.left ? { left: true } : {}) }
+      ? { requestId: raw.requestId, orderId: raw.orderId, statusToken: raw.statusToken, ...(raw.left ? { left: true } : {}),
+        ...(typeof raw.slotAt === 'string' ? { slotAt: raw.slotAt } : {}), ...(typeof raw.pickupAt === 'string' ? { pickupAt: raw.pickupAt } : {}) }
       : null
   } catch {
     return null
@@ -425,6 +480,8 @@ export function closedMessage(state: OrderingState, phone: string): string {
       return `Köket har fullt upp just nu - beställ igen efter ${clock(state.pausedUntil)}.`
     case 'closed':
       return 'Vi tar inte emot beställningar just nu (utanför öppettiderna).'
+    case 'full':
+      return 'Alla tider är fulla idag.'
     default:
       return `Det går inte att beställa online just nu.${phone ? ` Ring oss på ${phone}.` : ''}`
   }

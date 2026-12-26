@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { clearCart, clock, getOrder, kronor, orderErrorMessage, recallToken } from './orderApi'
+import { clearCart, clock, getOrder, kronor, loadUnpaid, orderErrorMessage, recallToken } from './orderApi'
 import type { GuestOrder } from './orderApi'
 import { FlowSteps } from '../../shared/FlowSteps'
 import { Celebrate } from '../../shared/Celebrate'
@@ -123,16 +123,34 @@ function giftPart(order: GuestOrder): { name: string; paid: number; back: number
   return { name: `presentkort${last4 ? ` ****${last4}` : ''}`, paid, back: order.giftCard?.refundedOre ?? 0 }
 }
 
+/** Det som är tillbaka, med samma ord som mejlet (application shared/order_messages.py). Null = inget, eller ett äldre API. */
+function returnedText(order: GuestOrder): string | null {
+  const gift = giftPart(order)
+  const parts = [
+    ...(gift?.back ? [`${kronor(gift.back)} till ditt ${gift.name}`] : []),
+    ...(order.refundedOre ? [`${kronor(order.refundedOre)}${refundWay(order.paidWith)}`] : []),
+  ]
+  if (!parts.length) return null
+  const total = parts.length > 1 ? `${kronor((gift?.back ?? 0) + (order.refundedOre ?? 0))}: ` : ''
+  return `Restaurangen har betalat tillbaka ${total}${parts.join(' och ')}.`
+}
+
 /** Vart pengarna går när beställningen är avbruten eller betald för sent. */
 function refundText(order: GuestOrder, late: boolean): string {
   const gift = giftPart(order)
   const way = refundWay(order.paidWith)
   if (order.refundIssue) {
-    return `Återbetalningen gick inte fram. Restaurangen betalar tillbaka på annat sätt och hör av sig.${
+    return `${order.refundHandled ? 'Återbetalningen gick inte fram, så restaurangen har betalat tillbaka på annat sätt.'
+      : 'Återbetalningen gick inte fram. Restaurangen betalar tillbaka på annat sätt och hör av sig.'}${
+      order.refundedOre ? ` ${kronor(order.refundedOre)} har betalats tillbaka${way}.` : ''}${
       gift?.back ? ` ${kronor(gift.back)} har förts tillbaka till ditt ${gift.name}.` : ''}`
   }
+  const returned = returnedText(order)
+  if (late && returned && (order.refundedOre || gift?.paid === order.totalAmount)) {
+    return `Betalningen kom in efter beställningens dag, så maten lagas inte. ${returned}`
+  }
   if (late) {
-    // 'refunded' utan avbokning gäller bara det som drogs vid betalningen, aldrig ett presentkorts del.
+    // Äldre API: 'refunded' utan avbokning gäller bara det som drogs vid betalningen, aldrig ett presentkorts del.
     const rest = !gift ? 'Betalade du en del med presentkort, kontakta restaurangen om den delen.'
       : gift.back ? `${kronor(gift.back)} har förts tillbaka till ditt ${gift.name}.`
         : `Kontakta restaurangen om de ${kronor(gift.paid)} du betalade med ${gift.name}.`
@@ -211,7 +229,8 @@ export default function OrderStatusPage() {
         setOrder(next)
         setError(null)
         // Betald (även efter Swish/Klarna utanför sidan): varukorgen är förbrukad.
-        if (next.paymentStatus === 'paid') clearCart(locationId)
+        // Bara för flikens senaste beställning; en äldre får inte tömma en ny varukorg.
+        if (next.paymentStatus === 'paid' && loadUnpaid(locationId)?.orderId === orderId) clearCart(locationId)
         const pending = next.status === 'pending_payment'
         const open = pending ? next.payment : undefined
         differs = Boolean(open) === shown ? 0 : differs + 1
@@ -245,6 +264,8 @@ export default function OrderStatusPage() {
   const late = order ? isLate(order) : false
   const celebrate = order && !late && CELEBRATE.has(order.status)
   const refunded = order?.status === 'cancelled' || (late && order?.paymentStatus === 'refunded')
+  // Återbetald utan att vara avbruten: en del, eller allt efter hämtning.
+  const kept = order && !refunded ? (order.refundIssue ? refundText(order, false) : returnedText(order)) : null
 
   return (
     <section className={`booking-confirmation order-status${celebrate ? ' is-success' : ''}`}>
@@ -323,6 +344,7 @@ export default function OrderStatusPage() {
               {refundText(order, late)}
             </p>
           )}
+          {kept && <p className="notice" role="status">{kept}</p>}
           <ul className="cart-list order-status-lines">
             {order.lines.map((line, i) => (
               <li key={`${line.menuItemId}-${i}`}>

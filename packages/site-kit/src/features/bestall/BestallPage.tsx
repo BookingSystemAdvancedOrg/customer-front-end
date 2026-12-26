@@ -13,6 +13,7 @@ import { FlowSteps } from '../../shared/FlowSteps'
 import { normalizePhone, validEmail } from '../boka/bookingApi'
 import { Plate } from '../../shared/Plate'
 import { useRequestId } from '../../shared/requestId'
+import { currentLang, language } from '../../shared/lang/languages'
 import {
   allergenText,
   DEFAULT_CATEGORIES,
@@ -53,6 +54,8 @@ import {
   lineKey,
   LINE_TEXT_MAX,
   parseLineKey,
+  placeOf,
+  pickupState,
   saveLineNotes,
   orderErrorMessage,
   rememberToken,
@@ -63,12 +66,14 @@ import {
   stepQuantity,
   vatBreakdown,
   vatRate,
+  withOwnPlace,
 } from './orderApi'
 import type { Cart, LineNotes, OptionPick, OrderCreated, OrderingState, UnpaidOrder } from './orderApi'
 import KassanPage from './KassanPage'
 import { checkCode, codeErrorMessage, discounted, normalizeCode } from '../erbjudande/offerApi'
 import type { CodeTerms } from '../erbjudande/offerApi'
 import { useStickyCart } from '../../shared/useStickyCart'
+import { useWhileVisible } from '../../shared/useWhileVisible'
 import { PaymentPanel, SecureNote } from '../../shared/payment/PaymentTicket'
 import type { PayStatus } from '../../shared/payment/PaymentTicket'
 import { NOT_PAID_TEXT, useRestored } from '../../shared/payment/leftPayment'
@@ -95,17 +100,15 @@ interface Guest {
 
 const EMPTY_GUEST: Guest = { name: '', phone: '', email: '', notes: '', accept: false, consent: NO_CONSENT }
 
-/** Kassan i brickan: en fråga i taget, så att ingen ser allt på en gång. */
-type Step = 'cart' | 'who' | 'receipt' | 'confirm'
+/** Kassan före betalningen: brickan bredvid menyn, sedan alla uppgifter på en gång. */
+type Step = 'cart' | 'details'
 
-const STEP_ORDER: Step[] = ['cart', 'who', 'receipt', 'confirm']
+const STEP_TITLE: Record<Step, string> = { cart: 'Din beställning', details: 'Dina uppgifter' }
 
-const STEP_TITLE: Record<Step, string> = {
-  cart: 'Din beställning',
-  who: 'Vem är du?',
-  receipt: 'Kvitto och önskemål',
-  confirm: 'Godkänn och betala',
-}
+/** Så ofta frågar sidan om det går att beställa, medan den syns. */
+const ORDERING_POLL_MS = 60_000
+/** Äldre än så hämtas menyn om vid nästa fråga (rätter tar slut och serveringstider byts). */
+const MENU_MAX_AGE_MS = 10 * 60_000
 
 /** Fältet som felet gäller: det markeras (aria-invalid) och får fokus. */
 type Field = 'name' | 'phone' | 'email' | 'notes' | 'accept' | 'giftCard'
@@ -113,27 +116,18 @@ type Field = 'name' | 'phone' | 'email' | 'notes' | 'accept' | 'giftCard'
 const ERROR_ID = 'order-error'
 const PHONE_ID = 'order-phone'
 
-/** Allt som saknas i ett steg, fält för fält i sidans ordning (tomt när steget är klart). */
-function stepErrors(step: Step, g: Guest): Partial<Record<Field, string>> {
+/** Allt som saknas, fält för fält i sidans ordning (tomt när uppgifterna är klara). */
+function guestErrors(g: Guest): Partial<Record<Field, string>> {
   const errors: Partial<Record<Field, string>> = {}
-  if (step === 'who') {
-    if (!g.name.trim()) errors.name = 'Fyll i ditt namn.'
-    if (!normalizePhone(g.phone)) errors.phone = 'Fyll i ett giltigt mobilnummer, t.ex. 070-123 45 67.'
-  }
-  if (step === 'receipt') {
-    if (!validEmail(g.email)) errors.email = 'Fyll i en giltig e-postadress - kvittot skickas dit.'
-    if (g.notes.length > NOTES_MAX) errors.notes = `Meddelandet får vara högst ${NOTES_MAX} tecken.`
-  }
-  if (step === 'confirm' && !g.accept) errors.accept = 'Godkänn villkoren för att gå vidare till betalning.'
+  if (!g.name.trim()) errors.name = 'Fyll i ditt namn.'
+  if (!normalizePhone(g.phone)) errors.phone = 'Fyll i ett giltigt mobilnummer, t.ex. 070-123 45 67.'
+  if (!validEmail(g.email)) errors.email = 'Fyll i en giltig e-postadress - kvittot skickas dit.'
+  if (g.notes.length > NOTES_MAX) errors.notes = `Meddelandet får vara högst ${NOTES_MAX} tecken.`
+  if (!g.accept) errors.accept = 'Godkänn villkoren för att gå vidare till betalning.'
   return errors
 }
 
 const firstFault = (errors: Partial<Record<Field, string>>) => Object.keys(errors)[0] as Field | undefined
-
-/** Första steget med något som saknas. */
-function firstGap(g: Guest): Step | null {
-  return STEP_ORDER.find((step) => firstFault(stepErrors(step, g))) ?? null
-}
 
 /**
  * /bestall: avhämtning. En gammal QR-kod från ett bord (?bord=<kod>) visar
@@ -150,7 +144,8 @@ export default function BestallPage() {
  * namn, mobil och e-post och betalar här på sidan (steg 3: kvittot med
  * Stripes formulär i sajtens tryck, shared/payment), och får ett sms när
  * maten är klar. Hämtas så snart som möjligt eller en vald tid senare i dag
- * (ordering.pickupTimes), även innan det öppnar. Varukorgen sparas i fliken tills betalningen gått igenom,
+ * (ordering.pickupTimes), även innan det öppnar. Sidan märker själv när det
+ * öppnar, stänger eller en tid går ut (useWhileVisible). Varukorgen sparas i fliken tills betalningen gått igenom,
  * så den finns kvar om gästen går tillbaka och ändrar.
  */
 function PickupOrder() {
@@ -168,15 +163,20 @@ function PickupOrder() {
   const [wantedAt, setWantedAt] = useState(() => loadPickup(locationId))
   useEffect(() => savePickup(locationId, wantedAt), [locationId, wantedAt])
   const timeZone = location.timezone
-  const open = Boolean(ordering?.open && ordering.pickup)
-  const times = useMemo(() => (ordering?.pickup && ordering.pickupTimes) || [], [ordering])
-  const pickupAt = times.includes(wantedAt) ? wantedAt : open ? '' : times[0] ?? ''
-  const canOrder = open || Boolean(pickupAt)
+  const { open, times, pickupAt, canOrder } = useMemo(() => pickupState(ordering, wantedAt, timeZone), [ordering, wantedAt, timeZone])
+  // Det stängde medan gästen ville ha maten så snart som möjligt: tiden som gäller i stället
+  // ('asap' när det öppnat igen och önskemålet gäller på nytt). Tiden är sidans, inte gästens val.
+  const [movedTo, setMovedTo] = useState('')
+  // Det öppnade medan gästen väntade på sidan.
+  const [nowOpen, setNowOpen] = useState(false)
   // Tiden gästen valde erbjuds inte längre (t.ex. efter en omladdning): säg det, byt aldrig tid i tysthet.
-  const lostText = ordering && canOrder && wantedAt && wantedAt !== pickupAt
-    && !times.some((at) => clock(at, timeZone) === clock(wantedAt, timeZone))
+  const lostText = ordering && canOrder && wantedAt && (!pickupAt || clock(pickupAt, timeZone) !== clock(wantedAt, timeZone))
     ? `Kl. ${clock(wantedAt, timeZone)} går inte att välja längre. Nu hämtas maten ${pickupAt ? `kl. ${clock(pickupAt, timeZone)}` : 'så snart som möjligt'}.`
-    : null
+    : ordering && !wantedAt && movedTo && movedTo === (pickupAt || 'asap')
+      ? pickupAt
+        ? `Så snart som möjligt går inte att välja längre. Nu hämtas maten kl. ${clock(pickupAt, timeZone)}.`
+        : open ? 'Nu hämtas maten så snart som möjligt igen.' : null
+      : null
   /** Tiderna gästen kan välja mellan, "så snart som möjligt" ('') först när det är öppet. */
   const choices = useMemo(() => (open || !times.length ? ['', ...times] : times), [open, times])
   // Rätter som inte serveras vid någon av tiderna kan aldrig beställas och visas inte.
@@ -184,6 +184,9 @@ function PickupOrder() {
     () => allDishes && allDishes.filter((d) => choices.some((at) => servedAt(d, at, timeZone))),
     [allDishes, choices, timeZone],
   )
+  // Rätter i varukorgen när läget hämtades om: de ligger kvar även om de inte serveras mer i dag.
+  const [kept, setKept] = useState<string[]>([])
+  const menuAt = useRef(0)
   useKeepTerms((menu ?? []).map((d) => d.name))
   const [categories, setCategories] = useState<MenuCategoryEntry[]>(DEFAULT_CATEGORIES)
   /** Rätten i rutan och knappen som öppnade den; `edit` är raden i varukorgen som ändras. */
@@ -202,6 +205,7 @@ function PickupOrder() {
   const [errorTick, setErrorTick] = useState(0)
   const fieldRefs = useRef<Partial<Record<Field, HTMLInputElement | HTMLTextAreaElement | null>>>({})
   const giftRef = useRef<HTMLDivElement>(null)
+  const whenRef = useRef<HTMLDivElement>(null)
   const [loadError, setLoadError] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -228,13 +232,14 @@ function PickupOrder() {
   const [codeError, setCodeError] = useState<string | null>(null)
   const [codeBusy, setCodeBusy] = useState(false)
   const [giftCardCode, setGiftCardCode] = useState('')
+  const [notesOpen, setNotesOpen] = useState(false)
   const [codeOpen, setCodeOpen] = useState(() => Boolean(new URLSearchParams(search).get('kod')))
 
   useEffect(() => {
     if (!isApiConfigured()) return
     let cancelled = false
     getOrdering(locationId)
-      .then((s) => !cancelled && setOrdering(s))
+      .then((s) => !cancelled && setOrdering(withOwnPlace(s, unpaid.current)))
       .catch((err: unknown) => {
         if (cancelled) return
         // Kända fel har ett eget svar; annars gick hämtningen fel.
@@ -245,6 +250,7 @@ function PickupOrder() {
     getPublicMenuWithCategories(locationId)
       .then((res) => {
         if (cancelled) return
+        menuAt.current = Date.now()
         setAllDishes(res.items)
         setCategories(res.categories)
       })
@@ -269,7 +275,10 @@ function PickupOrder() {
     setLineNotes((prev) => ({ ...prev, [id]: { ...prev[id], [field]: value } }))
   }
 
-  const byId = useMemo(() => new Map((menu ?? []).map((d) => [d.menuItemId, d])), [menu])
+  const byId = useMemo(
+    () => new Map([...(allDishes ?? []).filter((d) => kept.includes(d.menuItemId)), ...(menu ?? [])].map((d) => [d.menuItemId, d])),
+    [allDishes, kept, menu],
+  )
   // Rätter som försvunnit från menyn (eller alkohol, som inte säljs för avhämtning, eller
   // tillval som inte längre finns) räknas inte. En rad = rätt + tillval.
   const lines = Object.entries(cart)
@@ -306,13 +315,13 @@ function PickupOrder() {
     (servedAt(dish, pickupAt, timeZone) ? pickupAt : choices.find((at) => servedAt(dish, at, timeZone)) ?? pickupAt)
   const unserved = lines.find((l) => !servedAt(l.dish, pickupAt, timeZone))
   const unservedText = canOrder && unserved
-    ? `${unserved.dish.name} serveras inte ${pickupAt ? `kl. ${clock(pickupAt, timeZone)}` : 'just nu'}. Välj en annan tid eller ta bort rätten.`
+    ? `${unserved.dish.name} serveras inte ${pickupAt ? `kl. ${clock(pickupAt, timeZone)}` : 'just nu'}. ${
+      choices.some((at) => servedAt(unserved.dish, at, timeZone)) ? 'Välj en annan tid eller ta bort rätten.' : 'Ta bort rätten för att gå vidare.'}`
     : null
   const count = lines.reduce((n, l) => n + l.quantity, 0)
   // Utan rätter finns bara brickan.
   const step: Step = lines.length ? checkout : 'cart'
-  // Stegraden: rätter -> uppgifter -> betala. Betala när sista steget är ifyllt.
-  const stepAt = payment ? 3 : step === 'cart' ? 1 : step === 'confirm' && !firstGap(guest) ? 3 : 2
+  const stepAt = payment ? 3 : step === 'cart' ? 1 : 2
   const onMenu = !payment && step === 'cart'
 
   useEffect(() => {
@@ -327,6 +336,98 @@ function PickupOrder() {
     document.querySelectorAll('.order-menu .menu-section[data-category]').forEach((el) => io.observe(el))
     return () => io.disconnect()
   }, [onMenu, groups.length])
+
+  // Det som gäller nu, för ett svar som kommer senare.
+  const current = useRef({
+    ordering, allDishes, canOrder, wantedAt, pickupAt, movedTo, quiet: false,
+    inCart: [] as { key: string; id: string; picks: OptionPick[] }[],
+  })
+  useEffect(() => {
+    current.current = {
+      ordering, allDishes, canOrder, wantedAt, pickupAt, movedTo,
+      inCart: lines.map((l) => ({ key: l.key, id: l.dish.menuItemId, picks: l.picks })),
+      quiet: busy || Boolean(payment),
+    }
+  })
+  const refreshing = useRef(false)
+  // Svaret på beställningen gick förlorat: den kan redan finnas, betald med presentkortet. Skickas den om
+  // oförändrad svarar servern med samma beställning, så sidan ändrar varken tiden eller rätterna själv.
+  const unanswered = useRef(false)
+
+  /**
+   * Ta emot ett nytt läge. Tiden gästen ser gäller tills den går ut, och byts
+   * den sägs det bredvid tiden tills gästen väljer själv; rätterna i
+   * varukorgen ligger kvar även om de inte serveras mer i dag. Svarar true
+   * när "så snart som möjligt" byttes mot en tid.
+   */
+  function adopt(fresh: OrderingState): boolean {
+    const was = current.current
+    let moved = false
+    if (was.inCart.length && was.canOrder && !was.wantedAt) {
+      if (was.pickupAt && was.pickupAt !== was.movedTo) setWantedAt(was.pickupAt)
+      else {
+        const next = pickupState(fresh, '', timeZone)
+        moved = Boolean(next.pickupAt) && next.pickupAt !== was.pickupAt
+        if (next.pickupAt) setMovedTo(next.pickupAt)
+        else if (next.open && was.pickupAt) setMovedTo('asap')
+      }
+    }
+    const { canOrder: can } = pickupState(fresh, was.wantedAt, timeZone)
+    if (was.ordering && was.canOrder !== can) setNowOpen(can)
+    if (was.inCart.length) setKept(was.inCart.map((l) => l.id))
+    if (JSON.stringify(fresh) !== JSON.stringify(was.ordering)) setOrdering(fresh)
+    return moved
+  }
+
+  /**
+   * Hämta läget igen utan att gästen märker det, om inget har ändrats.
+   * Fälten rörs aldrig, och bara en rätt som togs bort från menyn lämnar
+   * varukorgen; ett fel lämnar sidan som den är, och servern prövar ändå beställningen när den skickas.
+   */
+  async function refresh() {
+    if (refreshing.current || current.current.quiet || unanswered.current || !isApiConfigured()) return
+    refreshing.current = true
+    try {
+      const fresh = withOwnPlace(await getOrdering(locationId), unpaid.current)
+      const old = Date.now() - menuAt.current > MENU_MAX_AGE_MS
+      const fetched = old || !current.current.allDishes || fresh.open !== current.current.ordering?.open
+        ? await getPublicMenuWithCategories(locationId).catch(() => null)
+        : null
+      const was = current.current
+      // Beställningen skickas eller betalas: tiden på skärmen är den som gäller.
+      if (!mounted.current || was.quiet || unanswered.current) return
+      adopt(fresh)
+      setStateError(null)
+      if (fetched) {
+        menuAt.current = Date.now()
+        setAllDishes(fetched.items)
+        setCategories(fetched.categories)
+        // Rutan visar en rätt som tagits bort eller fått andra val: den kan inte läggas till längre.
+        const same = (dish: PublicMenuItem) => fetched.items.some((d) => d.menuItemId === dish.menuItemId
+          && JSON.stringify([d.price, d.options]) === JSON.stringify([dish.price, dish.options]))
+        setPicking((prev) => (prev && same(prev.dish) ? prev : null))
+        // Rätten togs bort från menyn: säg det, och ta bort raden så att den inte kommer tillbaka osagt.
+        const gone = was.inCart.filter((l) => !fetched.items.some((d) => d.menuItemId === l.id && validPicks(d, l.picks)))
+        if (gone.length) {
+          const keys = new Set(gone.map((l) => l.key))
+          setCart((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => !keys.has(key))))
+          setPaidOrderId(null)
+          setErrorField((field) => (field === 'giftCard' ? null : field))
+          setError(MENU_ITEM_REMOVED)
+          if (gone.length === was.inCart.length) {
+            stepMoved.current = true
+            setCheckout('cart')
+          }
+        }
+      } else if (old || fresh.open !== was.ordering?.open) menuAt.current = 0 // Menyn svarade inte: nästa fråga hämtar den.
+      if (fetched || was.allDishes) setLoadError(false)
+    } catch {
+      // Nästa fråga kommer om en minut.
+    } finally {
+      refreshing.current = false
+    }
+  }
+  useWhileVisible(() => void refresh(), ORDERING_POLL_MS, !busy && !payment)
 
   // Från startsidan: /bestall?ratt=<id> öppnar rätten en gång.
   const asked = useRef(new URLSearchParams(search).get('ratt'))
@@ -386,15 +487,19 @@ function PickupOrder() {
         gift.removeAttribute('aria-describedby')
       }
     }
-    if (!errorField) return
+    // Svaret från servern får inte hamna utanför skärmen eller bakom den fasta knappen.
+    // Chrome svarar med ett löfte: effekten får inte lämna det vidare till React.
+    const showNote = () => void document.getElementById(ERROR_ID)?.scrollIntoView?.({ block: 'center' })
+    if (!errorField) return showNote()
     const el = errorField === 'giftCard'
       ? gift
       : errorField === 'phone' ? document.getElementById(PHONE_ID) : fieldRefs.current[errorField]
     el?.focus()
+    if (errorField === 'giftCard') showNote()
   }, [errorField, errorTick, step])
 
-  // Felen i stegets egna fält; ett fel försvinner när fältet rättats.
-  const fieldErrors = tried ? stepErrors(step, guest) : {}
+  // Felen under fälten; ett fel försvinner när fältet rättats.
+  const fieldErrors = tried ? guestErrors(guest) : {}
   /** Markera alla fält som fattas och flytta fokus till det första. */
   function markFields(field: Field) {
     fail(null)
@@ -413,6 +518,7 @@ function PickupOrder() {
 
   function change(id: string, delta: number) {
     fail(null)
+    setNowOpen(false)
     setCart((prev) => {
       const next = { ...prev }
       const quantity = stepQuantity(prev[id] ?? 0, delta)
@@ -518,18 +624,12 @@ function PickupOrder() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [marketing])
 
-  /** Knappen i varje steg: kolla steget och gå vidare, i sista steget skicka. */
+  /** Knappen i varje steg: vidare till uppgifterna, sedan skicka. */
   function next(e: FormEvent) {
     e.preventDefault()
-    if (step === 'confirm') return void submit()
     if (!lines.length || tooLarge || !canOrder || unservedText) return
-    const fault = firstFault(stepErrors(step, guest))
-    if (fault) return markFields(fault)
-    go(STEP_ORDER[STEP_ORDER.indexOf(step) + 1])
-  }
-
-  function previous() {
-    go(STEP_ORDER[Math.max(0, STEP_ORDER.indexOf(step) - 1)])
+    if (step === 'cart') go('details')
+    else void submit()
   }
 
   function keepUnpaid(order: UnpaidOrder | null) {
@@ -582,12 +682,8 @@ function PickupOrder() {
   async function submit() {
     fail(null)
     setNotPaid(false)
-    if (!lines.length) return fail('Lägg till något från menyn först.')
-    const gap = firstGap(guest)
-    if (gap) {
-      if (gap !== step) go(gap)
-      return markFields(firstFault(stepErrors(gap, guest))!)
-    }
+    const fault = firstFault(guestErrors(guest))
+    if (fault) return markFields(fault)
     setBusy(true)
     const request = {
       locationId,
@@ -603,7 +699,8 @@ function PickupOrder() {
       email: guest.email.trim(),
       ...(guest.notes.trim() ? { notes: guest.notes.trim() } : {}),
       ...(pickupAt ? { pickupAt } : {}),
-      language: 'sv' as const,
+      // SMS och mejl: svenska, annars engelska (API:t har bara de två).
+      language: language(currentLang()).messageLanguage,
       acceptTerms: true as const,
       ...(applied ? { discountCode: applied.code } : {}),
       ...(giftCardCode.trim() ? { giftCardCode: giftCardCode.trim() } : {}),
@@ -621,9 +718,10 @@ function PickupOrder() {
           ...(previous && previous.requestId !== requestId
             ? { replacesOrderId: previous.orderId, replacesOrderToken: previous.statusToken } : {}),
         })
+        unanswered.current = false
         return { requestId, created }
       } catch (err) {
-        requestIds.failed(err)
+        unanswered.current = requestIds.failed(err)
         throw err
       }
     }
@@ -634,7 +732,7 @@ function PickupOrder() {
         throw err
       })
       rememberToken(created.orderId, created.statusToken)
-      keepUnpaid({ requestId, orderId: created.orderId, statusToken: created.statusToken })
+      keepUnpaid({ requestId, orderId: created.orderId, statusToken: created.statusToken, ...placeOf(pickupAt, ordering) })
       if (created.chargedAmount === 0) {
         // Inget kvar att betala. Täckte inte presentkortet allt har ett tidigare försök betalats,
         // kanske med Swish eller Klarna som inte svarat än: statussidan tömmer varukorgen när det är klart.
@@ -654,11 +752,17 @@ function PickupOrder() {
       if (err instanceof Error && /^discount_/.test(err.message)) setCode(null)
       if (err instanceof Error && ['pickup_time_unavailable', 'ordering_closed', 'ordering_paused'].includes(err.message)) {
         // Tiden har passerat eller köket har stängt eller pausat: hämta läget igen, så att gästen kan välja en ny tid.
+        // Den obetalda beställningen har släppt sin plats: tiden kan vara full på riktigt nu.
+        if (unpaid.current) keepUnpaid({ ...unpaid.current, slotAt: undefined, pickupAt: undefined })
         const fresh = await getOrdering(locationId).catch(() => null)
-        if (fresh) setOrdering(fresh)
-        if (pickupAt || fresh?.pickupTimes?.length) {
-          go('cart')
-          fail(orderErrorMessage(err))
+        if (fresh && mounted.current) {
+          // Vad som serveras kan också ha ändrats: nästa fråga hämtar menyn.
+          menuAt.current = 0
+          // Bytt till en senare tid sägs det bredvid tiden; "slutat för idag" stämmer då inte.
+          if (adopt(fresh)) {
+            fail(null)
+            whenRef.current?.scrollIntoView?.({ block: 'center' })
+          }
         }
       }
       if (err instanceof Error && (err.message === 'menu_item_unavailable' || /^option_/.test(err.message))) {
@@ -669,6 +773,7 @@ function PickupOrder() {
         await getPublicMenuWithCategories(locationId)
           .then(({ items: fetched, categories: fresh }) => {
             const items = fetched.filter((d) => servedAt(d, pickupAt, timeZone))
+            menuAt.current = Date.now()
             setAllDishes(fetched)
             setCategories(fresh)
             const dishes = new Map(items.map((d) => [d.menuItemId, d]))
@@ -715,6 +820,9 @@ function PickupOrder() {
     stepMoved.current = true
     setCheckout('cart')
     setPayment(null)
+    // Tiden har gått medan betalningen var öppen.
+    current.current.quiet = false
+    void refresh()
   }
 
   // Summan som betalas: serverns belopp när beställningen finns (minus presentkortet), annars sidans.
@@ -736,7 +844,8 @@ function PickupOrder() {
       <span id="order-pickup">Hämtas</span>
       <Select
         value={pickupAt}
-        onChange={(at) => { fail(null); setWantedAt(at) }}
+        // Felen under fälten står kvar: en ny tid rättar inte dem.
+        onChange={(at) => { setError(null); setErrorField(null); setPaidOrderId(null); setMovedTo(''); setWantedAt(at) }}
         aria-labelledby="order-pickup"
         aria-describedby={unservedText ? 'order-unserved' : undefined}
         aria-invalid={unservedText ? true : undefined}
@@ -754,6 +863,8 @@ function PickupOrder() {
   const closedText = !ordering || canOrder ? null
     : ordering.open && !ordering.pickup ? 'Avhämtning går inte att beställa online just nu.'
       : opening || closedMessage(ordering, formatPhoneNational(info.phone))
+
+  const closedLine = closedText && `${closedText.replace(/[.!]$/, '')}. Varukorgen ligger kvar.`
 
   // Stängt eller pausat just nu, men det går att beställa till senare i dag.
   const laterText = ordering && !open && times.length
@@ -790,6 +901,21 @@ function PickupOrder() {
   /** Valen och antalet på raden som ändras. */
   const editing = (key: string) => ({ picks: parseLineKey(key).picks, quantity: cart[key] })
 
+  /** Svaret från servern: under presentkortet när det gäller koden, annars under uppgifterna. */
+  const errorNote = error && !tooLarge && (
+    <p className="notice error" role="alert" id={ERROR_ID}>
+      {error}
+      {paidOrderId && (
+        <>
+          {' '}
+          <Link to={`/bestallning/${encodeURIComponent(locationId)}/${encodeURIComponent(paidOrderId)}`}>
+            Se din förra beställning
+          </Link>
+        </>
+      )}
+    </p>
+  )
+
   const crumbs = <FlowSteps steps={STEPS} current={stepAt} label="Beställning" />
 
   if (payment || step !== 'cart') {
@@ -800,13 +926,7 @@ function PickupOrder() {
     const ctaDisabled = payment ? !payStatus.ready || payStatus.busy : !canOrder || busy || tooLarge || Boolean(unservedText)
     const cta = payment
       ? payStatus.busy ? <><span className="spinner" aria-hidden="true" />Betalar…</> : `Betala ${kronor(payTotal)}`
-      : step === 'confirm'
-        ? busy ? <><span className="spinner" aria-hidden="true" />Skickar beställningen…</> : `Till betalning · ${kronor(total)}`
-        : <>Fortsätt<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></>
-    // Ett klick tillbaka till varukorgen från alla kassasteg före betalningen.
-    const editCart = !payment && (
-      <BackButton className="checkout-back" disabled={busy} onClick={() => go('cart')}>Ändra varukorgen</BackButton>
-    )
+      : busy ? <><span className="spinner" aria-hidden="true" />Skickar beställningen…</> : `Till betalning · ${kronor(total)}`
     return (
       <div className="checkout" ref={headRef}>
         <header className="checkout-bar">
@@ -823,14 +943,14 @@ function PickupOrder() {
             <strong>{kronor(payTotal)}</strong>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
           </summary>
-          <div className="checkout-peek-body">{summary}{editCart}</div>
+          <div className="checkout-peek-body">{summary}</div>
         </details>
 
         <div className="checkout-grid">
           <div className="checkout-main">
             {payment
               ? <BackButton className="checkout-back" disabled={payStatus.busy || payDone} onClick={back}>Ändra beställningen</BackButton>
-              : <BackButton className="checkout-back" disabled={busy} onClick={previous} />}
+              : <BackButton className="checkout-back" disabled={busy} onClick={() => go('cart')}>Ändra varukorgen</BackButton>}
             <h1 className="checkout-title" ref={titleRef} tabIndex={-1}>{title}</h1>
 
             {payment ? (
@@ -864,71 +984,72 @@ function PickupOrder() {
               </>
             ) : (
               <form id={formId} className="checkout-form" onSubmit={next} noValidate aria-busy={busy || undefined}>
-                <div className="checkout-card checkout-step" key={step}>
-                  {step === 'who' && (
-                    <>
-                      <label className="booking-field">
-                        <span>Namn</span>
-                        <input autoComplete="name" value={guest.name} ref={fieldRef('name')} {...invalid('name')}
-                          onChange={(e) => setGuest({ ...guest, name: e.target.value })} />
-                      </label>
-                      {fieldError('name')}
-                      <label className="booking-field">
-                        <span>Mobilnummer</span>
-                        <span className="field-hint">
-                          Vi sms:ar när maten lagas och när den är klar.
-                        </span>
-                        <PhoneInput value={guest.phone} onChange={(phone) => setGuest({ ...guest, phone })}
-                          id={PHONE_ID} {...invalid('phone')} />
-                      </label>
-                      {fieldError('phone')}
-                    </>
-                  )}
+                <div className="checkout-card checkout-step">
+                  {/* Etiketterna och presentkortets div ligger direkt i fältgruppen: sajter hittar presentkortsfältet så. */}
+                  <fieldset className="order-fields checkout-details" disabled={busy}>
+                    <legend className="sr-only">{STEP_TITLE.details}</legend>
+                    <label className="booking-field">
+                      <span>Namn</span>
+                      <input autoComplete="name" value={guest.name} ref={fieldRef('name')} {...invalid('name')}
+                        onChange={(e) => setGuest({ ...guest, name: e.target.value })} />
+                    </label>
+                    {fieldError('name')}
+                    <label className="booking-field">
+                      <span>Mobilnummer</span>
+                      <span className="field-hint">Vi sms:ar när maten lagas och när den är klar.</span>
+                      <PhoneInput value={guest.phone} onChange={(phone) => setGuest({ ...guest, phone })}
+                        id={PHONE_ID} {...invalid('phone')} />
+                    </label>
+                    {fieldError('phone')}
+                    <label className="booking-field">
+                      <span>E-post</span>
+                      <span className="field-hint">Hit skickar vi kvittot.</span>
+                      <input type="email" autoComplete="email" value={guest.email} ref={fieldRef('email')}
+                        {...invalid('email')} onChange={(e) => setGuest({ ...guest, email: e.target.value })} />
+                    </label>
+                    {fieldError('email')}
 
-                  {step === 'receipt' && (
-                    <>
-                      <label className="booking-field">
-                        <span>E-post</span>
-                        <span className="field-hint">Hit skickar vi kvittot.</span>
-                        <input type="email" autoComplete="email" value={guest.email} ref={fieldRef('email')}
-                          {...invalid('email')} onChange={(e) => setGuest({ ...guest, email: e.target.value })} />
-                      </label>
-                      {fieldError('email')}
+                    {notesOpen || guest.notes ? (
                       <label className="booking-field">
                         <span>Allergier eller önskemål</span>
-                        <span className="field-hint">Valfritt, till exempel nötallergi.</span>
-                        <textarea rows={3} maxLength={NOTES_MAX} value={guest.notes} ref={fieldRef('notes')}
+                        <textarea rows={3} maxLength={NOTES_MAX} value={guest.notes} ref={fieldRef('notes')} autoFocus={!guest.notes}
                           {...invalid('notes')} onChange={(e) => setGuest({ ...guest, notes: e.target.value })} />
                       </label>
-                      {fieldError('notes')}
-                    </>
-                  )}
-
-                  {step === 'confirm' && (
-                    <fieldset className="order-fields" disabled={busy}>
-                      <legend className="sr-only">{STEP_TITLE.confirm}</legend>
-                      <label className="booking-check">
-                        <input type="checkbox" checked={guest.accept} ref={fieldRef('accept')} {...invalid('accept')}
-                          onChange={(e) => setGuest({ ...guest, accept: e.target.checked })} />
-                        <span>
-                          Jag förstår att beställningen inte kan ändras efter betalning. Avbryter restaurangen får
-                          jag pengarna tillbaka.
-                        </span>
-                      </label>
-                      {fieldError('accept')}
-                      <div ref={giftRef}>
-                        <Slot id="bestall.checkout.giftcard" props={{ value: giftCardCode, onChange: setGiftCardCode, totalOre: total }} />
+                    ) : (
+                      <div className="checkout-fold" data-bq-theme="restaurant">
+                        <Button variant="secondary" size="sm" onClick={() => setNotesOpen(true)}>Allergier eller önskemål?</Button>
                       </div>
-                      <MarketingConsent value={guest.consent} onChange={(consent) => setGuest({ ...guest, consent })} />
-                      <details className="checkout-privacy">
-                        <summary>
-                          Vi använder namn, mobil och e-post till beställningen och kvittot.{' '}
-                          <span className="checkout-privacy-more">Läs mer</span>
-                        </summary>
-                        <GuestDataNotice kind="order" />
-                      </details>
-                    </fieldset>
-                  )}
+                    )}
+                    {fieldError('notes')}
+                    <div className="checkout-fold" ref={giftRef}>
+                      <Slot id="bestall.checkout.giftcard" props={{ value: giftCardCode, onChange: setGiftCardCode, totalOre: total }} />
+                    </div>
+                    {errorField === 'giftCard' && errorNote}
+
+                    <div className="checkout-when" ref={whenRef}>
+                      {pickupRow || (ready && <dl className="cart-ready">{ready}</dl>)}
+                      {lostText && <p className="field-error" role="alert">{lostText}</p>}
+                      {unservedText && <p className="field-error" id="order-unserved" role="alert">{unservedText}</p>}
+                    </div>
+
+                    <label className="booking-check">
+                      <input type="checkbox" checked={guest.accept} ref={fieldRef('accept')} {...invalid('accept')}
+                        onChange={(e) => setGuest({ ...guest, accept: e.target.checked })} />
+                      <span>
+                        Jag förstår att beställningen inte kan ändras efter betalning. Avbryter restaurangen får
+                        jag pengarna tillbaka.
+                      </span>
+                    </label>
+                    {fieldError('accept')}
+                    <MarketingConsent value={guest.consent} onChange={(consent) => setGuest({ ...guest, consent })} />
+                    <details className="checkout-privacy">
+                      <summary>
+                        Vi använder namn, mobil och e-post till beställningen och kvittot.{' '}
+                        <span className="checkout-privacy-more">Läs mer</span>
+                      </summary>
+                      <GuestDataNotice kind="order" />
+                    </details>
+                  </fieldset>
                 </div>
 
                 {tooLarge && (
@@ -937,19 +1058,7 @@ function PickupOrder() {
                     kontakta restaurangen.
                   </p>
                 )}
-                {error && !tooLarge && (
-                  <p className="notice error" role="alert" id={ERROR_ID}>
-                    {error}
-                    {paidOrderId && (
-                      <>
-                        {' '}
-                        <Link to={`/bestallning/${encodeURIComponent(locationId)}/${encodeURIComponent(paidOrderId)}`}>
-                          Se din förra beställning
-                        </Link>
-                      </>
-                    )}
-                  </p>
-                )}
+                {errorField !== 'giftCard' && errorNote}
 
               </form>
             )}
@@ -959,10 +1068,10 @@ function PickupOrder() {
             <div className="checkout-side-sum">
               <h2 className="checkout-sub">Din beställning</h2>
               {summary}
-              {editCart}
             </div>
             {!payDone && (
               <div className="checkout-cta">
+                {!payment && closedText && <p className="notice checkout-closed" role="status">{closedLine}</p>}
                 <button type="submit" form={formId} disabled={ctaDisabled}
                   className={`btn-primary checkout-next${busy || payStatus.busy ? ' is-busy' : ''}`}>
                   {cta}
@@ -1006,9 +1115,9 @@ function PickupOrder() {
           </span>
         </div>
       )}
-      {(closedText ?? laterText) && (
+      {(closedText ?? laterText ?? (nowOpen || null)) && (
         <p className="notice" role="status">
-          {closedText ?? laterText}
+          {closedText ?? laterText ?? 'Nu går det att beställa.'}
         </p>
       )}
       {ordering?.open && ordering.lastOrderAt && (
@@ -1125,6 +1234,7 @@ function PickupOrder() {
             <p className="cart-empty">
               {closedText ? `Brickan är tom. ${closedText}${/[.!]$/.test(closedText) ? '' : '.'}` : 'Brickan är tom. Tryck på + vid en rätt, så hamnar den här.'}
             </p>
+            {error && <p className="notice error" role="alert">{error}</p>}
             </>
           ) : (
           <form className="order-form" onSubmit={next} noValidate>
@@ -1177,7 +1287,7 @@ function PickupOrder() {
                   </div>
                 )}
                 {pickupRow || (ready && <dl className="cart-ready">{ready}</dl>)}
-                {lostText && !error && <p className="field-error" role="alert">{lostText}</p>}
+                {lostText && <p className="field-error" role="alert">{lostText}</p>}
                 {unservedText && <p className="field-error" id="order-unserved" role="alert">{unservedText}</p>}
                 <div className="cart-total">
                   <span>Totalt</span>
@@ -1229,6 +1339,7 @@ function PickupOrder() {
             )}
             </div>
             <div className="checkout-actions">
+              {closedText && <p className="cart-note">{closedLine}</p>}
               <button type="submit" className="btn-primary checkout-next" disabled={!canOrder || tooLarge || Boolean(unservedText)}>
                 Till kassan · {kronor(total)}
               </button>

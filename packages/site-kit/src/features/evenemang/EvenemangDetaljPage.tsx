@@ -29,6 +29,7 @@ import {
   resaleMax,
   time,
   when,
+  withOwnHold,
   type PublicEvent,
   type PublicOccurrence,
   type RememberedPurchase,
@@ -76,7 +77,7 @@ export default function EvenemangDetaljPage() {
   useEffect(() => {
     let live = true
     getEvent(location.locationId, eventId)
-      .then((ev) => live && setLoad(isPublicEvent(ev) ? { kind: 'ready', event: ev } : { kind: 'missing' }))
+      .then((ev) => live && setLoad(isPublicEvent(ev) ? { kind: 'ready', event: withOwnHold(ev) } : { kind: 'missing' }))
       .catch((err) => live && setLoad(isNotFound(err) ? { kind: 'missing' } : { kind: 'error' }))
     return () => {
       live = false
@@ -129,7 +130,7 @@ function occurrenceText(o: PublicOccurrence, tz?: string | null): string {
 function occurrenceStatus(o: PublicOccurrence, listed: number): string {
   if (o.soldOut) return listed ? `Slutsålt, ${listed === 1 ? '1 biljett' : `${listed} biljetter`} från andra gäster` : 'Slutsålt'
   if (o.salesOpen === false) return 'Försäljningen är stängd'
-  return o.left <= 10 ? `${o.left} platser kvar` : 'Biljetter finns'
+  return o.left === 1 ? '1 plats kvar' : o.left <= 10 ? `${o.left} platser kvar` : 'Biljetter finns'
 }
 
 const bookable = (o: PublicOccurrence) => !o.soldOut && o.salesOpen !== false && o.left > 0
@@ -287,7 +288,8 @@ function Purchase({ event, failed, onPaid, onStale }: { event: PublicEvent; /** 
         return
       }
       unpaid.current = id
-      rememberPurchase({ orderId: id, eventId: event.eventId, title: event.title, amountSek: out.amountSek, qty: total, ...times })
+      rememberPurchase({ orderId: id, eventId: event.eventId, title: event.title, amountSek: out.amountSek, qty: total, ...times,
+        hold: { occurrenceId, lines: picked.length ? [] : lines, resale: picked, until: out.expiresAt } })
       setHeld(out)
     } catch (err) {
       const lost = !(err instanceof ApiError) || err.status >= 500

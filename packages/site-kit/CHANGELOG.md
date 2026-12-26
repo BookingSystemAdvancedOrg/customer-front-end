@@ -4,6 +4,46 @@ All notable changes to `@booqy/site-kit`. Semver: removing or renaming
 anything exported from `index.ts`, `testing.ts` or `styles.css` (including a
 CSS variable or class name a site styles) is a major version.
 
+## 0.17.0 (unreleased)
+
+- Queue: the SMS link (`/ko#<token>`) works also when the restaurant takes no sign-ups from the website. A site must
+  register the `/ko` route whenever the plan has the queue (`features.waitlist`), not only with `publicJoin`.
+- Queue: a guest who has been offered a table can leave the queue. After leaving (or once seated, booked or expired)
+  the guest can join again, at the restaurant the link belongs to.
+- Queue: a link whose place is gone says so, and "Boka bord" is shown only when the restaurant has table booking.
+- The empty events page links to `/boka-bord` (it was `/boka`), and only when the restaurant has table booking.
+- Opening hours today: closing at 00:00 no longer adds an "Öppet 00:00-00:00" row to the next day.
+- Events: a guest who reloads while holding the last tickets no longer sees "Slutsålt" for their own seats, on the event and in the list. Only the guest's own browser tab knows about the hold.
+- Events: a new choice that is refused (sold out) leaves the seats the guest already holds. Needs the application release of the same round; an older API frees them first, as before.
+- The event list shows "+2 datum" once the API sends `moreDates`.
+- Bookings past midnight: a booking that ends at midnight reads 22:00-00:00, not 22:00-23:59, when picking a table,
+  paying, on the confirmation and on the booking page. Times that end after midnight (23:30-01:30) come from the API
+  and need no change on the site.
+- Checkout: one step, "Dina uppgifter" (name, mobile, e-mail, the time and the terms, with wishes and gift card folded),
+  then payment. It was three steps ("Vem är du?", "Kvitto och önskemål", "Godkänn och betala"): a site's own browser test
+  that walks through them needs updating. The gift card field keeps its place in the page (`.checkout-form .order-fields`).
+- Ordering page: it notices by itself when ordering opens, pauses or closes and when a pickup time runs out (when the tab is
+  shown again and once a minute while it is visible, never during payment). The cart, the typed text and the focus stay.
+- A pickup time that the server refuses is changed on the same step, not back in the cart. A changed time is said until the
+  guest chooses, and a dish not served at the new time stays in the cart with a text instead of leaving the order.
+- A refused gift card code is said under the field.
+- Order status: an order that is refunded without being cancelled says how much went back and where (gift card, card or
+  Swish), with the words of the e-mail (`GuestOrder.refundedOre`). A refund the restaurant has paid by hand says so
+  (`refundHandled`).
+- Ordering: the owner can limit the orders per pickup time. Full times are not offered; when as soon as possible is full
+  the page offers the first free time, and says "Alla tider är fulla idag." when there is none (`OrderingState.reason: full`).
+  A guest who goes back from payment or reloads keeps the time that their own unpaid order holds.
+- Ordering: the SMS and e-mails about an order are in English for a guest who reads the site in another language
+  than Swedish (the order was always sent as `sv`).
+- Order status: opening an earlier paid order no longer empties a new cart in the same tab.
+- Card guarantee: when Stripe cannot be loaded the step says so, with "Försök igen" that keeps the held table. It
+  showed the loader until the hold ran out. A form that is slow to load says so after 20 seconds.
+- Book a table: a guest who leaves the site and comes back with the Back button is asked to confirm the table again,
+  with the typed details kept. The hold was already released while the countdown went on. The times are no longer
+  fetched while a table is held, so the guest's own table is not swapped for another one.
+
+An older backend sends none of the new fields and everything is as before.
+
 ## 0.16.0 (unreleased)
 
 - Order status: an order partly paid with a gift card shows what the gift card and the card paid, and a cancelled one says what goes back to each (`GuestOrder.giftCard`; an API without it keeps the old text).
