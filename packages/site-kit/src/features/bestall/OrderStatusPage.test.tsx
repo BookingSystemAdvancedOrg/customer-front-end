@@ -212,6 +212,33 @@ describe('OrderStatusPage', () => {
     )
   })
 
+  it('says what the gift card and the card paid', async () => {
+    statuses = [order({ paidWith: { method: 'card', brand: 'visa', last4: '4242' }, giftCard: { last4: 'K7QM', debitedOre: 10000 } })]
+    renderAt('#tok')
+    expect((await screen.findByText('Presentkort ****K7QM')).parentElement).toHaveTextContent('100 kr')
+    expect(screen.getByText('Visa ****4242').parentElement).toHaveTextContent('150 kr')
+  })
+
+  it('a cancelled order paid partly with a gift card: each part goes back where it came from', async () => {
+    const card = { paidWith: { method: 'card', brand: 'visa', last4: '4242' } }
+    const split = 'Hela beloppet betalas tillbaka: 100 kr till ditt presentkort ****K7QM och 150 kr till ditt kort inom några bankdagar.'
+    statuses = [order({ status: 'cancelled', ...card, giftCard: { last4: 'K7QM', debitedOre: 10000, refundedOre: 10000 } })]
+    const { unmount } = renderAt('#tok')
+    expect(await screen.findByText(/betalas tillbaka/)).toHaveTextContent(split)
+    unmount()
+    // The gift card part is not booked back yet: the same promise as the e-mail.
+    statuses = [order({ status: 'cancelled', ...card, giftCard: { last4: 'K7QM', debitedOre: 10000 } })]
+    renderAt('#tok')
+    expect(await screen.findByText(/betalas tillbaka/)).toHaveTextContent(split)
+  })
+
+  it('a cancelled order paid only with a gift card never mentions a card refund', async () => {
+    statuses = [order({ status: 'cancelled', giftCard: { last4: 'K7QM', debitedOre: 25000, refundedOre: 25000 } })]
+    renderAt('#tok')
+    expect(await screen.findByText(/förs tillbaka/)).toHaveTextContent('Hela beloppet, 250 kr, förs tillbaka till ditt presentkort ****K7QM.')
+    expect(screen.queryByText(/till ditt kort/)).toBeNull()
+  })
+
   it('a refund that came back: the restaurant pays back another way, no method promise', async () => {
     sessionStorage.setItem(`order-token:${ID}`, 'tok')
     statuses = [order({ status: 'cancelled', paymentStatus: 'refunded', paidWith: { method: 'swish' }, refundIssue: true })]
@@ -220,6 +247,35 @@ describe('OrderStatusPage', () => {
       'Återbetalningen gick inte fram. Restaurangen betalar tillbaka på annat sätt och hör av sig.',
     )
     expect(screen.queryByText(/via Swish/)).toBeNull()
+  })
+
+  it.each([
+    [{ refundedOre: 5000 }, 'Restaurangen har betalat tillbaka 50 kr till ditt kort inom några bankdagar.'],
+    [{ giftCard: { last4: 'K7QM', debitedOre: 10000, refundedOre: 4000 } }, 'Restaurangen har betalat tillbaka 40 kr till ditt presentkort ****K7QM.'],
+    [{ refundedOre: 15000, giftCard: { last4: 'K7QM', debitedOre: 10000, refundedOre: 4000 } },
+      'Restaurangen har betalat tillbaka 190 kr: 40 kr till ditt presentkort ****K7QM och 150 kr till ditt kort inom några bankdagar.'],
+  ])('an order refunded after pickup says what went back and where: %j', async (extra, text) => {
+    statuses = [order({ status: 'completed', paymentStatus: 'partly_refunded', paidWith: { method: 'card' }, ...extra })]
+    renderAt('#tok')
+    expect(await screen.findByText(text)).toBeInTheDocument()
+  })
+
+  it('an order that is not refunded says nothing about it', async () => {
+    statuses = [order({ status: 'completed', paymentStatus: 'paid', giftCard: { last4: 'K7QM', debitedOre: 10000 } })]
+    renderAt('#tok')
+    expect(await screen.findByText('Presentkort ****K7QM')).toBeInTheDocument()
+    expect(screen.queryByText(/betala(t|r|s) tillbaka/)).toBeNull()
+  })
+
+  it('a late payment that went back says the amount; one the restaurant paid by hand says so', async () => {
+    statuses = [order({ status: 'confirmed', paymentStatus: 'refunded', paidLate: true, refundedOre: 25000, paidWith: { method: 'swish' } })]
+    const view = renderAt('#tok')
+    expect(await screen.findByText(/maten lagas inte/)).toHaveTextContent(
+      'Restaurangen har betalat tillbaka 250 kr via Swish, oftast inom några minuter.')
+    view.unmount()
+    statuses = [order({ status: 'confirmed', paymentStatus: 'refunded', paidLate: true, refundIssue: true, refundHandled: true })]
+    renderAt('#tok')
+    expect(await screen.findByText('Återbetalningen gick inte fram, så restaurangen har betalat tillbaka på annat sätt.')).toBeInTheDocument()
   })
 
   it('without any token it asks for the link', () => {
@@ -340,5 +396,62 @@ describe('OrderStatusPage: the answer first', () => {
     expect(screen.getByText('Säg ditt namn eller #12 när du hämtar.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Visa vägen' })).toHaveAttribute('href', expect.stringContaining('query=Gatan%201'))
     expect(screen.getByText('#12')).not.toHaveClass('order-code--waiting')
+  })
+})
+
+describe('OrderStatusPage for pickup later the same day', () => {
+  const SIX = '2026-10-12T16:00:00Z'
+
+  it('says the chosen time, and asks the server less often while it is hours away', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-10-12T08:00:00Z') })
+    statuses = [order({ pickupAt: SIX, readyEstimate: SIX })]
+    renderAt('#tok')
+    expect(await screen.findByText(/^Hämtas/)).toHaveTextContent('Hämtas 18:00')
+    expect(screen.queryByText(/^Klar ca/)).toBeNull()
+    expect(screen.getByText('Maten lagas till 18:00. Vi sms:ar när köket börjar och när den är klar att hämta.')).toBeInTheDocument()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(STATUS_POLL_MS * 2)
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('says the new time when the payment came too late for the chosen one', async () => {
+    statuses = [order({ pickupAt: SIX, readyEstimate: '2026-10-12T16:30:00Z' })]
+    renderAt('#tok')
+    expect(await screen.findByText(/^Klar ca/)).toHaveTextContent('18:30')
+    expect(screen.queryByText(/^Hämtas/)).toBeNull()
+  })
+})
+
+describe('OrderStatusPage and the cart', () => {
+  const unpaid = (orderId: string) => JSON.stringify({ requestId: 'r', orderId, statusToken: 't' })
+
+  beforeEach(() => {
+    sessionStorage.setItem(`order-token:${ID}`, 'tok')
+    sessionStorage.setItem('order-cart:loc-1', '{"pizza":1}')
+    statuses = [order({ paymentStatus: 'paid' })]
+  })
+
+  it('empties the cart when the order that was paid is the one the tab is waiting for', async () => {
+    sessionStorage.setItem('order-unpaid:loc-1', unpaid(ID))
+    renderAt()
+    await screen.findByRole('heading', { name: 'Mottagen' })
+    await waitFor(() => expect(sessionStorage.getItem('order-cart:loc-1')).toBeNull())
+    expect(sessionStorage.getItem('order-unpaid:loc-1')).toBeNull()
+  })
+
+  it.each([
+    ['a newer unpaid order', unpaid('n'.repeat(32))],
+    ['no order placed yet', null],
+  ])('keeps a new cart when an older paid order is opened: %s', async (_case, stored) => {
+    if (stored) sessionStorage.setItem('order-unpaid:loc-1', stored)
+    renderAt()
+    await screen.findByRole('heading', { name: 'Mottagen' })
+    expect(sessionStorage.getItem('order-cart:loc-1')).toBe('{"pizza":1}')
+    expect(sessionStorage.getItem('order-unpaid:loc-1')).toBe(stored)
   })
 })

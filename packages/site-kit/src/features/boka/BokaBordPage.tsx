@@ -4,10 +4,11 @@ import { Link } from 'react-router-dom'
 import { useSite } from '../../shared/SiteContext'
 import { SkelTimes } from '../../shared/Skeleton'
 import { Slot } from '../../shared/slots'
+import { openStatus } from '../../shared/locationApi'
 import { PhoneInput } from '../../shared/PhoneInput'
 import { useLocationInfo } from '../../shared/useLocationInfo'
 import AddToCalendar from '../../shared/AddToCalendar'
-import { bookingEvent, restaurantName } from '../../shared/calendar'
+import { bookingEvent, restaurantName, timeSpan } from '../../shared/calendar'
 import {
   EMAIL_MAX,
   NAME_MAX,
@@ -85,6 +86,8 @@ function guestErrors(g: Guest): GuestErrors {
   return errors
 }
 
+export const HOLD_LET_GO_TEXT = 'Bordet hålls inte längre åt dig. Bekräfta det igen, dina uppgifter är kvar.'
+
 /** Stämmer mediafrågan? Utan matchMedia (tester, gamla webbvyer) räknas skärmen som smal. */
 function useMedia(query: string): boolean {
   return useSyncExternalStore(
@@ -132,6 +135,9 @@ export default function BokaBordPage() {
   const dates = useMemo(() => bookableDates(today), [today])
 
   const hours = location.businessHours ?? {}
+  // Kön gäller bord i dag: bara när dagens datum är valt och restaurangen är öppen eller öppnar senare i dag.
+  const status = openStatus(hours, location.specialDays, location.timezone || undefined)
+  const queueOpen = status.open || /^Öppnar \d/.test(status.text)
   // Har restaurangen stängt i dag börjar väljaren på nästa öppna dag.
   const firstDate =
     (closedDay(hours, location.specialDays, today) && nextOpenDate(dates, today, hours, location.specialDays)) || today
@@ -249,11 +255,16 @@ export default function BokaBordPage() {
   // blivit en bokning.
   const holdRef = useRef<TableHold | null>(null)
   const expired = useRef(false)
+  /** Släppt när sidan lämnades (pagehide), tills gästen är tillbaka. */
+  const letGone = useRef(false)
+  /** Tillbaka på sidan: rulla till bordet när det visas igen. */
+  const returned = useRef(false)
   const onExpire = useRef<() => void>(() => {})
   useEffect(() => {
     holdRef.current = hold && !booked && !pending ? hold : null
     onExpire.current = () => {
-      if (expired.current || !hold) return
+      // letGone: redan släppt när sidan lämnades, och gästen är på väg tillbaka (onBack).
+      if (expired.current || !hold || letGone.current) return
       expired.current = true
       void releaseHold(location.locationId, hold).catch(() => undefined)
       restart(HOLD_EXPIRED_TEXT)
@@ -272,21 +283,49 @@ export default function BokaBordPage() {
     return () => window.clearInterval(timer)
   }, [deadline])
 
+  // Släppt när sidan lämnades: kommer gästen tillbaka (sidan sparad av
+  // webbläsaren) får bordet bekräftas igen. Uppgifterna ligger kvar.
+  const onBack = useRef<() => void>(() => {})
+  useEffect(() => {
+    onBack.current = () => {
+      if (!letGone.current) return
+      letGone.current = false
+      returned.current = true
+      // En nedräkning som gått ut under tiden får inte nollställa uppgifterna.
+      expired.current = true
+      setHold(null)
+      setDeadline(null)
+      setFormError(null)
+      setSlotNotice({ step: 'tables', text: HOLD_LET_GO_TEXT })
+      setRefresh((n) => n + 1)
+    }
+  })
+
   // Lämnar gästen sidan släpps borden direkt (annars när tiden gått ut).
   useEffect(() => {
     const letGo = () => {
       const h = holdRef.current
       if (h) void releaseHold(location.locationId, h, { keepalive: true }).catch(() => undefined)
       holdRef.current = null
+      return h
     }
-    window.addEventListener('pagehide', letGo)
+    const leave = () => {
+      if (letGo()) letGone.current = true
+    }
+    const back = (e: PageTransitionEvent) => {
+      if (e.persisted) onBack.current()
+    }
+    window.addEventListener('pagehide', leave)
+    window.addEventListener('pageshow', back)
     return () => {
-      window.removeEventListener('pagehide', letGo)
+      window.removeEventListener('pagehide', leave)
+      window.removeEventListener('pageshow', back)
       letGo()
     }
   }, [location.locationId])
 
-  const choosing = enabled && !booked && !pending
+  // Medan bordet hålls hämtas inget: listan saknar gästens eget bord, och valet skulle bytas mot ett annat.
+  const choosing = enabled && !booked && !pending && !hold
   useEffect(() => {
     if (!choosing) return
     const timer = window.setInterval(() => setTick((n) => n + 1), SLOTS_REFRESH_MS)
@@ -304,7 +343,8 @@ export default function BokaBordPage() {
         if (cancelled) return
         setFetched({ key: slotsKey, availability: a, error: null })
         const cur = latest.current
-        if (!cur.startTime) return
+        // Svaret kom efter att bordet börjat hållas: se choosing.
+        if (!cur.startTime || holdRef.current) return
         const still = a.slots.find((s) => s.startTime === cur.startTime)
         if (!still) {
           setStartTime(null)
@@ -315,6 +355,8 @@ export default function BokaBordPage() {
         if (cur.option && !(still.options ?? []).some((o) => sameTables(o, cur.option))) {
           const next = bestOption(still.options ?? [])
           setOption(next)
+          // Notisen säger att vi valt ett annat; "Välj ett annat bord" från servern gäller inte längre.
+          if (next) setFormError(null)
           setSlotNotice({
             step: 'tables',
             text: next
@@ -407,6 +449,13 @@ export default function BokaBordPage() {
     justHeld.current = false
     void glideTo(headRef.current, { block: 'start' }).then(() => detailsHeadRef.current?.focus({ preventScroll: true }))
   }, [hold])
+
+  // Tillbaka från en annan sida: visa bordet som ska bekräftas igen.
+  useEffect(() => {
+    if (!returned.current || hold || !slot) return
+    returned.current = false
+    void glideTo(choiceRef.current, { block: wide ? 'nearest' : 'start' })
+  }, [hold, slot, wide])
 
   /** Klickeffekten på de valda borden och deras knapp i listan. */
   function celebrate(o: TableOption) {
@@ -514,6 +563,7 @@ export default function BokaBordPage() {
     setHolding(true)
     setFormError(null)
     setRestartNotice(null)
+    setSlotNotice(null)
     try {
       const held = await holdTables(location.locationId, {
         date,
@@ -707,7 +757,7 @@ export default function BokaBordPage() {
         <dl className="booking-summary">
           <div><dt>Restaurang</dt><dd translate="no">{booked.location?.name ?? info.name}</dd></div>
           <div><dt>Datum</dt><dd>{formatDate(booked.date)}</dd></div>
-          <div><dt>Tid</dt><dd>{booked.startTime}-{booked.endTime}</dd></div>
+          <div><dt>Tid</dt><dd>{timeSpan(booked)}</dd></div>
           {lengthText(booked) && <div><dt>Bokningstid</dt><dd>{lengthText(booked)}</dd></div>}
           <div><dt>Antal</dt><dd>{persons(booked.partySize)}</dd></div>
           {bookedLabels.every(Boolean) && bookedLabels.length > 0 && (
@@ -819,7 +869,7 @@ export default function BokaBordPage() {
             <div className="notice notice--stack" role="status">
               <p>{`Inga lediga tider för ${persons(partySize)} ${formatDate(date)}.`}</p>
               <p className="cell-muted">Prova en annan dag, eller ändra antalet personer.</p>
-              <Slot id="boka.full" props={{ locationId: location.locationId }} />
+              {date === today && queueOpen && <Slot id="boka.full" props={{ locationId: location.locationId }} />}
             </div>
           )}
           {!loadingSlots && !slotsRetry && slots.length === 0 && (
@@ -838,7 +888,7 @@ export default function BokaBordPage() {
                 <p className="booking-summary-line" aria-live="polite">
                   <span className="summary-kicker">Ditt val</span>
                   <span>
-                    {`${formatShortDate(date)} · ${slot.startTime}-${slot.endTime} · ${persons(partySize)} · ${tableNames(option.tableIds.map(nameOf), { word: 'bord' })}`}
+                    {`${formatShortDate(date)} · ${timeSpan(slot)} · ${persons(partySize)} · ${tableNames(option.tableIds.map(nameOf), { word: 'bord' })}`}
                   </span>
                 </p>
                 {lengthText(slot) && <p className="cell-muted booking-length">{`Bokningstid: ${lengthText(slot)}.`}</p>}
@@ -888,7 +938,7 @@ export default function BokaBordPage() {
             <div className="booking-summary-line" aria-live="polite">
               <span className="summary-kicker">Ditt bord</span>
               <span>
-                {`${formatDate(hold.date)} kl ${hold.startTime}-${hold.endTime} · ${persons(hold.partySize)} · ${tableNames(heldLabels, { word: 'bord' })}`}
+                {`${formatDate(hold.date)} kl ${timeSpan(hold)} · ${persons(hold.partySize)} · ${tableNames(heldLabels, { word: 'bord' })}`}
               </span>
             </div>
             {lengthText(hold) && <p className="cell-muted booking-length">{`Bokningstid: ${lengthText(hold)}.`}</p>}

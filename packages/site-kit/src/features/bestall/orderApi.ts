@@ -7,6 +7,7 @@ import { formatOre } from '../../shared/money'
 import { withAttribution } from '../../shared/visits'
 import { CART_KEY_PREFIX, ORDER_TOKEN_PREFIX, ORDER_UNPAID_PREFIX } from '../../shared/storageRegistry'
 import type { PaidWith } from '../../shared/payment/paidWith'
+import type { PublicMenuItem } from '../meny/menuApi'
 
 /**
  * Matbeställning (backend payment-intent / get-order, docs/ORDERS.md).
@@ -34,12 +35,15 @@ export type OrderMode = 'pickup' | 'table'
 
 export interface OrderingState {
   open: boolean
-  reason?: 'disabled' | 'no_payments' | 'paused' | 'closed'
+  /** full: så snart som möjligt har så många beställningar som köket tar; pickupTimes har de lediga tiderna. */
+  reason?: 'disabled' | 'no_payments' | 'paused' | 'closed' | 'full'
   pickup?: boolean
   prepMinutes?: number
   closesAt?: string
   lastOrderAt?: string
   pausedUntil?: string
+  /** Tider senare i dag gästen kan välja (UTC), även när det är stängt eller pausat just nu. Saknas från en äldre backend. */
+  pickupTimes?: string[]
 }
 
 export interface OrderRequest {
@@ -51,7 +55,10 @@ export interface OrderRequest {
   phone: string
   email: string
   notes?: string
-  language: 'sv'
+  /** Vald hämtningstid senare i dag, en av pickupTimes. Utelämnad = så snart som möjligt. */
+  pickupAt?: string
+  /** SMS och mejl om beställningen (API:t har bara de två). */
+  language: 'sv' | 'en'
   acceptTerms: true
   /** Välkomsterbjudandets kod (ABCD-EFGH). */
   discountCode?: string
@@ -92,7 +99,7 @@ export interface GuestOrder {
   locationId: string
   number?: number
   status: 'pending_payment' | 'confirmed' | 'preparing' | 'ready' | 'completed' | 'cancelled' | 'failed'
-  paymentStatus?: 'processing' | 'paid' | 'failed' | 'refunded'
+  paymentStatus?: 'processing' | 'paid' | 'failed' | 'partly_refunded' | 'refunded'
   mode: OrderMode
   tableLabel?: string
   lines: {
@@ -110,17 +117,39 @@ export interface GuestOrder {
   vat?: { rate: number; gross: number; net: number; vat: number }[]
   customerName?: string
   confirmedAt?: string
+  /** Gästens valda hämtningstid; saknas = så snart som möjligt. */
+  pickupAt?: string
   readyEstimate?: string
   readyAt?: string
   location?: { name?: string; address?: string; phoneNumber?: string | null }
   /** Hur gästen betalade (sätts när betalningen gått igenom). */
   paidWith?: PaidWith
+  /** Delen som betalades med presentkort (öre). Äldre API skickar den inte. */
+  giftCard?: { last4?: string; debitedOre?: number; refundedOre?: number }
   /** En återbetalning kom tillbaka till restaurangen (Swish nekade): restaurangen betalar tillbaka på annat sätt. */
   refundIssue?: boolean
+  /** Med refundIssue: restaurangen säger att den har betalat. */
+  refundHandled?: boolean
+  /** Återbetalt samma väg som gästen betalade (öre), utan presentkortets del. Äldre API skickar den inte. */
+  refundedOre?: number
   /** Obetald och betalningen är fortfarande öppen hos Stripe: gästen kan betala samma beställning här. */
   payment?: { clientSecret: string; stripeAccount: string; chargedAmount?: number }
   /** Betalningen kom in efter beställningens dag: maten lagas inte och restaurangen betalar tillbaka. */
   paidLate?: boolean
+}
+
+/**
+ * Det läget betyder för gästen: tiderna som går att välja, tiden som gäller
+ * ('' = så snart som möjligt) och om det alls går att beställa. En flik som
+ * stått öppen över natten behåller klockslaget gästen valde.
+ */
+export function pickupState(ordering: OrderingState | null, wantedAt: string, timeZone?: string | null) {
+  const open = Boolean(ordering?.open && ordering.pickup)
+  const times = (ordering?.pickup && ordering.pickupTimes) || []
+  const wanted = wantedAt && (times.includes(wantedAt) ? wantedAt
+    : times.find((at) => clock(at, timeZone) === clock(wantedAt, timeZone)))
+  const pickupAt = wanted || (open ? '' : times[0] ?? '')
+  return { open, times, pickupAt, canOrder: open || Boolean(pickupAt) }
 }
 
 const path = (locationId: string) => `/locations/${encodeURIComponent(locationId)}`
@@ -181,6 +210,42 @@ export interface UnpaidOrder {
   requestId: string
   orderId: string
   statusToken: string
+  /** Gästen har tryckt på Betala och kan vara hos Klarna eller banken. */
+  left?: boolean
+  /** Kvarten som beställningen räknas i hos servern, och tiden gästen valde (saknas = så snart som möjligt). */
+  slotAt?: string
+  pickupAt?: string
+}
+
+const SLOT_MS = 15 * 60_000
+/** Kvarten då något beställt nu är klart (application shared/orders.py slot_of). */
+const asapSlot = (now: number, prepMinutes = 20) =>
+  new Date(Math.floor((now + prepMinutes * 60_000) / SLOT_MS) * SLOT_MS).toISOString().replace('.000Z', 'Z')
+
+/** Platsen en ny beställning tar, sparad med den. */
+export function placeOf(pickupAt: string, ordering: OrderingState | null, now = Date.now()): Pick<UnpaidOrder, 'slotAt' | 'pickupAt'> {
+  return pickupAt ? { slotAt: pickupAt, pickupAt } : { slotAt: asapSlot(now, ordering?.prepMinutes) }
+}
+
+/**
+ * Gästens egen obetalda beställning räknas i sin tid, men servern släpper den
+ * när gästen skickar en ny: den tiden är aldrig full för gästen själv. Är den
+ * ändå det säger servern nej när beställningen skickas.
+ */
+export function withOwnPlace(ordering: OrderingState, own: UnpaidOrder | null, now = Date.now()): OrderingState {
+  if (!own?.slotAt || !ordering.pickup || ordering.reason === 'no_payments') return ordering
+  const { slotAt, pickupAt } = own
+  let mine = ordering
+  if (ordering.reason === 'full' && asapSlot(now, ordering.prepMinutes) === slotAt) {
+    mine = { ...ordering, open: true }
+    delete mine.reason
+  }
+  const kitchen = Math.max(now, Date.parse(ordering.pausedUntil ?? '') || 0)
+  const inTime = Date.parse(pickupAt ?? '') >= kitchen + (ordering.prepMinutes ?? 20) * 60_000
+  if (pickupAt && inTime && ordering.pickupTimes && !ordering.pickupTimes.includes(pickupAt)) {
+    mine = { ...mine, pickupTimes: [...ordering.pickupTimes, pickupAt].sort() }
+  }
+  return mine
 }
 
 const unpaidKey = (locationId: string) => `${ORDER_UNPAID_PREFIX}${locationId}`
@@ -198,11 +263,32 @@ export function loadUnpaid(locationId: string): UnpaidOrder | null {
   try {
     const raw = JSON.parse(sessionStorage.getItem(unpaidKey(locationId)) ?? 'null') as Partial<UnpaidOrder> | null
     return typeof raw?.requestId === 'string' && typeof raw.orderId === 'string' && typeof raw.statusToken === 'string'
-      ? { requestId: raw.requestId, orderId: raw.orderId, statusToken: raw.statusToken }
+      ? { requestId: raw.requestId, orderId: raw.orderId, statusToken: raw.statusToken, ...(raw.left ? { left: true } : {}),
+        ...(typeof raw.slotAt === 'string' ? { slotAt: raw.slotAt } : {}), ...(typeof raw.pickupAt === 'string' ? { pickupAt: raw.pickupAt } : {}) }
       : null
   } catch {
     return null
   }
+}
+
+const LEFT_CHECK_MS = import.meta.env.MODE === 'test' ? 0 : 2_000
+
+/**
+ * Gästen gick till Klarna eller banken och tryckte på Tillbaka: är beställningen
+ * obetald ('unpaid') eller har betalningen kommit fram ('paid')? Null = det går
+ * inte att säga. En betalning som just godkänts kan stå som öppen några
+ * sekunder, så "obetald" kräver två svar.
+ */
+export async function leftOrderState(locationId: string, order: UnpaidOrder): Promise<'unpaid' | 'paid' | null> {
+  for (let i = 0; i < 2; i++) {
+    if (i) await new Promise((done) => setTimeout(done, LEFT_CHECK_MS))
+    const now = await getOrder(locationId, order.orderId, order.statusToken).catch(() => null)
+    if (!now || now.status === 'cancelled') return null
+    if (now.status === 'failed') return 'unpaid'
+    if (now.status !== 'pending_payment') return 'paid'
+    if (!now.payment) return null
+  }
+  return 'unpaid'
 }
 
 // --- varukorgen (per plats, finns kvar om gästen avbryter betalningen) ---------
@@ -266,6 +352,34 @@ export function saveCart(locationId: string, cart: Cart): void {
   }
 }
 
+// --- hämtningstiden (per plats, som varukorgen) ---------------------------------
+
+const pickupKey = (locationId: string) => `${cartKey(locationId)}:pickup`
+
+/** Vald tid (UTC); '' = så snart som möjligt. */
+export function loadPickup(locationId: string): string {
+  try {
+    return sessionStorage.getItem(pickupKey(locationId)) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export function savePickup(locationId: string, pickupAt: string): void {
+  try {
+    if (pickupAt) sessionStorage.setItem(pickupKey(locationId), pickupAt)
+    else sessionStorage.removeItem(pickupKey(locationId))
+  } catch {
+    // Som ovan.
+  }
+}
+
+/** Serveras rätten då? '' = just nu, som servern svarade när menyn hämtades. */
+export function servedAt(dish: PublicMenuItem, at: string, timeZone?: string | null): boolean {
+  if (!at || !dish.availability) return dish.availableNow !== false
+  return openStatus(dish.availability, [], timeZone || undefined, new Date(at)).open
+}
+
 /** Önskemål och allergi per rätt i varukorgen (gäller alla av den rätten). */
 export type LineNote = { note?: string; allergy?: string }
 export type LineNotes = Record<string, LineNote>
@@ -304,6 +418,7 @@ export function lineExtras(n: LineNote | undefined): LineNote {
 
 export function clearCart(locationId: string): void {
   saveUnpaid(locationId, null)
+  savePickup(locationId, '')
   try {
     sessionStorage.removeItem(notesKey(locationId))
   } catch {
@@ -365,6 +480,8 @@ export function closedMessage(state: OrderingState, phone: string): string {
       return `Köket har fullt upp just nu - beställ igen efter ${clock(state.pausedUntil)}.`
     case 'closed':
       return 'Vi tar inte emot beställningar just nu (utanför öppettiderna).'
+    case 'full':
+      return 'Alla tider är fulla idag.'
     default:
       return `Det går inte att beställa online just nu.${phone ? ` Ring oss på ${phone}.` : ''}`
   }
@@ -419,6 +536,7 @@ const ORDER_ERRORS: Record<string, string> = {
   previous_order_paid:
     'Din förra beställning är redan betald och har gått till köket, så den här skickades inte. Se den förra innan du beställer igen.',
   ordering_closed: 'Vi har precis slutat ta emot beställningar för idag.',
+  pickup_time_unavailable: 'Den tiden går inte att välja längre. Välj en ny tid och försök igen.',
   ordering_paused: 'Köket har pausat beställningar en stund. Försök igen om en liten stund.',
   ordering_disabled: 'Det går inte att beställa online just nu.',
   ordering_no_payments: 'Betalningen är inte tillgänglig just nu.',

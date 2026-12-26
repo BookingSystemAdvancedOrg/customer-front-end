@@ -76,7 +76,10 @@
   margin: 0;
   font: 700 clamp(1rem, 5vw, 1.25rem)/1.2 var(--bq-font-display);
   color: var(--ink);
+  /* Titeln som den är skriven: en sajt med versala rubriker delar annars orden mitt i på en telefon. */
+  text-transform: none;
   overflow-wrap: anywhere;
+  hyphens: auto;
 }
 .evenemang-item__title a {
   color: inherit;
@@ -316,7 +319,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--bq-space-2);
-  margin: 0;
+  margin: var(--bq-space-2) 0 0;
 }
 
 /* Evenemangets bild (samma bild-CDN som menyn), överst på biljetten */

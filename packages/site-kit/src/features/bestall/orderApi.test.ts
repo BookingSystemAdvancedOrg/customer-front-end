@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../shared/api'
-import { isGiftCardError, knownOrderError, orderErrorMessage, stockholmDate, vatBreakdown, vatRate } from './orderApi'
+import { isGiftCardError, knownOrderError, orderErrorMessage, placeOf, stockholmDate, vatBreakdown, vatRate, withOwnPlace } from './orderApi'
 
 describe('vatRate (same rule as the server)', () => {
   it('uses 25 % for alcohol and 12 % at the table (older orders)', () => {
@@ -71,5 +71,36 @@ describe('knownOrderError', () => {
     expect(knownOrderError(new ApiError(410, 'table_ordering_off'))).toBe('Beställ och betala i kassan i restaurangen.')
     expect(knownOrderError(new ApiError(500, 'boom'))).toBeNull()
     expect(knownOrderError(new TypeError('Failed to fetch'))).toBeNull()
+  })
+})
+
+describe('withOwnPlace', () => {
+  const now = Date.parse('2026-11-16T10:02:00Z')
+  const own = { requestId: 'r', orderId: 'o', statusToken: 't' }
+  const base = { open: true, pickup: true, prepMinutes: 20, pickupTimes: ['2026-11-16T17:00:00Z'] }
+  const full = { ...base, open: false, reason: 'full' as const }
+  const HALF = '2026-11-16T10:30:00Z'
+
+  it('as soon as possible is open when the own unpaid order is in that quarter', () => {
+    const asap = { ...own, ...placeOf('', base, now) }
+    expect(asap.slotAt).toBe('2026-11-16T10:15:00Z')
+    expect(withOwnPlace(full, asap, now)).toEqual(base)
+    // En kvart senare gäller nästa kvart, och den är full av andra.
+    expect(withOwnPlace(full, asap, now + 15 * 60_000)).toBe(full)
+  })
+
+  it('the own time is offered until the kitchen can no longer make it', () => {
+    const timed = { ...own, ...placeOf(HALF, base, now) }
+    expect(withOwnPlace(base, timed, now).pickupTimes).toEqual([HALF, '2026-11-16T17:00:00Z'])
+    expect(withOwnPlace(base, timed, Date.parse('2026-11-16T10:11:00Z'))).toBe(base)
+    const paused = { ...base, open: false, reason: 'paused' as const, pausedUntil: '2026-11-16T10:20:00Z' }
+    expect(withOwnPlace(paused, timed, now)).toBe(paused)
+  })
+
+  it('changes nothing without an own order, or when the restaurant takes no orders', () => {
+    expect(withOwnPlace(full, null, now)).toBe(full)
+    expect(withOwnPlace(full, own, now)).toBe(full)
+    const off = { ...base, open: false, reason: 'no_payments' as const, pickupTimes: [] }
+    expect(withOwnPlace(off, { ...own, ...placeOf(HALF, base, now) }, now)).toBe(off)
   })
 })

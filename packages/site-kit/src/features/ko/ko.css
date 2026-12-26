@@ -1,8 +1,13 @@
 /* Kö: luft mellan meddelanden, formuläret och knapparna. Bara @booqy/brand-tokens. */
 .ko-page > .bq-bar,
+.ko-page > .bq-btn,
 .ko-page form > .bq-bar,
 .ko-page form > .bq-btn {
   margin-block: var(--bq-space-3);
+}
+/* Länkarna under texten (boka, ring) går att träffa var för sig. */
+.ko-page > p + p {
+  margin-top: var(--bq-space-3);
 }
 /* Luft mellan inledningen och första fältet, och mellan fälten och integritetsrutan. */
 .ko-page > p + form {

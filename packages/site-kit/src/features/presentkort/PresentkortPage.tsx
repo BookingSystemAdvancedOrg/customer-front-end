@@ -11,6 +11,7 @@ import { useRequestId } from '../../shared/requestId'
 import { PaidStamp } from '../../shared/payment/PaymentTicket'
 import { PaymentIntentForm } from '../../shared/payment/PaymentIntentForm'
 import type { IntentPaid } from '../../shared/payment/PaymentIntentForm'
+import { NOT_PAID_TEXT, UNSURE_TEXT, leftPaymentState } from '../../shared/payment/leftPayment'
 import { validEmail } from '../boka/bookingApi'
 import {
   getOffer,
@@ -64,13 +65,40 @@ export default function PresentkortPage() {
   // Tillfälligt fel (nät, 429, 5xx): gästen får försöka igen, vi säger inte att presentkort saknas.
   const [loadFailed, setLoadFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const [pay, setPay] = useState<{ checkout: Checkout; gift: Gift } | null>(null)
+  const [pay, setPay] = useState<{ checkout: Checkout; gift: Gift; notice?: string } | null>(null)
   const checkout = pay?.checkout
   // Betalsteget börjar med kortet och "Skickas till", inte mitt i betalformuläret.
   const payRef = useRef<HTMLDivElement>(null)
   const [returned] = useState(returnedFromStripe)
   const [paid, setPaid] = useState<Paid | null>(returned.paid)
   const info = useLocationInfo()
+  // Köpet gästen lämnade för Klarna eller banken utan att betala.
+  const [stored] = useState(rememberedPurchase)
+  const left = paid ? undefined : stored?.left
+  const [notice, setNotice] = useState<string | null>(
+    returned.failed ? 'Betalningen gick inte igenom och inget har dragits. Försök igen, gärna med ett annat betalsätt.' : null)
+
+  useEffect(() => {
+    if (!left || !stored) return
+    let live = true
+    void leftPaymentState(config.stripe?.publishableKey, left).then((state) => {
+      if (!live) return
+      rememberPurchase({ ...stored, left: undefined })
+      if (state === 'succeeded' || state === 'processing') return setPaid(state)
+      if (state !== 'open') return setNotice((n) => n ?? (state ? NOT_PAID_TEXT : UNSURE_TEXT))
+      // Samma betalning igen, så att gästen slipper fylla i allt. Namn, hälsning och adress sparas aldrig i webbläsaren.
+      setPay((now) => now ?? {
+        checkout: { ...left, amountSek: stored.amountSek, expiresAt: stored.expiresAt },
+        gift: { amountSek: stored.amountSek, name: '', greeting: '', sendTo: '' },
+        notice: NOT_PAID_TEXT,
+      })
+    })
+    return () => {
+      live = false
+    }
+    // Bara när sidan öppnas.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     getOffer(location.locationId)
@@ -117,15 +145,13 @@ export default function PresentkortPage() {
   return (
     <section className="page-hero page-prose presentkort-page presentkort-page--buy" data-bq-theme="restaurant">
       <h1>Presentkort</h1>
-      {returned.failed && !checkout ? (
-        <Bar variant="banner" tone="danger">Betalningen gick inte igenom och inget har dragits. Försök igen, gärna med ett annat betalsätt.</Bar>
-      ) : null}
+      {notice && !checkout ? <Bar variant="banner" tone="danger">{notice}</Bar> : null}
       <p>{`Ge bort en middag hos ${config.tenant.name}. Presentkortet gäller i ${offer.validityMonths} månader och kan användas både i restaurangen och när man beställer här på hemsidan.`}</p>
       {pay ? (
         <div ref={payRef} className="gift-layout">
           <GiftCard {...pay.gift} months={offer.validityMonths} />
           <div className="gift-main">
-            <p className="gift-sendto">Skickas till <strong translate="no">{pay.gift.sendTo}</strong></p>
+            {pay.gift.sendTo ? <p className="gift-sendto">Skickas till <strong translate="no">{pay.gift.sendTo}</strong></p> : null}
             <PaymentIntentForm
               clientSecret={pay.checkout.clientSecret}
               stripeAccount={pay.checkout.stripeAccount}
@@ -135,26 +161,34 @@ export default function PresentkortPage() {
               onBack={() => setPay(null)}
               backLabel="Ändra"
               topRef={payRef}
+              notice={pay.notice}
+              onLeaving={(leaving) => {
+                const purchase = rememberedPurchase()
+                if (purchase) rememberPurchase({ ...purchase, left: leaving ? { clientSecret: pay.checkout.clientSecret, stripeAccount: pay.checkout.stripeAccount } : undefined })
+              }}
             />
           </div>
         </div>
       ) : null}
       {/* Ligger kvar dold under betalningen, så att Ändra har kvar det gästen fyllt i. */}
       <div hidden={Boolean(checkout)}>
-        <Details offer={offer} onCheckout={(checkout, gift) => setPay({ checkout, gift })} />
+        <Details offer={offer} startSek={left ? stored?.amountSek : undefined} onCheckout={(checkout, gift) => setPay({ checkout, gift })} />
       </div>
       <p><Link to="/presentkort/saldo">Se saldot på ett presentkort</Link></p>
     </section>
   )
 }
 
-function Details({ offer, onCheckout }: { offer: Offer; onCheckout: (c: Checkout, gift: Gift) => void }) {
+function Details({ offer, startSek, onCheckout }: { offer: Offer; /** Beloppet i köpet gästen lämnade. */ startSek?: number; onCheckout: (c: Checkout, gift: Gift) => void }) {
   const { config, location } = useSite()
   // Ett id per köp: samma belopp, adresser och hälsning får samma id (shared/requestId.ts).
   const purchaseIds = useRequestId()
   // The chosen tab: one of the fixed amounts, or "custom" (the amount field below).
-  const [choice, setChoice] = useState<string>(offer.amountsSek.length ? String(offer.amountsSek[0]) : CUSTOM)
-  const [custom, setCustom] = useState('')
+  const [choice, setChoice] = useState<string>(() => {
+    if (startSek && !offer.amountsSek.includes(startSek)) return CUSTOM
+    return offer.amountsSek.length ? String(startSek ?? offer.amountsSek[0]) : CUSTOM
+  })
+  const [custom, setCustom] = useState(choice === CUSTOM && startSek ? String(startSek) : '')
   const [buyerEmail, setBuyerEmail] = useState('')
   const [recipientName, setRecipientName] = useState('')
   const [recipientEmail, setRecipientEmail] = useState('')
@@ -289,7 +323,12 @@ const dayMonthYear = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00Z`)
 
 function ThankYou({ status, gift }: { status: Paid; gift?: Gift }) {
   const purchase = rememberedPurchase()
-  useEffect(() => () => rememberPurchase(null), [])
+  useEffect(() => {
+    // Betalt: nästa besök i fliken ska inte fråga om den betalningen igen.
+    const now = rememberedPurchase()
+    if (now?.left) rememberPurchase({ ...now, left: undefined })
+    return () => rememberPurchase(null)
+  }, [])
   return (
     <section className="page-hero page-prose presentkort-page" data-bq-theme="restaurant" aria-live="polite">
       <h1>Tack för köpet!</h1>
@@ -298,7 +337,7 @@ function ThankYou({ status, gift }: { status: Paid; gift?: Gift }) {
           <p className="guest-receipt__label">Presentkort</p>
           <p className="guest-receipt__big">{kr(purchase.amountSek)}</p>
           {gift?.name ? <p className="gift-card__to" translate="no">{`Till ${gift.name}`}</p> : null}
-          {gift ? <p>Skickas till <span translate="no">{gift.sendTo}</span></p> : null}
+          {gift?.sendTo ? <p>Skickas till <span translate="no">{gift.sendTo}</span></p> : null}
           <p className="guest-receipt__label">{`Gäller till och med ${dayMonthYear(purchase.expiresAt)}`}</p>
         </div>
       ) : null}

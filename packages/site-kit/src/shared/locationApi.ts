@@ -249,7 +249,8 @@ export function rangesOn(
 /** Gårdagens pass som går över midnatt, som pass från 00:00 i dag. */
 function spillFrom(yesterday: DayHoursRange[]): DayHoursRange[] {
   return yesterday
-    .filter((r) => r.closesAt < r.opensAt)
+    // Stängning 00:00 slutar vid midnatt: inget spiller över till i dag.
+    .filter((r) => r.closesAt < r.opensAt && r.closesAt !== '00:00')
     .map((r) => ({ opensAt: '00:00', closesAt: r.closesAt }))
 }
 

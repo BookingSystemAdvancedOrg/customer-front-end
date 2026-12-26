@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import BokaBordPage, { SLOTS_REFRESH_MS } from './BokaBordPage'
+import BokaBordPage, { HOLD_LET_GO_TEXT, SLOTS_REFRESH_MS } from './BokaBordPage'
 import { WithSite } from '../../test/siteFixture'
 import { guestView, json, partyOf, siteConfig } from '../../test/siteData'
 import { pickOption } from '../../test/select'
@@ -265,6 +265,20 @@ describe('BokaBordPage', () => {
     )
   })
 
+  it('says one thing when the taken table is replaced by the next best', async () => {
+    const user = userEvent.setup()
+    render(<WithSite><BokaBordPage /></WithSite>)
+    await pickTime(user)
+    expect(screen.getByRole('button', { name: 'Fortsätt med bord 1' })).toBeInTheDocument()
+    holdResponse = () => json({ error: 'table_taken' }, 409)
+    availabilityBody = availability([{ tableId: 'table-b', seats: 4 }])
+    await user.click(screen.getByRole('button', { name: 'Fortsätt med bord 1' }))
+
+    expect(await screen.findByText('Bordet du valt har hunnit bokas. Vi har valt ett annat åt dig.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Fortsätt med bord 2' })).toBeEnabled()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('large parties get a formatted number that dials E.164', async () => {
     render(
       <WithSite>
@@ -461,6 +475,26 @@ describe('BokaBordPage', () => {
     const days = within(screen.getByRole('group', { name: 'Välj datum' })).getAllByRole('button')
     await user.click(screen.getByRole('button', { name: /^Visa /  }))
     expect(days[1]).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it.each([
+    ['19:00', true],
+    ['23:30', false],
+  ])('offers the queue for a full day only today while still open (%s)', async (clock, offered) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date(`2026-11-20T${clock}:00+01:00`))
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    availabilityBody = { ...availability(), slots: [] }
+    const config = siteConfig({ features: { reservations: true, waitlist: true } })
+    config.locations[0].waitlist = { publicJoin: true }
+    render(<WithSite config={config}><BokaBordPage /></WithSite>)
+    await screen.findByText(/Inga lediga tider/)
+    if (offered) expect(await screen.findByRole('link', { name: 'Ställ dig i kö' })).toBeInTheDocument()
+    else expect(screen.queryByRole('link', { name: 'Ställ dig i kö' })).toBeNull()
+    // En annan dag: kön gäller bara i dag.
+    await user.click(within(screen.getByRole('group', { name: 'Välj datum' })).getAllByRole('button')[2])
+    await screen.findByText(/Inga lediga tider/)
+    expect(screen.queryByRole('link', { name: 'Ställ dig i kö' })).toBeNull()
   })
 
   it('lets the guest try again when the times could not be fetched', async () => {
@@ -671,6 +705,77 @@ describe('BokaBordPage', () => {
       expect(screen.queryByLabelText('Namn')).toBeNull()
     })
 
+    it('asks to confirm the table again, with the details kept, after Back from another site', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      render(<WithSite><BokaBordPage /></WithSite>)
+      await chooseAndFill(user)
+
+      // Webbläsaren sparar sidan (bakåt/framåt-cachen) och visar den igen.
+      act(() => {
+        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+      })
+
+      expect(deletes()).toHaveLength(1)
+      expect(screen.queryByRole('timer')).toBeNull()
+      expect(await screen.findByText(HOLD_LET_GO_TEXT)).toBeInTheDocument()
+      // Även efter att den gamla nedräkningen skulle ha gått ut.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15 * 60_000 + 1000)
+      })
+      await user.click(screen.getByRole('button', { name: /^Fortsätt med / }))
+      expect(await screen.findByLabelText('Namn')).toHaveValue('Anna')
+      expect(screen.getByLabelText('E-post')).toHaveValue('anna@example.se')
+      expect(screen.queryByText(HOLD_LET_GO_TEXT)).toBeNull()
+    })
+
+    it('offers the same table again after Back, also when the lists fetched while it was held left it out', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      render(<WithSite><BokaBordPage /></WithSite>)
+      await pickTime(user)
+      await pickChip(user, /Bord 2 · 4 platser/)
+      await user.click(screen.getByRole('button', { name: 'Fortsätt med bord 2' }))
+      await screen.findByLabelText('Namn')
+
+      // Servern visar inte bordet som gästen själv håller.
+      const all = availabilityBody
+      availabilityBody = availability([{ tableId: 'table-a', seats: 2 }])
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(SLOTS_REFRESH_MS * 2)
+      })
+      availabilityBody = all
+      act(() => {
+        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+      })
+
+      expect(await screen.findByText(HOLD_LET_GO_TEXT)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Fortsätt med bord 2' })).toBeInTheDocument()
+    })
+
+    it('keeps the details when the countdown runs out before the page is shown again', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      render(<WithSite><BokaBordPage /></WithSite>)
+      await chooseAndFill(user)
+
+      act(() => {
+        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15 * 60_000 + 1000)
+      })
+      act(() => {
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+      })
+
+      expect(await screen.findByText(HOLD_LET_GO_TEXT)).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /^Fortsätt med / }))
+      expect(await screen.findByLabelText('Namn')).toHaveValue('Anna')
+    })
+
     it('lets go of the tables when the guest leaves the page', async () => {
       const user = userEvent.setup()
       const { unmount } = render(<WithSite><BokaBordPage /></WithSite>)
@@ -691,7 +796,7 @@ describe('BokaBordPage - why a table cannot be chosen', () => {
     await pickTime(user)
 
     // The 2-seat table is shown, marked and tappable - but not selectable.
-    const small = screen.getByRole('button', { name: /^Bord 1, 2 platser, går inte att välja: för litet bord för 3$/ })
+    const small = screen.getByRole('button', { name: /^Bord 1, (passar ej|\d.* pers), 2 platser, går inte att välja: för litet bord för 3$/ })
     expect(small).not.toHaveAttribute('aria-pressed')
     await user.click(small)
     expect(screen.getByRole('status')).toHaveTextContent(
@@ -765,7 +870,7 @@ describe('BokaBordPage - why a table cannot be chosen', () => {
     await pickOption(user, screen.getByLabelText('Antal personer'), '2 personer')
     await pickTime(user)
 
-    await pickChip(user, /^Bord 1, 2 platser, går inte att välja: spärrat$/)
+    await pickChip(user, /^Bord 1, spärrat, 2 platser, går inte att välja$/)
     expect(screen.getByRole('status')).toHaveTextContent(
       'Bord 1 är spärrat av restaurangen kl 18:00 och kan inte bokas online.')
   })

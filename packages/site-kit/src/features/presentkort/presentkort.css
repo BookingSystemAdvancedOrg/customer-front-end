@@ -22,6 +22,12 @@
   }
 }
 
+@media (max-width: 760px), (pointer: coarse) {
+  .presentkort-page .bq-bar__item {
+    min-height: 44px;
+  }
+}
+
 /* Presentkortet bredvid formuläret: överst på telefon, till höger på skrivbordet. */
 .gift-layout {
   display: grid;

@@ -35,7 +35,7 @@ let active: (() => void) | null = null
 /**
  * Rullar så att `el` syns: `start` lägger dess överkant högst upp (minus
  * scroll-margin-top, annars 16 px), `nearest` rullar bara så mycket som
- * behövs för att hela elementet ska synas. Returnerar ett löfte som löses
+ * behövs för att hela elementet ska synas (scroll-margin-bottom nertill). Returnerar ett löfte som löses
  * när rullningen är klar (eller avbröts).
  */
 export function glideTo(
@@ -48,11 +48,14 @@ export function glideTo(
   const isRoot = scroller === document.scrollingElement || scroller === document.documentElement
   const view = isRoot ? { top: 0, bottom: window.innerHeight } : scroller.getBoundingClientRect()
   const rect = el.getBoundingClientRect()
-  const margin = parseFloat(getComputedStyle(el).scrollMarginTop) || 16
+  const style = getComputedStyle(el)
+  const margin = parseFloat(style.scrollMarginTop) || 16
+  // Marginalen upptill är sidhuvudets höjd: nertill räcker 16 px, annars rullas sidan för långt.
+  const below = parseFloat(style.scrollMarginBottom) || 16
   let delta = 0
   if (block === 'start') delta = rect.top - view.top - margin
   else if (rect.top < view.top + margin) delta = rect.top - view.top - margin
-  else if (rect.bottom > view.bottom - margin) delta = Math.min(rect.bottom - view.bottom + margin, rect.top - view.top - margin)
+  else if (rect.bottom > view.bottom - below) delta = Math.min(rect.bottom - view.bottom + below, rect.top - view.top - margin)
   const from = scroller.scrollTop
   const max = scroller.scrollHeight - scroller.clientHeight
   const to = Math.max(0, Math.min(max, from + delta))

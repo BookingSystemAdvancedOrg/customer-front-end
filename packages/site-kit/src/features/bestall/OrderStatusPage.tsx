@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { clearCart, clock, getOrder, kronor, orderErrorMessage, recallToken } from './orderApi'
+import { clearCart, clock, getOrder, kronor, loadUnpaid, orderErrorMessage, recallToken } from './orderApi'
 import type { GuestOrder } from './orderApi'
 import { FlowSteps } from '../../shared/FlowSteps'
 import { Celebrate } from '../../shared/Celebrate'
@@ -9,10 +9,23 @@ import { useSite } from '../../shared/SiteContext'
 import { mapsHref } from '../../shared/maps'
 import { PaidWithNote } from '../../shared/payment/PaidWithNote'
 import { PaymentTicket } from '../../shared/payment/PaymentTicket'
-import { refundWay } from '../../shared/payment/paidWith'
+import { paidWithLabel, refundWay } from '../../shared/payment/paidWith'
 
 /** Hur ofta sidan frågar om beställningen medan gästen väntar. */
 export const STATUS_POLL_MS = 5_000
+/** Betald för en tid mer än en timme bort: köket börjar inte än, så sidan frågar mer sällan. */
+const LATER_POLL_MS = 60_000
+
+function pollDelay(order: GuestOrder): number {
+  const later = order.status === 'confirmed' && order.pickupAt && Date.parse(order.pickupAt) - Date.now() > 3_600_000
+  return later ? LATER_POLL_MS : STATUS_POLL_MS
+}
+
+/** Den valda hämtningstiden, så länge den kan hållas (betalades det för sent gäller readyEstimate). */
+function pickupTime(order: GuestOrder): string | null {
+  if (!order.pickupAt) return null
+  return order.readyEstimate && Date.parse(order.readyEstimate) > Date.parse(order.pickupAt) ? null : clock(order.pickupAt)
+}
 /** Så länge sidan väntar på att betalningen bekräftas innan den ger upp. */
 const PAYMENT_WAIT_MS = 3 * 60_000
 
@@ -85,6 +98,7 @@ function nextUp(order: GuestOrder): string | null {
     case 'pending_payment':
       return 'Oftast några sekunder, ibland längre. Sidan uppdateras av sig själv.'
     case 'confirmed':
+      if (pickupTime(order)) return `Maten lagas till ${pickupTime(order)}. Vi sms:ar när köket börjar och när den är klar att hämta.`
       return order.mode === 'pickup'
         ? 'Köket har fått beställningen. Vi sms:ar när maten lagas och när den är klar att hämta.'
         : `Köket har fått beställningen. Vi sms:ar när maten lagas och kommer till ${table}.`
@@ -99,6 +113,72 @@ function nextUp(order: GuestOrder): string | null {
     default:
       return null
   }
+}
+
+/** Presentkortets del, när API:t skickar den. */
+function giftPart(order: GuestOrder): { name: string; paid: number; back: number } | null {
+  const paid = order.giftCard?.debitedOre ?? 0
+  if (!(paid > 0)) return null
+  const last4 = order.giftCard?.last4
+  return { name: `presentkort${last4 ? ` ****${last4}` : ''}`, paid, back: order.giftCard?.refundedOre ?? 0 }
+}
+
+/** Det som är tillbaka, med samma ord som mejlet (application shared/order_messages.py). Null = inget, eller ett äldre API. */
+function returnedText(order: GuestOrder): string | null {
+  const gift = giftPart(order)
+  const parts = [
+    ...(gift?.back ? [`${kronor(gift.back)} till ditt ${gift.name}`] : []),
+    ...(order.refundedOre ? [`${kronor(order.refundedOre)}${refundWay(order.paidWith)}`] : []),
+  ]
+  if (!parts.length) return null
+  const total = parts.length > 1 ? `${kronor((gift?.back ?? 0) + (order.refundedOre ?? 0))}: ` : ''
+  return `Restaurangen har betalat tillbaka ${total}${parts.join(' och ')}.`
+}
+
+/** Vart pengarna går när beställningen är avbruten eller betald för sent. */
+function refundText(order: GuestOrder, late: boolean): string {
+  const gift = giftPart(order)
+  const way = refundWay(order.paidWith)
+  if (order.refundIssue) {
+    return `${order.refundHandled ? 'Återbetalningen gick inte fram, så restaurangen har betalat tillbaka på annat sätt.'
+      : 'Återbetalningen gick inte fram. Restaurangen betalar tillbaka på annat sätt och hör av sig.'}${
+      order.refundedOre ? ` ${kronor(order.refundedOre)} har betalats tillbaka${way}.` : ''}${
+      gift?.back ? ` ${kronor(gift.back)} har förts tillbaka till ditt ${gift.name}.` : ''}`
+  }
+  const returned = returnedText(order)
+  if (late && returned && (order.refundedOre || gift?.paid === order.totalAmount)) {
+    return `Betalningen kom in efter beställningens dag, så maten lagas inte. ${returned}`
+  }
+  if (late) {
+    // Äldre API: 'refunded' utan avbokning gäller bara det som drogs vid betalningen, aldrig ett presentkorts del.
+    const rest = !gift ? 'Betalade du en del med presentkort, kontakta restaurangen om den delen.'
+      : gift.back ? `${kronor(gift.back)} har förts tillbaka till ditt ${gift.name}.`
+        : `Kontakta restaurangen om de ${kronor(gift.paid)} du betalade med ${gift.name}.`
+    return `Betalningen kom in efter beställningens dag, så maten lagas inte. Det som drogs vid betalningen betalas tillbaka${way}. ${rest}`
+  }
+  if (!gift) return `Hela beloppet, ${kronor(order.totalAmount)}, betalas tillbaka${way}.`
+  // Samma ord och belopp som mejlet om avbokningen (application shared/order_messages.py).
+  const card = order.totalAmount - gift.paid
+  const back = kronor(gift.back || gift.paid)
+  return card > 0
+    ? `Hela beloppet betalas tillbaka: ${back} till ditt ${gift.name} och ${kronor(card)}${way}.`
+    : `Hela beloppet, ${back}, förs tillbaka till ditt ${gift.name}.`
+}
+
+/** Vad presentkortet och kortet betalade, under summan; utan presentkort en rad om betalsättet. */
+function PaidParts({ order }: { order: GuestOrder }) {
+  const gift = giftPart(order)
+  if (!gift) return <PaidWithNote paidWith={order.paidWith} />
+  const card = order.totalAmount - gift.paid
+  const way = paidWithLabel(order.paidWith)
+  return (
+    <>
+      <div className="order-paid-part"><span>{gift.name.replace('p', 'P')}</span><span>{kronor(gift.paid)}</span></div>
+      {card > 0 && (
+        <div className="order-paid-part"><span translate={way ? 'no' : undefined}>{way ?? 'Kort'}</span><span>{kronor(card)}</span></div>
+      )}
+    </>
+  )
 }
 
 /** Ögonblicken som firas: betalningen gick igenom och maten är klar. */
@@ -149,7 +229,8 @@ export default function OrderStatusPage() {
         setOrder(next)
         setError(null)
         // Betald (även efter Swish/Klarna utanför sidan): varukorgen är förbrukad.
-        if (next.paymentStatus === 'paid') clearCart(locationId)
+        // Bara för flikens senaste beställning; en äldre får inte tömma en ny varukorg.
+        if (next.paymentStatus === 'paid' && loadUnpaid(locationId)?.orderId === orderId) clearCart(locationId)
         const pending = next.status === 'pending_payment'
         const open = pending ? next.payment : undefined
         differs = Boolean(open) === shown ? 0 : differs + 1
@@ -161,7 +242,7 @@ export default function OrderStatusPage() {
         }
         const waitingTooLong = pending && !open && !shown && Date.now() - waitingSince > PAYMENT_WAIT_MS
         setGaveUp(waitingTooLong)
-        if (!FINAL.has(next.status) && !isLate(next) && !waitingTooLong) timer = window.setTimeout(poll, STATUS_POLL_MS)
+        if (!FINAL.has(next.status) && !isLate(next) && !waitingTooLong) timer = window.setTimeout(poll, pollDelay(next))
       } catch (err) {
         if (cancelled) return
         setError(orderErrorMessage(err))
@@ -183,6 +264,8 @@ export default function OrderStatusPage() {
   const late = order ? isLate(order) : false
   const celebrate = order && !late && CELEBRATE.has(order.status)
   const refunded = order?.status === 'cancelled' || (late && order?.paymentStatus === 'refunded')
+  // Återbetald utan att vara avbruten: en del, eller allt efter hämtning.
+  const kept = order && !refunded ? (order.refundIssue ? refundText(order, false) : returnedText(order)) : null
 
   return (
     <section className={`booking-confirmation order-status${celebrate ? ' is-success' : ''}`}>
@@ -209,7 +292,7 @@ export default function OrderStatusPage() {
           </h1>
           {!late && order.mode === 'pickup' && ['confirmed', 'preparing'].includes(order.status) && order.readyEstimate && (
             <p className="order-eta">
-              Klar ca <strong>{clock(order.readyEstimate)}</strong>
+              {pickupTime(order) ? 'Hämtas' : 'Klar ca'} <strong>{pickupTime(order) ?? clock(order.readyEstimate)}</strong>
             </p>
           )}
           {hint && <p className="order-next" aria-live="polite">{hint}</p>}
@@ -258,14 +341,10 @@ export default function OrderStatusPage() {
           )}
           {refunded && (
             <p className="notice" role="status">
-              {order.refundIssue
-                ? 'Återbetalningen gick inte fram. Restaurangen betalar tillbaka på annat sätt och hör av sig.'
-                : late
-                  // 'refunded' utan avbokning gäller bara det som drogs vid betalningen, aldrig ett presentkorts del.
-                  ? `Betalningen kom in efter beställningens dag, så maten lagas inte. Det som drogs vid betalningen betalas tillbaka${refundWay(order.paidWith)}. Betalade du en del med presentkort, kontakta restaurangen om den delen.`
-                  : `Hela beloppet, ${kronor(order.totalAmount)}, betalas tillbaka${refundWay(order.paidWith)}.`}
+              {refundText(order, late)}
             </p>
           )}
+          {kept && <p className="notice" role="status">{kept}</p>}
           <ul className="cart-list order-status-lines">
             {order.lines.map((line, i) => (
               <li key={`${line.menuItemId}-${i}`}>
@@ -290,7 +369,7 @@ export default function OrderStatusPage() {
             <span>Totalt</span>
             <span>{kronor(order.totalAmount)}</span>
           </div>
-          {!['pending_payment', 'failed'].includes(order.status) && <PaidWithNote paidWith={order.paidWith} />}
+          {!['pending_payment', 'failed'].includes(order.status) && <PaidParts order={order} />}
           {order.location?.phoneNumber && (
             <p className="cell-muted">Frågor? Ring <PhoneLink phone={order.location.phoneNumber} />.</p>
           )}

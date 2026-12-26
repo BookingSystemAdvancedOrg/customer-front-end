@@ -3,6 +3,7 @@ import { guestErrorPrelude, UNKNOWN_TEXT } from '../../shared/guestError'
 import { formatOre } from '../../shared/money'
 import { TICKET_PURCHASE_KEY } from '../../shared/storageRegistry'
 import { menuImageUrl } from '../meny/menuApi'
+import type { LeftPayment } from '../../shared/payment/leftPayment'
 
 /**
  * Evenemang och biljetter på restaurangens sajt (CONTRACTS.md 6.K K15-K22,
@@ -128,7 +129,7 @@ export interface CheckoutBody {
   buyerName: string
   buyerEmail: string
   buyerPhone?: string
-  /** Köpet gästen backade från utan att betala: dess platser släpps först. */
+  /** Köpet gästen backade från utan att betala: dess platser släpps när det nya valet har gått igenom. */
   replacesOrderId?: string
 }
 
@@ -192,6 +193,10 @@ export interface RememberedPurchase {
   orderId?: string; eventId: string; title: string; amountSek: number; qty: number
   /** Tillfällets tider, för tack-sidans kvitto och kalendern. */
   startAt?: string; endAt?: string
+  /** Gästen har tryckt på Betala och kan vara hos Klarna eller banken; platserna hålls till `until`. */
+  left?: LeftPayment & { until: string }
+  /** Det köpet håller medan det är obetalt: nya platser (`lines`) eller andra gästers biljetter (`resale`). */
+  hold?: { occurrenceId: string; lines: { typeId: string; qty: number }[]; resale: ResaleListing[]; until: string }
 }
 
 /** Köpet medan kortbetalningen bekräftas (3-D Secure kan lämna sidan). */
@@ -210,6 +215,36 @@ export function rememberedPurchase(): RememberedPurchase | null {
     return raw ? (JSON.parse(raw) as RememberedPurchase) : null
   } catch {
     return null
+  }
+}
+
+const ownHold = (eventId: string) => {
+  const bought = rememberedPurchase()
+  return bought?.orderId && bought.eventId === eventId && Date.parse(bought.hold?.until ?? '') > Date.now() ? bought.hold : undefined
+}
+
+/** Gästen håller själv platser till evenemanget: då är det inte slutsålt för hen. */
+export const holdsSeats = (eventId: string): boolean => Boolean(ownHold(eventId))
+
+/**
+ * Ett evenemang som just har hämtats, som det är för gästen som redan håller
+ * platser där (en omladdning mitt i köpet): de egna räknas som lediga, för
+ * nästa köp ersätter det första. Bara gästens egen flik vet vad den håller;
+ * API:t säger aldrig att någon håller platser.
+ */
+export function withOwnHold(event: PublicEvent): PublicEvent {
+  const hold = ownHold(event.eventId)
+  if (!hold) return event
+  const own = (typeId: string) => hold.lines.find((l) => l.typeId === typeId)?.qty ?? 0
+  const seats = hold.lines.reduce((sum, l) => sum + l.qty, 0)
+  const listed = new Set(event.resale?.map((r) => r.transferId))
+  return {
+    ...event,
+    occurrences: event.occurrences.map((o) => (o.occurrenceId === hold.occurrenceId && seats
+      ? { ...o, left: o.left + seats, soldOut: false } : o)),
+    ticketTypes: event.ticketTypes.map((t) => (t.left !== undefined && own(t.typeId)
+      ? { ...t, left: t.left + own(t.typeId), available: t.available || t.left === 0 } : t)),
+    ...(hold.resale.length ? { resale: [...(event.resale ?? []), ...hold.resale.filter((r) => !listed.has(r.transferId))] } : {}),
   }
 }
 

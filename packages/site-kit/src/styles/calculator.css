@@ -63,3 +63,11 @@
 .catering-actions .booking-check input {
   flex-shrink: 0;
 }
+
+/* Fingret behöver 44 px: portionsfältet och rättens namn (hela raden går också att trycka på). */
+@media (max-width: 760px), (pointer: coarse) {
+  .catering-qty input,
+  .dish-open {
+    min-height: 44px;
+  }
+}

@@ -1385,8 +1385,8 @@ h1, h2, h3, h4 {
 }
 
 .chip.is-active {
-  background: var(--print);
-  color: var(--paper);
+  background: var(--ink);
+  color: var(--surface);
   box-shadow: none;
 }
 
@@ -1402,7 +1402,7 @@ h1, h2, h3, h4 {
 
 .chip.is-active .chip-count {
   background: transparent;
-  color: color-mix(in srgb, var(--paper) 70%, transparent);
+  color: color-mix(in srgb, var(--surface) 78%, transparent);
 }
 
 .menu-section-title {
@@ -1504,6 +1504,19 @@ h1, h2, h3, h4 {
   font-stretch: 112%;
   letter-spacing: 0.01em;
   transition: background-color 160ms var(--ease), transform 160ms var(--ease), box-shadow 160ms var(--ease), border-color 160ms var(--ease);
+}
+
+/* @booqy/brand-knappen i samma form som .btn. */
+.bq-btn {
+  border-radius: var(--r-md);
+  font-weight: 700;
+  font-stretch: 112%;
+  letter-spacing: 0.01em;
+}
+
+.bq-btn:not(.bq-btn--sm) {
+  min-height: 48px;
+  padding: 0 20px;
 }
 
 .btn-primary,
@@ -2343,6 +2356,19 @@ h1, h2, h3, h4 {
     z-index: 30;
   }
 
+  /* En avstängd knapp är genomskinlig: en tät platta under, annars syns fälten igenom. */
+  .checkout-cta:has(.checkout-next:disabled:not(.is-busy)) {
+    padding: 10px;
+    border-radius: var(--r-lg);
+    background: linear-gradient(var(--surface), var(--surface)), var(--table);
+    box-shadow: 0 0 0 1px var(--paper-line);
+  }
+
+  /* Raden om att det är stängt står ovanför knappen: mer luft längst ner. */
+  .checkout:has(.checkout-closed) {
+    padding-bottom: calc(200px + var(--tooth-h));
+  }
+
   /* Kassaarket isolerar sina lager (glaset), så knappens z-index gäller bara
      inuti arket: arket självt ligger över sidfoten, annars täcker sidfotens
      glas knappen på korta steg. Under sidhuvudet (z-index 40). */
@@ -2488,8 +2514,8 @@ h1, h2, h3, h4 {
 }
 
 .floor-view-toggle button.active {
-  background: var(--print);
-  color: var(--paper);
+  background: var(--ink);
+  color: var(--surface);
   box-shadow: none;
 }
 
@@ -3369,6 +3395,44 @@ a,
   opacity: 0.85;
 }
 
+/* Kassans uppgifter: ett fält per rad, de två valfria knapparna bredvid
+   varandra tills de öppnas, sedan tiden och villkoren under en linje. */
+.checkout-details {
+  flex-flow: row wrap;
+  align-items: flex-start;
+  gap: 16px 10px;
+}
+
+.checkout-details > * {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.checkout-details > .checkout-fold:has(button) {
+  flex: 0 0 auto;
+}
+
+.checkout-details > :is(.checkout-fold, .checkout-when):empty {
+  display: none;
+}
+
+.checkout-details .booking-field small {
+  font: 400 0.85rem/1.5 var(--font);
+}
+
+.checkout-when {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--paper-line);
+}
+
+.checkout-cta .checkout-closed {
+  margin-bottom: 10px;
+  color: var(--ink);
+}
+
 /* --- Det hållna bordet: ett kvitto som hänger kvar högst upp ------------- */
 
 .hold-banner {
@@ -3998,6 +4062,8 @@ a,
 .booking-table-list .filter-pill {
   min-width: 0;
   padding-inline: 8px;
+  font-size: 0.85rem;
+  line-height: 1.25;
 }
 
 .btn-outline,
@@ -4018,7 +4084,7 @@ a,
 
 /* Från 1200 px: dag, tid och valet till vänster, planen till höger och kvar i fönstret. */
 @media (min-width: 1200px) {
-  .page > .booking.is-split,
+  .page > form.booking.is-split,
   .booking.is-split {
     grid-template-columns: 420px minmax(0, 1fr);
     align-items: start;
@@ -4026,19 +4092,58 @@ a,
     max-width: 1180px;
   }
 
-  .page > .page-head:has(+ .booking.is-split) {
+  .page > section.page-head:has(+ .booking.is-split) {
     max-width: 1180px;
   }
 
   .booking-plan {
     position: sticky;
     top: calc(var(--header-h) + 16px);
-    max-height: calc(100svh - var(--header-h) - 32px);
+    /* Lika hög som fönstret rymmer: ritningen tar det som blir över, så att förklaringen alltid syns. */
+    display: flex;
+    flex-direction: column;
+    height: min(calc(100svh - var(--header-h) - 32px), 860px);
     overflow-y: auto;
   }
 
-  .booking-plan .f3d-scene {
-    height: clamp(300px, calc(100svh - var(--header-h) - 300px), 560px);
+  .booking-plan .booking-step,
+  .booking-plan .booking-picker {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+  }
+
+  .booking-plan .floor-wrap {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 220px;
+  }
+
+  .booking-plan .f3d-scene,
+  .booking-plan .floor-svg-frame {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    aspect-ratio: auto !important;
+  }
+
+  .booking-plan .floor-svg {
+    position: absolute;
+    inset: 0;
+  }
+}
+
+/* Telefoner: sex steg med det längsta namnet först ("Dag & sällskap", med kort) ryms på raden. */
+@media (max-width: 600px) {
+  .flow-step {
+    min-width: auto;
+  }
+
+  .flow-step + .flow-step::before {
+    min-width: 6px;
+    margin: 0 3px;
   }
 }
 
@@ -4049,9 +4154,26 @@ a,
     min-width: 0;
   }
 
+  .flow-no {
+    width: 22px;
+    height: 22px;
+  }
+
+  .flow-step:first-child {
+    gap: 5px;
+  }
+
+  .flow-step + .flow-step.is-current .flow-no {
+    margin-inline-end: 5px;
+  }
+
+  .flow-step.is-current .flow-label {
+    letter-spacing: 0;
+  }
+
   .flow-step + .flow-step::before {
-    min-width: 4px;
-    margin: 0 3px;
+    min-width: 3px;
+    margin: 0 2px;
   }
 }
 
@@ -4096,7 +4218,14 @@ a,
 .booking-confirmation .booking-actions > button {
   align-self: stretch;
   min-height: 48px;
-  padding-inline: 10px;
+  padding-inline: 8px;
+  font-size: 0.95rem;
+}
+
+/* "Behåll bokningen" på en rad även vid 375 px. */
+.booking-confirmation .booking-confirm-cancel .booking-actions > button {
+  padding-inline: 4px;
+  font-size: 0.875rem;
 }
 
 .btn-danger-outline,
@@ -4106,7 +4235,9 @@ a,
   color: var(--danger-ink);
 }
 
-.booking-confirm-cancel:focus {
+/* Får fokus av koden när frågan visas: ingen ram runt hela blocket. */
+.site .booking-confirmation .booking-confirm-cancel:focus-visible,
+.booking-confirmation .booking-confirm-cancel:focus {
   outline: none;
 }
 
@@ -4180,6 +4311,28 @@ a,
   }
 
   .booking-confirmation.is-success .booking-summary > div {
-    padding-block: 2px;
+    padding-block: 0;
   }
+
+  .booking-confirmation.is-success > :is(h1, .booking-summary, .booking-status) {
+    margin-block: 0;
+  }
+
+  .booking-confirmation.is-success .add-to-calendar {
+    gap: 4px 8px;
+  }
+
+  .booking-confirmation.is-success .add-to-calendar > .btn-primary {
+    padding-inline: 14px;
+    font-size: 0.95rem;
+  }
+
+  .booking-confirmation.is-success .booking-manage {
+    gap: 0 10px;
+  }
+}
+
+/* "Ert bord" glider fram fritt under sidhuvudet. */
+.booking-step {
+  scroll-margin-top: calc(var(--header-h) + 16px);
 }

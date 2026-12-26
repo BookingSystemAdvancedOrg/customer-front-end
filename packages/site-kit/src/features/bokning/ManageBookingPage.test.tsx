@@ -32,6 +32,12 @@ it('shows the booking length', async () => {
   expect(await screen.findByText('2 tim, kan inte förlängas')).toBeInTheDocument()
 })
 
+it.each([['22:00', '23:59', '22:00-00:00'], ['23:30', '01:30', '23:30-01:30']])('shows when a late booking ends: %s to %s', async (startTime, endTime, text) => {
+  vi.stubGlobal('fetch', vi.fn(async () => json({ ...BOOKING, startTime, endTime })))
+  renderAt('#tok')
+  expect(await screen.findByText(text)).toBeInTheDocument()
+})
+
 it('offers the booking for the calendar while it is active', async () => {
   renderAt('#tok')
   const add = await screen.findByRole('link', { name: 'Lägg till i kalendern' })
@@ -266,6 +272,19 @@ describe('ManageBookingPage', () => {
     await user.click(screen.getByRole('checkbox', { name: /300 kr/ }))
     await user.click(confirm)
     expect(await screen.findByText('Avbokad - avgift debiterad')).toBeInTheDocument()
+  })
+
+  it('leaves a failed cancellation behind when the guest keeps the booking', async () => {
+    const user = userEvent.setup()
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith('/cancel') ? json({ error: 'changed_retry' }, 409) : json(BOOKING))
+    renderAt('#tok')
+    await user.click(await screen.findByRole('button', { name: 'Avboka' }))
+    const ask = screen.getByRole('group', { name: 'Avboka bordet?' })
+    await user.click(screen.getByRole('button', { name: 'Avboka bordet' }))
+    expect(ask).toContainElement(await screen.findByRole('alert'))
+    await user.click(screen.getByRole('button', { name: 'Behåll bokningen' }))
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('an unfinished card step points to a new booking', async () => {

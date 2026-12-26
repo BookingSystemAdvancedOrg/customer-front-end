@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from 'react'
 import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js'
 import { useTheme } from '../../shared/theme'
 import { paymentAppearance, paymentFonts } from '../../shared/payment/appearance'
-import { PaymentPrinting, SecureNote } from '../../shared/payment/PaymentTicket'
+import { PaymentLoading, SecureNote } from '../../shared/payment/PaymentTicket'
 import { stripeFor } from '../../shared/payment/stripe'
 import {
   feeLines, formatDeadline, formatKr, fromSnapshot, hours, lateCancelApplies, NOTHING_CHARGED, persons, WAIVER,
@@ -130,7 +130,7 @@ const MODE_TEXT: Record<GuaranteeMode, {
     submit: 'Spara kortet och boka',
     expired: 'Tiden gick ut och bordet släpptes. Gör en ny bokning.',
     unavailable: 'Kortbetalningen är inte tillgänglig just nu. Ring restaurangen för att boka.',
-    loadFailed: 'Kortformuläret kunde inte laddas. Ladda om sidan, eller ring restaurangen för att boka.',
+    loadFailed: 'Kortformuläret kunde inte laddas. Försök igen, eller ring restaurangen för att boka.',
   },
   change: {
     lede: (left) =>
@@ -140,7 +140,7 @@ const MODE_TEXT: Record<GuaranteeMode, {
     submit: 'Spara kortet och ändra',
     expired: 'Tiden gick ut. Din bokning är kvar som förut.',
     unavailable: 'Kortbetalningen är inte tillgänglig just nu. Din bokning är kvar som förut; ring restaurangen för att ändra.',
-    loadFailed: 'Kortformuläret kunde inte laddas. Ladda om sidan, eller ring restaurangen för att ändra.',
+    loadFailed: 'Kortformuläret kunde inte laddas. Försök igen, eller ring restaurangen för att ändra.',
   },
 }
 
@@ -154,6 +154,7 @@ function CardForm({
   mode,
   confirm,
   onConfirmError,
+  onLoadFailed,
 }: {
   booking: GuestReservation
   guest?: GuaranteeGuest
@@ -164,6 +165,7 @@ function CardForm({
   mode: GuaranteeMode
   confirm?: () => Promise<GuestReservation>
   onConfirmError?: (err: unknown) => boolean
+  onLoadFailed: () => void
 }) {
   const text = MODE_TEXT[mode]
   const stripe = useStripe()
@@ -171,7 +173,6 @@ function CardForm({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(initialError ?? null)
   const [ready, setReady] = useState(false)
-  const [loadFailed, setLoadFailed] = useState(false)
   /** Stripe har sparat kortet: ett nytt försök bekräftar bara hos oss (SetupIntent är redan klar). */
   const [cardDone, setCardDone] = useState(false)
 
@@ -206,16 +207,15 @@ function CardForm({
 
   return (
     <form onSubmit={submit} className="guarantee-form" aria-busy={busy || undefined}>
-      {!ready && !loadFailed && <PaymentPrinting label="Skriver ut kortformuläret" />}
-      {loadFailed && (
-        <p className="notice error" role="alert">
-          {text.loadFailed}
-        </p>
+      {!ready && (
+        // Inget råd att ladda om sidan: då tappas det hållna bordet.
+        <PaymentLoading label="Skriver ut kortformuläret"
+          slowText="Kortformuläret tar ovanligt lång tid att ladda. Kontrollera anslutningen." />
       )}
       <div className={`pay-element${ready ? ' is-ready' : ''}`}>
       <PaymentElement
         onReady={() => setReady(true)}
-        onLoadError={() => setLoadFailed(true)}
+        onLoadError={onLoadFailed}
         options={{
           layout: { type: 'tabs' },
           wallets: { applePay: 'auto', googlePay: 'auto', link: 'never' },
@@ -276,10 +276,26 @@ export function GuaranteeStep({
 }) {
   const text = MODE_TEXT[mode]
   const setup = booking.setup!
+  const [attempt, setAttempt] = useState(0)
+  const [failed, setFailed] = useState(false)
+  // Ett Stripe som inte går att ladda blir null, så att Elements aldrig får ett avvisat löfte.
   const stripePromise = useMemo(
-    () => (publishableKey ? stripeFor(publishableKey, setup.stripeAccount) : null),
-    [publishableKey, setup.stripeAccount],
+    () => (publishableKey ? stripeFor(publishableKey, setup.stripeAccount).catch(() => null) : null),
+    // attempt: "Försök igen" hämtar Stripe på nytt.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [publishableKey, setup.stripeAccount, attempt],
   )
+  useEffect(() => {
+    let live = true
+    void stripePromise?.then((stripe) => live && !stripe && setFailed(true))
+    return () => {
+      live = false
+    }
+  }, [stripePromise])
+  function retry() {
+    setFailed(false)
+    setAttempt((n) => n + 1)
+  }
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 15000)
@@ -306,10 +322,20 @@ export function GuaranteeStep({
         <p className="notice error" role="alert">
           {text.expired}
         </p>
+      ) : failed ? (
+        // Ingen omladdning av sidan: då tappas det hållna bordet.
+        <>
+          <p className="notice error" role="alert">
+            {text.loadFailed}
+          </p>
+          <button type="button" className="btn-primary" onClick={retry}>
+            Försök igen
+          </button>
+        </>
       ) : (
         // key: ritas om när ljust/mörkt byts (Stripe uppdaterar inte ett öppet formulär).
         <Elements
-          key={theme}
+          key={`${theme}-${attempt}`}
           stripe={stripePromise}
           options={{
             clientSecret: setup.clientSecret,
@@ -319,7 +345,8 @@ export function GuaranteeStep({
           }}
         >
           <CardForm booking={booking} guest={guest} locationId={locationId} returnUrl={returnUrl} onConfirmed={onConfirmed}
-            initialError={initialError} mode={mode} confirm={confirm} onConfirmError={onConfirmError} />
+            initialError={initialError} mode={mode} confirm={confirm} onConfirmError={onConfirmError}
+            onLoadFailed={() => setFailed(true)} />
         </Elements>
       )}
       <SecureNote>Kortuppgifterna går direkt till Stripe och sparas aldrig hos oss.</SecureNote>

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Bar, Button, Printing } from '@booqy/brand'
 import './evenemang.css'
 import { useSite } from '../../shared/SiteContext'
-import { eventImage, isNotFound, kr, listEvents, time, type PublicEventSummary } from './eventsApi'
+import { eventImage, holdsSeats, isNotFound, kr, listEvents, time, type PublicEventSummary } from './eventsApi'
 
 type State = { kind: 'loading' } | { kind: 'ready'; events: PublicEventSummary[] } | { kind: 'error' }
 
@@ -27,7 +27,7 @@ function stub(iso: string, tz?: string | null): string[] {
  * bara att inget finns.
  */
 export default function EvenemangPage() {
-  const { location } = useSite()
+  const { config, location } = useSite()
   const tz = location.timezone
   const [state, setState] = useState<State>({ kind: 'loading' })
   const [reloadKey, setReloadKey] = useState(0)
@@ -35,7 +35,7 @@ export default function EvenemangPage() {
   useEffect(() => {
     let live = true
     listEvents(location.locationId)
-      .then((out) => live && setState({ kind: 'ready', events: Array.isArray(out?.events) ? out.events : [] }))
+      .then((out) => live && setState({ kind: 'ready', events: Array.isArray(out?.events) ? out.events.map((ev) => ({ ...ev, soldOut: ev.soldOut && !holdsSeats(ev.eventId) })) : [] }))
       .catch((err) => live && setState(isNotFound(err) ? { kind: 'ready', events: [] } : { kind: 'error' }))
     return () => {
       live = false
@@ -56,7 +56,7 @@ export default function EvenemangPage() {
         <>
           <p>Inga evenemang just nu.</p>
           <p className="evenemang-actions">
-            <Link className="btn-primary" to="/boka">Boka bord</Link>
+            {config.tenant.features.reservations ? <Link className="btn-primary" to="/boka-bord">Boka bord</Link> : null}
             <Link className="btn-secondary" to="/meny">Se menyn</Link>
           </p>
         </>
@@ -77,7 +77,7 @@ export default function EvenemangPage() {
                   <p className="evenemang-item__meta">
                     {`${time(ev.nextOccurrence, tz)}, `}
                     {ev.soldOut ? <strong>Slutsålt</strong> : ev.fromPriceSek > 0 ? `från ${kr(ev.fromPriceSek)}` : 'gratis'}
-                    {ev.moreDates ? <span>{` · +${ev.moreDates} datum`}</span> : null}
+                    {ev.moreDates ? <span>{`, +${ev.moreDates}\u00a0datum`}</span> : null}
                   </p>
                 </div>
                 <span className="evenemang-item__arrow" aria-hidden="true">→</span>

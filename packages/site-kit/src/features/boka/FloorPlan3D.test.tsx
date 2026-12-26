@@ -35,8 +35,16 @@ describe('FloorPlan3D - table choice', () => {
     const { onToggle, onExplain } = setup()
     fireEvent.click(screen.getByRole('button', { name: /^Bord 1, 4 platser, ledigt$/ }))
     expect(onToggle).toHaveBeenCalledWith('t1')
-    fireEvent.click(screen.getByRole('button', { name: /^Bord 2, 2 platser, går inte att välja/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Bord 2, bokat, 2 platser, går inte att välja/ }))
     expect(onExplain).toHaveBeenCalledWith('t2')
+  })
+
+  it('the name of a table contains what is written on it, for voice control', () => {
+    setup()
+    const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+    const buttons = screen.getAllByRole('button').filter((b) => b.querySelector('.f3d-table-label'))
+    expect(buttons).toHaveLength(2)
+    for (const b of buttons) expect(plain(b.getAttribute('aria-label')!)).toContain(plain(b.textContent!))
   })
 
   it('a drag rotates the view and does not pick the table it started on', () => {

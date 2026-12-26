@@ -108,7 +108,7 @@ describe('EvenemangPage', () => {
     site('/evenemang', '/evenemang', <EvenemangPage />)
     expect(await screen.findByText('Quiz')).toBeInTheDocument()
     expect(screen.getByText('Trasigt')).toBeInTheDocument()
-    expect(screen.getByText('· +2 datum')).toBeInTheDocument()
+    expect(screen.getByText(', +2 datum')).toBeInTheDocument()
   })
 
   it('shows gratis, not från 0 kr, for a free event', async () => {
@@ -130,6 +130,16 @@ describe('EvenemangPage', () => {
 
 describe('EvenemangDetaljPage', () => {
   const open = () => site('/evenemang/ev1abcdef', '/evenemang/:eventId', <EvenemangDetaljPage />)
+
+  it('the empty list sends the guest to /boka-bord, only with table booking', async () => {
+    vi.mocked(api.listEvents).mockResolvedValue({ events: [] } as never)
+    const first = site('/evenemang', '/evenemang', <EvenemangPage />)
+    expect(await screen.findByRole('link', { name: 'Boka bord' })).toHaveAttribute('href', '/boka-bord')
+    first.unmount()
+    site('/evenemang', '/evenemang', <EvenemangPage />, siteConfig({ features: { ...FEATURES, reservations: false } }))
+    expect(await screen.findByRole('link', { name: 'Se menyn' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Boka bord' })).toBeNull()
+  })
 
   it('says the event is missing on 404', async () => {
     vi.mocked(api.getEvent).mockRejectedValue(new ApiError(404, 'not found'))
@@ -279,6 +289,54 @@ describe('EvenemangDetaljPage', () => {
     toPay()
     await waitFor(() => expect(api.checkout).toHaveBeenCalledTimes(3))
     expect(bodies()[2]).not.toHaveProperty('replacesOrderId')
+  })
+
+  describe('a reload while the guest holds the last seats', () => {
+    const [first, second] = EVENT.occurrences
+    const LAST: PublicEvent = {
+      ...EVENT, occurrences: [{ ...first, left: 0, soldOut: true }, second],
+      ticketTypes: [{ ...EVENT.ticketTypes[0], left: 0, available: false }, EVENT.ticketTypes[1]],
+    }
+    const until = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString()
+
+    it('shows their own seats as free, never as Slutsålt, and the next purchase replaces the first', async () => {
+      vi.mocked(api.checkout).mockResolvedValue({ ...HELD, expiresAt: until(15) })
+      const before = open()
+      await chooseOne()
+      toPay()
+      await screen.findByRole('button', { name: 'Ändra biljetterna' })
+      before.unmount()
+      vi.mocked(api.getEvent).mockResolvedValue(LAST)
+      open()
+      expect(await screen.findByText('1 plats kvar')).toBeInTheDocument()
+      await chooseOne()
+      expect(screen.getByRole('button', { name: 'En Vuxen till' })).toBeDisabled()
+      toPay()
+      await screen.findByRole('button', { name: 'Ändra biljetterna' })
+      expect(bodies()[1].replacesOrderId).toBe(bodies()[0].orderId)
+    })
+
+    it.each([
+      ['has run out', { orderId: 'o1', minutes: -1 }],
+      ['is paid', { orderId: undefined, minutes: 10 }],
+    ])('says Slutsålt when the hold %s', async (_, { orderId, minutes }) => {
+      api.rememberPurchase({ orderId, eventId: EVENT.eventId, title: 'Vinprovning', amountSek: 450, qty: 1,
+        hold: { occurrenceId: first.occurrenceId, lines: [{ typeId: 'vuxen0001', qty: 1 }], resale: [], until: until(minutes) } })
+      vi.mocked(api.getEvent).mockResolvedValue(LAST)
+      open()
+      expect(await screen.findAllByText('Slutsålt')).toHaveLength(2)
+    })
+
+    it('keeps the listed ticket they hold, and the event out of Slutsålt in the list', async () => {
+      api.rememberPurchase({ orderId: 'o1', eventId: EVENT.eventId, title: 'Vinprovning', amountSek: 450, qty: 1,
+        hold: { occurrenceId: second.occurrenceId, lines: [], resale: [LISTINGS[0]], until: until(10) } })
+      expect(api.withOwnHold({ ...LAST, resale: [LISTINGS[1]] }).resale).toEqual([LISTINGS[1], LISTINGS[0]])
+      expect(api.withOwnHold(LAST).occurrences).toEqual(LAST.occurrences)
+      const row = { title: 'x', nextOccurrence: first.startAt, fromPriceSek: 350, soldOut: true }
+      vi.mocked(api.listEvents).mockResolvedValue({ events: [{ ...row, eventId: EVENT.eventId }, { ...row, eventId: 'ev2abcdef' }] })
+      site('/evenemang', '/evenemang', <EvenemangPage />)
+      expect(await screen.findAllByText('Slutsålt')).toHaveLength(1)
+    })
   })
 
   it('a payment that went through is never replaced, not even after a reload', async () => {
@@ -501,11 +559,52 @@ describe('EvenemangDetaljPage', () => {
     expect(screen.getAllByRole('radio')[1]).toBeDisabled()
   })
 
+  describe('back from Klarna without paying (the page loads again)', () => {
+    const back = (status: string, minutes = 10) => {
+      pay.stripe = Promise.resolve({ retrievePaymentIntent: async () => ({ paymentIntent: { status } }) })
+      api.rememberPurchase({
+        orderId: 'order1', eventId: 'ev1abcdef', title: 'Vinprovning', amountSek: 900, qty: 2, startAt: '2026-11-20T18:00:00Z', endAt: '2026-11-20T21:00:00Z',
+        left: { clientSecret: 'pi_1_secret', stripeAccount: 'acct_1', until: new Date(Date.now() + minutes * 60_000).toISOString() },
+      })
+      site('/evenemang/ev1abcdef', '/evenemang/:eventId', <EvenemangDetaljPage />,
+        { ...siteConfig({ features: FEATURES }), stripe: { publishableKey: 'pk_test_1', accountId: null } })
+    }
+
+    it('says nothing was charged and shows the same payment while the seats are held', async () => {
+      back('requires_action')
+      expect(await screen.findByText('Betalningen blev inte klar och inget har dragits.')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /^Betala 900 kr/ })).toBeInTheDocument()
+      expect(screen.getByText(/2 biljetter/)).toBeInTheDocument()
+    })
+
+    it("closed Klarna's page: the message stands once, at the payment the page scrolls to", async () => {
+      window.history.replaceState(null, '', '/evenemang/ev1abcdef?klart=1&redirect_status=failed')
+      back('requires_payment_method')
+      const button = await screen.findByRole('button', { name: /^Betala 900 kr/ })
+      expect(button.closest('form')).toHaveTextContent('Betalningen gick inte igenom och inget har dragits.')
+      expect(screen.getAllByText(/inget har dragits/)).toHaveLength(1)
+    })
+
+    it('says so above the form when the seats are no longer held', async () => {
+      back('requires_action', -1)
+      expect(await screen.findByText('Betalningen blev inte klar och inget har dragits.')).toBeInTheDocument()
+      expect(screen.getByLabelText(/^Namn/)).toBeInTheDocument()
+    })
+
+    it('thanks for a payment that went through', async () => {
+      back('succeeded')
+      expect(await screen.findByRole('heading', { name: /^Tack/ })).toBeInTheDocument()
+      expect(screen.queryByText(/inget har dragits/)).toBeNull()
+    })
+  })
+
   it('thanks after the 3-D Secure redirect only when Stripe says it succeeded', async () => {
     window.history.replaceState(null, '', '/evenemang/ev1abcdef?klart=1&redirect_status=succeeded')
-    window.sessionStorage.setItem('booqy-ticket-purchase', JSON.stringify({ orderId: 'o', eventId: 'ev1abcdef', title: 'Vinprovning', amountSek: 900, qty: 2 }))
+    window.sessionStorage.setItem('booqy-ticket-purchase', JSON.stringify({ orderId: 'o', eventId: 'ev1abcdef', title: 'Vinprovning', amountSek: 900, qty: 2,
+      left: { clientSecret: 'pi_1_secret', stripeAccount: 'acct_1', until: '2026-11-20T18:00:00Z' } }))
     open()
     expect(screen.getByRole('heading', { name: 'Tack för köpet!' })).toBeInTheDocument()
+    expect(window.sessionStorage.getItem('booqy-ticket-purchase')).not.toContain('pi_1_secret')
     expect(screen.getByText('Vinprovning')).toBeInTheDocument()
     expect(screen.getByText('2 biljetter')).toBeInTheDocument()
     expect(screen.getByText('900 kr')).toBeInTheDocument()

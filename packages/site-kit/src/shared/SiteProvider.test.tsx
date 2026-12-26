@@ -134,6 +134,18 @@ describe('SiteProvider: a title per page and a description', () => {
     await waitFor(() => expect(description()).toBe('Testkrogen: Vedeldad pizza'))
   })
 
+  it('gives each page its own description, and the start page the general one', async () => {
+    const user = userEvent.setup()
+    open(<><Link to="/meny">meny</Link><Link to="/">start</Link></>, siteConfig(), '/boka-bord')
+    await waitFor(() => expect(description()).toBe('Välj dag, tid och bord och boka direkt hos Testkrogen.'))
+    await user.click(screen.getByRole('link', { name: 'meny' }))
+    expect(description()).toBe('Se menyn med rätter, priser och allergener hos Testkrogen.')
+    await user.click(screen.getByRole('link', { name: 'start' }))
+    expect(description()).toMatch(/Testkrogen/)
+    expect(description()).not.toMatch(/allergener/)
+    expect(document.querySelectorAll('meta[name="description"]')).toHaveLength(1)
+  })
+
   it('leaves a site with its own SEO effect alone', async () => {
     const user = userEvent.setup()
     function OwnSeo() {

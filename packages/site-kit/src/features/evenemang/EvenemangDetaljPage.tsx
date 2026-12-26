@@ -9,6 +9,7 @@ import { StickyBar } from '../../shared/StickyBar'
 import { validEmail } from '../boka/bookingApi'
 import { PaymentIntentForm } from '../../shared/payment/PaymentIntentForm'
 import type { IntentPaid } from '../../shared/payment/PaymentIntentForm'
+import { NOT_PAID_TEXT, UNSURE_TEXT, leftPaymentState } from '../../shared/payment/leftPayment'
 import { ApiError } from '../../shared/api'
 import {
   checkout,
@@ -28,8 +29,10 @@ import {
   resaleMax,
   time,
   when,
+  withOwnHold,
   type PublicEvent,
   type PublicOccurrence,
+  type RememberedPurchase,
   type TicketCheckout,
 } from './eventsApi'
 
@@ -74,7 +77,7 @@ export default function EvenemangDetaljPage() {
   useEffect(() => {
     let live = true
     getEvent(location.locationId, eventId)
-      .then((ev) => live && setLoad(isPublicEvent(ev) ? { kind: 'ready', event: ev } : { kind: 'missing' }))
+      .then((ev) => live && setLoad(isPublicEvent(ev) ? { kind: 'ready', event: withOwnHold(ev) } : { kind: 'missing' }))
       .catch((err) => live && setLoad(isNotFound(err) ? { kind: 'missing' } : { kind: 'error' }))
     return () => {
       live = false
@@ -114,10 +117,7 @@ export default function EvenemangDetaljPage() {
       <h1>{ev.title}</h1>
       {image ? <img className="evenemang-hero-img" src={image.src} alt={image.alt} width={1200} height={675} /> : null}
       {ev.description ? <p className="evenemang-description">{ev.description}</p> : null}
-      {returned.failed ? (
-        <Bar variant="banner" tone="danger">Betalningen gick inte igenom och inget har dragits. Försök igen, gärna med ett annat betalsätt.</Bar>
-      ) : null}
-      <Purchase event={ev} onPaid={setPaid} onStale={reload} />
+      <Purchase event={ev} failed={returned.failed} onPaid={setPaid} onStale={reload} />
     </section>
   )
 }
@@ -130,12 +130,12 @@ function occurrenceText(o: PublicOccurrence, tz?: string | null): string {
 function occurrenceStatus(o: PublicOccurrence, listed: number): string {
   if (o.soldOut) return listed ? `Slutsålt, ${listed === 1 ? '1 biljett' : `${listed} biljetter`} från andra gäster` : 'Slutsålt'
   if (o.salesOpen === false) return 'Försäljningen är stängd'
-  return o.left <= 10 ? `${o.left} platser kvar` : 'Biljetter finns'
+  return o.left === 1 ? '1 plats kvar' : o.left <= 10 ? `${o.left} platser kvar` : 'Biljetter finns'
 }
 
 const bookable = (o: PublicOccurrence) => !o.soldOut && o.salesOpen !== false && o.left > 0
 
-function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: Paid) => void; onStale: () => void }) {
+function Purchase({ event, failed, onPaid, onStale }: { event: PublicEvent; /** Stripe skickade tillbaka gästen med en betalning som inte gick igenom. */ failed: boolean; onPaid: (p: Paid) => void; onStale: () => void }) {
   const { config, location } = useSite()
   const tz = location.timezone
   const listedFor = (o: PublicOccurrence) => listingsFor(event, o.occurrenceId).length
@@ -166,6 +166,11 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
   // Försöket vars svar försvann: servern kan ha sparat det med de här kontaktuppgifterna.
   const unanswered = useRef<{ orderId: string; contact: string } | null>(null)
   const [held, setHeld] = useState<TicketCheckout | null>(null)
+  // Köpet gästen lämnade för Klarna eller banken utan att betala: samma betalning igen medan platserna hålls.
+  const [resumed, setResumed] = useState<RememberedPurchase | null>(null)
+  // Står vid betalningen när den visas igen (sidan rullar dit), annars överst i formuläret.
+  const [notice, setNotice] = useState<string | null>(
+    failed ? 'Betalningen gick inte igenom och inget har dragits. Försök igen, gärna med ett annat betalsätt.' : null)
   // Betalsteget börjar med rubriken, antalet och hur länge platserna hålls, inte mitt i betalformuläret.
   const payRef = useRef<HTMLDivElement>(null)
   const errorRef = useRef<HTMLDivElement>(null)
@@ -197,6 +202,26 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
   const chooseSeats = (fn: () => void) => change(() => { setPicked([]); fn() })
 
   useEffect(() => {
+    const left = stored?.eventId === event.eventId ? stored.left : undefined
+    if (!stored || !left) return
+    let live = true
+    void leftPaymentState(config.stripe?.publishableKey, left).then((state) => {
+      if (!live) return
+      rememberPurchase({ ...stored, left: undefined })
+      if (state === 'succeeded' || state === 'processing') return onPaid(state)
+      if (!failed) setNotice(state ? NOT_PAID_TEXT : UNSURE_TEXT)
+      if (state !== 'open' || Date.parse(left.until) <= Date.now()) return
+      setResumed(stored)
+      setHeld((now) => now ?? { clientSecret: left.clientSecret, stripeAccount: left.stripeAccount, amountSek: stored.amountSek, expiresAt: left.until })
+    })
+    return () => {
+      live = false
+    }
+    // Bara när sidan öppnas.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
     if (error) errorRef.current?.focus()
   }, [error])
   useEffect(() => {
@@ -204,7 +229,12 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
   }, [emailError])
 
   if (!event.occurrences.length) {
-    return <p>Det finns inga kommande tillfällen just nu.</p>
+    return (
+      <>
+        {notice ? <Bar variant="banner" tone="danger">{notice}</Bar> : null}
+        <p>Det finns inga kommande tillfällen just nu.</p>
+      </>
+    )
   }
 
   async function submit(e: FormEvent) {
@@ -258,7 +288,8 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
         return
       }
       unpaid.current = id
-      rememberPurchase({ orderId: id, eventId: event.eventId, title: event.title, amountSek: out.amountSek, qty: total, ...times })
+      rememberPurchase({ orderId: id, eventId: event.eventId, title: event.title, amountSek: out.amountSek, qty: total, ...times,
+        hold: { occurrenceId, lines: picked.length ? [] : lines, resale: picked, until: out.expiresAt } })
       setHeld(out)
     } catch (err) {
       const lost = !(err instanceof ApiError) || err.status >= 500
@@ -284,22 +315,31 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
   }
 
   if (held && held.clientSecret) {
+    const { clientSecret, stripeAccount } = held
+    const account = stripeAccount ?? config.stripe?.accountId ?? null
+    const count = resumed?.qty ?? total
+    const at = resumed?.startAt ? { startAt: resumed.startAt, endAt: resumed.endAt } as PublicOccurrence : occurrence
     return (
       <div ref={payRef} className="evenemang-pay">
         <h2>Betala</h2>
         <p>
-          {`${total} ${total === 1 ? 'biljett' : 'biljetter'}${picked.length ? ' från andra gäster' : ''}, ${occurrence ? occurrenceText(occurrence, tz) : ''}. `}
+          {`${count} ${count === 1 ? 'biljett' : 'biljetter'}${picked.length ? ' från andra gäster' : ''}, ${at ? occurrenceText(at, tz) : ''}. `}
           {`${picked.length ? 'Biljetterna' : 'Platserna'} hålls till kl. ${time(held.expiresAt, tz)}.`}
         </p>
         <PaymentIntentForm
-          clientSecret={held.clientSecret}
-          stripeAccount={held.stripeAccount ?? config.stripe?.accountId ?? null}
+          clientSecret={clientSecret}
+          stripeAccount={account}
           payLabel={`Betala ${kr(held.amountSek)}`}
           returnUrl={`${window.location.origin}${window.location.pathname}?klart=1`}
           onPaid={onPaid}
-          onBack={() => { setHeld(null); setOrderId(newId()) }}
+          onBack={() => { setHeld(null); setResumed(null); setNotice(null); setOrderId(newId()) }}
           backLabel="Ändra biljetterna"
           topRef={payRef}
+          notice={notice}
+          onLeaving={(leaving) => {
+            const purchase = rememberedPurchase()
+            if (purchase) rememberPurchase({ ...purchase, left: leaving && account ? { clientSecret, stripeAccount: account, until: held.expiresAt } : undefined })
+          }}
         />
       </div>
     )
@@ -317,6 +357,7 @@ function Purchase({ event, onPaid, onStale }: { event: PublicEvent; onPaid: (p: 
   const types = [...event.ticketTypes].sort((a, b) => Number(gone(a)) - Number(gone(b)))
   return (
     <form ref={formRef} id="biljettkop" onSubmit={submit} noValidate className="evenemang-form">
+      {notice ? <Bar variant="banner" tone="danger">{notice}</Bar> : null}
       <fieldset className="evenemang-fieldset">
         <legend>{event.occurrences.length > 1 ? 'Välj datum' : 'Datum'}</legend>
         <div className="evenemang-dates">
@@ -463,8 +504,8 @@ function ThankYou({ status }: { status: Paid }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     heading.current?.focus()
-    // Betalt: köpet får inte längre ersättas av nästa.
-    if (purchase) rememberPurchase({ ...purchase, orderId: undefined })
+    // Betalt: köpet får inte längre ersättas av nästa, och nästa besök ska inte fråga om betalningen.
+    if (purchase) rememberPurchase({ ...purchase, orderId: undefined, left: undefined })
     return () => rememberPurchase(null)
   }, [purchase])
   const { config, location } = useSite()

@@ -16,7 +16,7 @@ import {
 import type { GuestReservation } from '../boka/bookingApi'
 import { GuaranteeConfirmation, GuaranteeStep, GuaranteeTermsText } from '../boka/GuaranteeStep'
 import AddToCalendar from '../../shared/AddToCalendar'
-import { bookingEvent, restaurantName } from '../../shared/calendar'
+import { bookingEvent, restaurantName, timeSpan } from '../../shared/calendar'
 import { SiteContext } from '../../shared/SiteContext'
 import { SkelLines } from '../../shared/Skeleton'
 import { PhoneLink } from '../../shared/PhoneLink'
@@ -93,7 +93,7 @@ function BookingSummary({ booking }: { booking: GuestReservation }) {
       {booking.location?.name && <div><dt>Restaurang</dt><dd translate="no">{booking.location.name}</dd></div>}
       <div><dt>Namn</dt><dd translate="no">{booking.customerName}</dd></div>
       <div><dt>Datum</dt><dd>{formatDate(booking.date)}</dd></div>
-      <div><dt>Tid</dt><dd>{booking.startTime}-{booking.endTime}</dd></div>
+      <div><dt>Tid</dt><dd>{timeSpan(booking)}</dd></div>
       {lengthText(booking) && <div><dt>Bokningstid</dt><dd>{lengthText(booking)}</dd></div>}
       <div><dt>Antal</dt><dd>{persons(booking.partySize)}</dd></div>
       {bookedTables(booking) && <div><dt>Bord</dt><dd>{bookedTables(booking)}</dd></div>}
@@ -268,6 +268,7 @@ export default function ManageBookingPage() {
   const canChange = !!booking?.changeable && booking.status === 'reserved'
 
   function startChange() {
+    setError(null)
     setChangeNotice(null)
     setConfirming(false)
     setChanging(true)
@@ -361,7 +362,11 @@ export default function ManageBookingPage() {
               )}
               {error && <p id="manage-booking-error" className="notice error" role="alert">{error}</p>}
               <div className="booking-actions">
-                <button type="button" className="btn-primary" disabled={busy} onClick={() => setConfirming(false)}>
+                <button type="button" className="btn-primary" disabled={busy} onClick={() => {
+                  // Ett fel från avbokningen hör till frågan, inte till bokningen som är kvar.
+                  setError(null)
+                  setConfirming(false)
+                }}>
                   Behåll bokningen
                 </button>
                 <button type="button" className="btn-secondary btn-danger-outline" disabled={busy || (fee > 0 && !acceptFee)}

@@ -7,6 +7,7 @@ import { paymentAppearance, paymentFonts } from './appearance'
 import { payOutcome, paymentElementOptions } from './checkout'
 import type { PayOutcome } from './checkout'
 import { stripeFor } from './stripe'
+import { useRestored } from './leftPayment'
 import { BackButton } from '../BackButton'
 
 /**
@@ -46,7 +47,10 @@ export function PaymentPrinting({ label = 'Skriver ut betalningen' }: { label?: 
 }
 
 /** Utskriften tills formuläret är klart, och efter SLOW_MS vad gästen kan göra. */
-export function PaymentLoading() {
+export function PaymentLoading({
+  label,
+  slowText = 'Betalningen tar ovanligt lång tid att ladda. Kontrollera anslutningen, eller ladda om sidan.',
+}: { label?: string; slowText?: string }) {
   const [slow, setSlow] = useState(false)
   useEffect(() => {
     const t = window.setTimeout(() => setSlow(true), SLOW_MS)
@@ -54,10 +58,10 @@ export function PaymentLoading() {
   }, [])
   return (
     <>
-      <PaymentPrinting />
+      <PaymentPrinting label={label} />
       {slow && (
         <p className="notice" role="status">
-          Betalningen tar ovanligt lång tid att ladda. Kontrollera anslutningen, eller ladda om sidan.
+          {slowText}
         </p>
       )}
     </>
@@ -222,7 +226,11 @@ function useCheckoutOptions(publishableKey: string | null, stripeAccount: string
     }),
     [clientSecret, theme, fonts],
   )
-  return { theme, stripePromise, options }
+  // key: Stripe tar inte till sig ett nytt utseende i ett öppet formulär
+  // (ljust/mörkt bytt mitt i), så det ritas om. Ett halvskrivet kort
+  // töms då - hellre det än ett formulär i fel läge.
+  const formKey = `${theme}-${useRestored()}`
+  return { formKey, stripePromise, options }
 }
 
 /**
@@ -250,7 +258,7 @@ export function PaymentPanel({
   onBack?: () => void
   backLabel?: string
 }) {
-  const { theme, stripePromise, options } = useCheckoutOptions(publishableKey, stripeAccount, clientSecret)
+  const { formKey, stripePromise, options } = useCheckoutOptions(publishableKey, stripeAccount, clientSecret)
   if (!stripePromise) {
     return (
       <p className="notice error" role="alert">
@@ -259,7 +267,7 @@ export function PaymentPanel({
     )
   }
   return (
-    <CheckoutElementsProvider key={theme} stripe={stripePromise} options={options}>
+    <CheckoutElementsProvider key={formKey} stripe={stripePromise} options={options}>
       <CheckoutForm payLabel="" onPaid={onPaid} onBack={onBack} backLabel={backLabel} formId={formId} onStatus={onStatus} />
     </CheckoutElementsProvider>
   )
@@ -291,7 +299,7 @@ export function PaymentTicket({
   onBack?: () => void
   backLabel?: string
 }) {
-  const { theme, stripePromise, options } = useCheckoutOptions(publishableKey, stripeAccount, clientSecret)
+  const { formKey, stripePromise, options } = useCheckoutOptions(publishableKey, stripeAccount, clientSecret)
 
   return (
     <section className="pay-ticket" aria-labelledby="pay-title">
@@ -299,10 +307,7 @@ export function PaymentTicket({
       <h2 id="pay-title">{title}</h2>
       {summary && <div className="pay-summary">{summary}</div>}
       {stripePromise ? (
-        // key: Stripe tar inte till sig ett nytt utseende i ett öppet formulär
-        // (ljust/mörkt bytt mitt i), så det ritas om. Ett halvskrivet kort
-        // töms då - hellre det än ett formulär i fel läge.
-        <CheckoutElementsProvider key={theme} stripe={stripePromise} options={options}>
+        <CheckoutElementsProvider key={formKey} stripe={stripePromise} options={options}>
           <CheckoutForm payLabel={payLabel} onPaid={onPaid} onBack={onBack} backLabel={backLabel} />
         </CheckoutElementsProvider>
       ) : (

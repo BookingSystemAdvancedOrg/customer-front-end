@@ -160,7 +160,7 @@
   /* Rummet: skarpa diagonala band i Booqys bruna toner och vinrött. Glaset
      böjer det vid kanten, så rummet måste vara skarpt (inget suddigt foto).
      En källa för body::before och glasets spegelkopia i Safari. */
-  --wallpaper: linear-gradient(var(--backdrop-veil), var(--backdrop-veil)), url('./assets/backdrop-light.svg') center / cover no-repeat, var(--bg);
+  --wallpaper: linear-gradient(var(--backdrop-veil), var(--backdrop-veil)), linear-gradient(135deg, #fbf8f2, #ece4d8) #f4eee5;
   /* Flytande glas (@booqy/brand liquid-glass.css): sajtens egna toner */
   --lg-solid: var(--surface);
   --lg-scrim: var(--scrim);
@@ -233,7 +233,7 @@
   --field-ring: rgba(213, 196, 174, 0.3);
   --field-inset: inset 0 2px 4px rgb(0 0 0 / 0.42), inset 0 -1px 0 rgb(246 241 234 / 0.07);
   --placeholder: #b3a79f;
-  --wallpaper: linear-gradient(var(--backdrop-veil), var(--backdrop-veil)), url('./assets/backdrop-dark.svg') center / cover no-repeat, var(--bg);
+  --wallpaper: linear-gradient(var(--backdrop-veil), var(--backdrop-veil)), linear-gradient(135deg, #241a14, #16100c) #1d1410;
   color-scheme: dark;
   accent-color: #f6f1ea;
 }
@@ -519,6 +519,7 @@ body::before {
 .btn-primary,
 .btn-secondary,
 .btn,
+.bq-btn,
 .add-btn,
 .link-button {
   border-radius: var(--r-pill);
