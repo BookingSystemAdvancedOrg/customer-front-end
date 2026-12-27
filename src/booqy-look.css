@@ -1599,6 +1599,34 @@ html[dir='rtl'] .booking-dates[data-scroll-end='false'] {
   mask-image: linear-gradient(270deg, #000 calc(100% - 32px), transparent);
 }
 
+/* Menyns kategorier: en tonad pill och samma textfärg före och efter valet,
+   så namnet går att läsa även medan pillen glider. */
+.chip-rail[data-glide] > :is(button, a) {
+  color: #3a2418 !important;
+  transition: background-color 130ms var(--ease);
+}
+.chip-rail[data-glide] > :is(button, a):is(.is-active, [aria-pressed='true'], [aria-selected='true']) {
+  color: #1a120e !important;
+  font-weight: 700;
+}
+.chip-rail[data-glide] > :is(button, a) .chip-count {
+  color: inherit;
+}
+.chip-rail[data-glide]::before {
+  background: #e6d8c6;
+  box-shadow: none;
+}
+:root[data-theme='dark'] .chip-rail[data-glide] > :is(button, a) {
+  color: #d5c4ae !important;
+}
+:root[data-theme='dark'] .chip-rail[data-glide] > :is(button, a):is(.is-active, [aria-pressed='true'], [aria-selected='true']) {
+  color: #fdfaf6 !important;
+}
+:root[data-theme='dark'] .chip-rail[data-glide]::before {
+  background: #5a4032;
+  box-shadow: none;
+}
+
 /* --- Knappar: ingen förflyttning vid hover, bara bakgrunden byts --------- */
 .action {
   translate: none;
