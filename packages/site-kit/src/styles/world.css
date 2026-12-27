@@ -637,54 +637,6 @@ svg {
 
 /* --- Knappar, fält, meddelanden ------------------------------------------------------- */
 
-.btn-primary,
-.btn-secondary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  min-height: 54px;
-  padding: 0 26px;
-  border-radius: var(--r-pill);
-  font: 750 1.05rem/1 var(--font);
-  text-decoration: none;
-  transition: background-color 160ms var(--ease), transform 160ms var(--ease), box-shadow 160ms var(--ease);
-}
-
-.btn-primary {
-  border: 0;
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
-.btn-primary:disabled {
-  background: var(--fill);
-  color: var(--muted);
-  box-shadow: none;
-  transform: none;
-}
-
-.btn-secondary {
-  border: 0;
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: inset 0 0 0 1.5px var(--line);
-}
-
-.btn-secondary:hover:not(:disabled) {
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 35%, transparent);
-}
-
-.btn.small {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  font-weight: 700;
-}
-
 .booking-field {
   font-weight: 650;
   font-size: 0.95rem;
@@ -1195,26 +1147,8 @@ h1, h2, h3, h4 {
   position: relative;
   background: var(--surface);
   border: 0;
-  border-radius: 0;
+  border-radius: var(--r-lg);
   box-shadow: var(--shadow);
-}
-
-.menu::after,
-.order-menu::after,
-.order-cart::after,
-.booking-step::after,
-.booking-confirmation::after,
-.catering-details::after,
-.page-prose::after,
-.printing::after {
-  content: '';
-  position: absolute;
-  inset-inline-start: 0;
-  inset-inline-end: 0;
-  bottom: 0;
-  height: var(--tooth-h);
-  background: conic-gradient(from -45deg at 50% 100%, var(--table) 0deg, transparent 1deg 89deg, var(--table) 90deg) 0 100% / var(--tooth) var(--tooth-h) repeat-x;
-  pointer-events: none;
 }
 
 /* Brickan bredvid menyn: stannar överst när den får plats i fönstret. Är
@@ -1373,7 +1307,7 @@ h1, h2, h3, h4 {
 .chip {
   min-height: 38px;
   padding: 0 12px;
-  border-radius: var(--r-md);
+  border-radius: var(--r-pill);
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--paper-line);
   font: 700 0.9rem/1 var(--font);
@@ -1494,22 +1428,10 @@ h1, h2, h3, h4 {
 
 /* --- Knappar: skrivarens omvända block ---------------------------------- */
 
-.btn-primary,
-.btn-secondary,
-.btn {
-  min-height: 48px;
-  padding: 0 20px;
-  border-radius: var(--r-md);
-  font: 700 1rem/1 var(--font);
-  font-stretch: 112%;
-  letter-spacing: 0.01em;
-  transition: background-color 160ms var(--ease), transform 160ms var(--ease), box-shadow 160ms var(--ease), border-color 160ms var(--ease);
-}
-
 /* @booqy/brand-knappen i samma form som .btn. */
 .bq-btn {
-  border-radius: var(--r-md);
-  font-weight: 700;
+  border-radius: var(--r-pill);
+  font-weight: 600;
   font-stretch: 112%;
   letter-spacing: 0.01em;
 }
@@ -1517,41 +1439,6 @@ h1, h2, h3, h4 {
 .bq-btn:not(.bq-btn--sm) {
   min-height: 48px;
   padding: 0 20px;
-}
-
-.btn-primary,
-.btn.primary {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.btn-primary:hover:not(:disabled),
-.btn.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
-.btn-primary:active:not(:disabled),
-.btn.primary:active:not(:disabled),
-.btn:active:not(:disabled) {
-  transform: translateY(0);
-  box-shadow: none;
-}
-
-.btn-primary:disabled,
-.btn.primary:disabled {
-  background: var(--fill);
-  color: var(--muted);
-  box-shadow: none;
-  /* Ingen tonad knapp: dämpat bläck på pappersskugga läses i båda lägena. */
-  opacity: 1;
-}
-
-.btn-secondary,
-.btn.ghost,
-.btn.small {
-  background: transparent;
-  color: var(--ink);
-  box-shadow: inset 0 0 0 1.5px var(--paper-line);
 }
 
 .btn-secondary:hover:not(:disabled),
@@ -2009,6 +1896,7 @@ h1, h2, h3, h4 {
    "Visa beställning" överst och knappen fast längst ner. */
 .checkout {
   position: relative;
+  border-radius: var(--r-lg);
   max-width: 1080px;
   margin: 0 auto;
   padding: clamp(18px, 3vw, 36px) clamp(18px, 3.4vw, 44px) calc(clamp(24px, 3vw, 40px) + var(--tooth-h));
@@ -2019,17 +1907,6 @@ h1, h2, h3, h4 {
   /* `backwards`, inte `both`: en kvarliggande transform gör arket till
      referens för den fasta knappen på mobilen (se .page). */
   animation: drop 640ms var(--ease) backwards;
-}
-
-.checkout::after {
-  content: '';
-  position: absolute;
-  inset-inline-start: 0;
-  inset-inline-end: 0;
-  bottom: 0;
-  height: var(--tooth-h);
-  background: conic-gradient(from -45deg at 50% 100%, var(--table) 0deg, transparent 1deg 89deg, var(--table) 90deg) 0 100% / var(--tooth) var(--tooth-h) repeat-x;
-  pointer-events: none;
 }
 
 .checkout-bar {
@@ -2504,12 +2381,12 @@ h1, h2, h3, h4 {
 
 .floor-view-toggle {
   padding: 3px;
-  border-radius: var(--r-md);
+  border-radius: var(--r-pill);
   background: var(--fill);
 }
 
 .floor-view-toggle button {
-  border-radius: var(--r-md);
+  border-radius: var(--r-pill);
   font: 700 0.8rem/1 var(--mono);
 }
 
@@ -2666,12 +2543,12 @@ h1, h2, h3, h4 {
 
 .segmented {
   padding: 3px;
-  border-radius: var(--r-md);
+  border-radius: var(--r-pill);
   background: var(--fill);
 }
 
 .segmented label {
-  border-radius: var(--r-md);
+  border-radius: var(--r-pill);
   font: 600 0.92rem/1 var(--font);
 }
 
@@ -2683,8 +2560,8 @@ h1, h2, h3, h4 {
 }
 
 .segmented label.on {
-  background: var(--print);
-  color: var(--paper);
+  background: var(--ink);
+  color: var(--surface);
   box-shadow: none;
 }
 
@@ -2780,16 +2657,10 @@ h1, h2, h3, h4 {
   width: min(26rem, 100%);
   padding: 1.2rem 1.4rem calc(1.4rem + var(--tooth-h));
   border: 0;
-  border-radius: 0;
+  border-radius: var(--r-lg);
   background: var(--surface);
   box-shadow: none;
   animation: drop 480ms var(--ease) both;
-  -webkit-mask:
-    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--tooth) var(--tooth-h) repeat-x,
-    linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth-h) + 1px) no-repeat;
-  mask:
-    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / var(--tooth) var(--tooth-h) repeat-x,
-    linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth-h) + 1px) no-repeat;
 }
 
 .opening-hours-modal-header {
@@ -3374,10 +3245,9 @@ a,
 }
 
 .btn-primary.is-busy:disabled {
-  background: var(--accent);
-  color: var(--on-accent);
-  opacity: 0.8;
-  box-shadow: none;
+  background: var(--cta);
+  color: var(--cta-on);
+  opacity: 0.85;
 }
 
 .order-fields {
@@ -4039,7 +3909,6 @@ a,
 .booking-step .booking-confirm-tables .btn-primary {
   justify-self: stretch;
   width: 100%;
-  min-height: 56px;
 }
 
 .booking-own-pick {
@@ -4204,8 +4073,7 @@ a,
   .booking-step-fields > .btn-primary {
     align-self: stretch;
     width: 100%;
-    min-height: 56px;
-  }
+    }
 }
 
 /* Din bokning: två lika breda knappar, 48 px. Den farliga är bara konturerad. */

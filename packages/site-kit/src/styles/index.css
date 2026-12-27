@@ -1,7 +1,8 @@
-/* @bookingsystemadvancedorg/site-kit/styles.css: komponenternas standardlook, i samma ordning
+/* @booqy/site-kit/styles.css: komponenternas standardlook, i samma ordning
    som kundsajten alltid laddat dem (ordningen avgör vilken regel som
    vinner). theme.css sist: tokens och grund. */
 @import './offer.css';
+@import './buttons.css';
 @import './components.css';
 @import './world.css';
 @import './table-picker.css';
