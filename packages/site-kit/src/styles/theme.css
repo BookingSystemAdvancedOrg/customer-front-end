@@ -48,19 +48,26 @@
   --accent-active: color-mix(in srgb, var(--accent) 76%, #000);
   --accent-soft: color-mix(in srgb, var(--accent) 10%, var(--surface));
   --focus: color-mix(in srgb, var(--accent) 35%, transparent);
+  /* Huvudknappen: restaurangens färg, annars vinrött. */
+  --cta: var(--accent);
+  --cta-on: var(--on-accent);
+  --cta-hover: var(--accent-hover);
+  --cta-active: var(--accent-active);
+  --cta-edge: transparent;
   --tint-accent: color-mix(in srgb, var(--accent) 12%, transparent);
 
   --font: 'Archivo', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: 'Martian Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
-  /* Papper klipps, det rundas inte: 3 px på allt tryckt och skruvat, 6 px på navpiller. */
-  --r-sm: 3px;
-  --r-md: 3px;
-  --r-lg: 3px;
-  --r-pill: 3px;
-  --r-nav: 6px;
+  /* Hörn: fält och menyrader 10-12, kort 16, knappar och flikar piller. */
+  --r-sm: 10px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-pill: 9999px;
+  --r-nav: 9999px;
+  /* Ingen riven kant längre; namnen finns kvar för sajternas egen CSS. */
   --tooth: 12px;
-  --tooth-h: 6px;
+  --tooth-h: 0px;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --spring: cubic-bezier(0.16, 1, 0.3, 1);
   --wrap: 1180px;
@@ -90,17 +97,17 @@
 /* Mörkt läge: samma värld i varmt tryckfärgsvart, papperet blir sotat. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --table: #1c1918;
-    --table-2: #231f1d;
-    --surface: #2a2523;
-    --fill: #332e2b;
+    --table: #151011;
+    --table-2: #1b1516;
+    --surface: #221a1b;
+    --fill: #302627;
     --surface-glass: var(--surface);
-    --page-scrim: rgba(28, 25, 24, 0.9);
+    --page-scrim: rgba(21, 16, 17, 0.9);
     --border: rgba(253, 250, 246, 0.12);
     --line: rgba(253, 250, 246, 0.14);
     --paper-line: rgba(253, 250, 246, 0.16);
-    --ink: #f6ece9;
-    --muted: #b8aca6;
+    --ink: #f5efec;
+    --muted: #bfb3b0;
     --danger: #e0686f;
     --danger-ink: #ee8a90;
     --success: #5fb57d;
@@ -109,29 +116,31 @@
     --scrim: rgba(0, 0, 0, 0.66);
     --shadow: 0 14px 18px rgba(0, 0, 0, 0.5), 0 2px 3px rgba(0, 0, 0, 0.4);
     --plate-shadow: 0 2px 3px rgba(0, 0, 0, 0.45), 0 8px 12px -6px rgba(0, 0, 0, 0.6);
-    --accent: var(--tenant-accent-dark, #b88f8a);
+    --accent: var(--tenant-accent-dark, #a8262e);
     --accent-ink: var(--tenant-accent-ink-dark, #dcbcb7);
-    --on-accent: var(--tenant-on-accent-dark, #1c1918);
+    --on-accent: var(--tenant-on-accent-dark, #fff);
+    --cta-edge: color-mix(in srgb, var(--accent) 70%, #fff);
     color-scheme: dark;
   }
 }
 
 :root[data-theme='dark'] {
-  --table: #1c1918;
-  --table-2: #231f1d;
-  --surface: #2a2523;
-  --fill: #332e2b;
+  --table: #151011;
+  --table-2: #1b1516;
+  --surface: #221a1b;
+  --fill: #302627;
   --surface-glass: var(--surface);
   --border: rgba(253, 250, 246, 0.12);
   --line: rgba(253, 250, 246, 0.14);
   --paper-line: rgba(253, 250, 246, 0.16);
-  --ink: #f6ece9;
-  --muted: #b8aca6;
+  --ink: #f5efec;
+  --muted: #bfb3b0;
   --steel: #6f757a;
   --steel-lo: #3c4146;
-  --accent: var(--tenant-accent-dark, #b88f8a);
+  --accent: var(--tenant-accent-dark, #a8262e);
   --accent-ink: var(--tenant-accent-ink-dark, #dcbcb7);
-  --on-accent: var(--tenant-on-accent-dark, #1c1918);
+  --on-accent: var(--tenant-on-accent-dark, #fff);
+  --cta-edge: color-mix(in srgb, var(--accent) 70%, #fff);
   color-scheme: dark;
 }
 
@@ -140,9 +149,9 @@
    mörka, som laddas före. */
 :root[data-theme] [data-bq-theme='restaurant'],
 :root:not([data-theme]) [data-bq-theme='restaurant'] {
-  --bq-accent: var(--accent);
-  --bq-accent-hover: var(--accent-hover);
-  --bq-on-accent: var(--on-accent);
+  --bq-accent: var(--cta);
+  --bq-accent-hover: var(--cta-hover);
+  --bq-on-accent: var(--cta-on);
   --bq-accent-ink: var(--accent-ink);
   --bq-surface: var(--surface);
   --bq-ink: var(--ink);
@@ -159,8 +168,8 @@
 }
 
 :focus-visible {
-  outline: 3px solid var(--ink-red);
-  outline-offset: 3px;
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
 }
 
 h1,

@@ -1,0 +1,97 @@
+/* Ett knappsystem. Huvudknapp: fylld (--cta), en per vy. Sekundär: tonad.
+   Höjd 48 på telefon, 40 på datorn, 36 kompakt (träffyta 44). Färgerna kommer
+   från tokens (theme.css); en sida ändrar bara bredd och placering. */
+.btn,
+.btn-primary,
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: var(--r-pill);
+  font: 600 1rem/1.2 var(--font);
+  text-align: center;
+  text-decoration: none;
+  transition:
+    background-color 130ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 130ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.btn-primary,
+.btn-secondary {
+  align-self: flex-start;
+}
+
+.btn-primary,
+.btn.primary {
+  background: var(--cta);
+  color: var(--cta-on);
+  box-shadow: inset 0 0 0 1px var(--cta-edge);
+}
+
+.btn-secondary,
+.btn.ghost,
+.btn.small {
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.btn.small {
+  position: relative;
+  min-height: 36px;
+  padding: 0 16px;
+  font-size: 0.875rem;
+}
+
+/* 44 px att träffa, 36 att se. */
+.btn.small::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+
+@media (min-width: 768px) {
+  .btn,
+  .btn-primary,
+  .btn-secondary {
+    min-height: 40px;
+    padding: 0 20px;
+  }
+}
+
+@media (hover: hover) {
+  .btn-primary:hover:not(:disabled),
+  .btn.primary:hover:not(:disabled) {
+    background: var(--cta-hover);
+  }
+
+  .btn-secondary:hover:not(:disabled),
+  .btn.ghost:hover:not(:disabled),
+  .btn.small:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--fill) 90%, var(--ink));
+  }
+}
+
+.btn-primary:active:not(:disabled),
+.btn.primary:active:not(:disabled) {
+  background: var(--cta-active);
+}
+
+.btn:active:not(:disabled),
+.btn-primary:active:not(:disabled),
+.btn-secondary:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Avstängd: dämpad fyllning som går att läsa, aldrig genomskinlig. */
+.btn:disabled,
+.btn-primary:disabled,
+.btn-secondary:disabled,
+.btn.primary:disabled {
+  background: var(--fill);
+  color: var(--muted);
+  box-shadow: none;
+}

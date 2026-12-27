@@ -387,61 +387,6 @@
 
 /* --- Knappar ------------------------------------------------------------------ */
 
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 0 20px;
-  border-radius: var(--r-md);
-  border: 0;
-  font: 500 17px/1 var(--font);
-  text-decoration: none;
-  transition: background 200ms var(--ease), transform 200ms var(--ease), filter 200ms var(--ease);
-}
-
-.btn:active:not(:disabled) {
-  transform: scale(0.98);
-}
-
-.btn.primary {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.btn.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
-.btn.primary:disabled {
-  background: var(--surface-soft);
-  color: var(--muted);
-  box-shadow: none;
-  transform: none;
-}
-
-.btn.ghost {
-  color: var(--accent-ink);
-  background: var(--fill);
-}
-
-.btn.ghost:hover:not(:disabled) {
-  filter: brightness(0.97);
-}
-
-.btn.small {
-  min-height: 36px;
-  padding: 0 14px;
-  border-radius: var(--r-md);
-  font-size: 15px;
-  background: var(--tint-accent);
-  color: var(--accent-ink);
-}
-
-.btn.small:hover:not(:disabled) {
-  filter: brightness(0.97);
-}
-
 .btn.wide {
   width: 100%;
   text-align: center;
@@ -480,7 +425,7 @@
 
 .floor-svg-door {
   fill: var(--surface);
-  stroke: var(--accent);
+  stroke: var(--accent-ink);
   stroke-width: 0.03;
   stroke-dasharray: 0.08 0.06;
 }
@@ -1152,48 +1097,6 @@
   text-transform: none;
 }
 
-.btn-primary,
-.btn-secondary {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 0 20px;
-  border-radius: var(--r-md);
-  font: 500 17px/1 var(--font);
-  transition: background 200ms var(--ease), transform 200ms var(--ease), filter 200ms var(--ease);
-}
-
-.btn-primary:active:not(:disabled),
-.btn-secondary:active:not(:disabled) {
-  transform: scale(0.98);
-}
-
-.btn-primary {
-  border: 0;
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
-.btn-primary:disabled {
-  opacity: 0.6;
-}
-
-.btn-secondary {
-  border: 0;
-  background: var(--fill);
-  color: var(--accent-ink);
-}
-
-.btn-secondary:hover:not(:disabled) {
-  filter: brightness(0.97);
-}
-
 .booking-confirmation {
   display: flex;
   flex-direction: column;
@@ -1341,7 +1244,7 @@
 }
 
 .floor-svg-explain:focus-visible .floor-svg-table {
-  stroke: var(--accent);
+  stroke: var(--accent-ink);
   stroke-width: 0.08;
 }
 
@@ -1389,7 +1292,7 @@
 }
 
 .floor-svg-pick:focus-visible .floor-svg-table {
-  stroke: var(--accent);
+  stroke: var(--accent-ink);
   stroke-width: 0.08;
 }
 
@@ -2695,18 +2598,6 @@ body:has(.guest-bar) {
   background: var(--surface);
   color: var(--ink);
   text-align: start;
-  /* Skuggan följer den rivna kanten, så att kvittot syns också på ljus botten. */
-  filter: drop-shadow(0 1px 2px rgb(28 25 24 / 0.22));
-}
-
-.guest-receipt::after {
-  content: '';
-  position: absolute;
-  inset: 100% 0 auto;
-  height: 6px;
-  background: var(--surface);
-  -webkit-mask: conic-gradient(from -45deg at 50% 100%, #000 90deg, transparent 0) 0 0 / 10px 100% repeat-x;
-  mask: conic-gradient(from -45deg at 50% 100%, #000 90deg, transparent 0) 0 0 / 10px 100% repeat-x;
 }
 
 .guest-receipt p {
@@ -2727,7 +2618,6 @@ body:has(.guest-bar) {
 .guest-receipt .btn-primary {
   align-self: stretch;
   width: 100%;
-  min-height: 52px;
   margin-top: 8px;
   text-decoration: none;
 }
