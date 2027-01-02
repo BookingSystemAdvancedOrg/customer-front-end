@@ -740,6 +740,35 @@ describe('BiljettPage', () => {
     expect(screen.getAllByText('Ogiltig')).toHaveLength(1)
   })
 
+  it('says before and after listing a gifted ticket that the money goes to its buyer', async () => {
+    const gifted = { ...TICKETS.tickets[0], gifted: true }
+    vi.mocked(api.getTickets).mockResolvedValueOnce({ ...TICKETS, resaleAllowed: true, tickets: [gifted] })
+    vi.mocked(api.listForResale).mockResolvedValue({ transferId: 't', ticketId: 'tk1aaaaaaaa', status: 'pending', priceOre: 45000 })
+    vi.mocked(api.getTickets).mockResolvedValueOnce({ ...TICKETS, resaleAllowed: true, tickets: [{
+      ...gifted, pendingTransferId: 'rs1aaaaaaaa', resale: 'listed',
+      pendingTransfer: { transferId: 'rs1aaaaaaaa', kind: 'resale', status: 'pending', priceOre: 45000 },
+    }] })
+    site('/biljett#abc.def', '/x', <span />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Sälj vidare' }))
+    expect(screen.getByText(/samma pris som den köptes för.*450 kr går tillbaka till den som köpte biljetten, inte till dig/)).toBeInTheDocument()
+    expect(screen.queryByText(/du betalade/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Lägg ut för 450 kr' }))
+    expect(await screen.findByText(/till salu för 450 kr.*går pengarna tillbaka till den som köpte biljetten, inte till dig/)).toBeInTheDocument()
+    expect(screen.queryByText(/får du pengarna/)).not.toBeInTheDocument()
+  })
+
+  it('never promises the holder of a gifted ticket the money while it is paid for or once sold', async () => {
+    vi.mocked(api.getTickets).mockResolvedValue({ ...TICKETS, resaleAllowed: true, tickets: [
+      { ...TICKETS.tickets[0], gifted: true, pendingTransferId: 'rs1aaaaaaaa', resale: 'listed',
+        pendingTransfer: { transferId: 'rs1aaaaaaaa', kind: 'resale', status: 'claimed', priceOre: 45000 } },
+      { ticketId: 'tk3aaaaaaaa', typeName: 'Vuxen', holderName: 'Sara Ek', status: 'void', resale: 'sold', priceOre: 45000, gifted: true },
+    ] })
+    site('/biljett#abc.def', '/x', <span />)
+    expect(await screen.findByText(/håller på att betala.*den som köpte biljetten, inte till dig/)).toBeInTheDocument()
+    expect(screen.getByText(/såld vidare.*tillbaka till den som köpte biljetten, inte till dig, inom några bankdagar/)).toBeInTheDocument()
+    expect(screen.queryByText(/kortet den betalades med/)).not.toBeInTheDocument()
+  })
+
   it('offers only the gift for a free ticket even when resale is on', async () => {
     vi.mocked(api.getTickets).mockResolvedValue({ ...TICKETS, resaleAllowed: true, tickets: [{ ...TICKETS.tickets[0], priceOre: 0 }] })
     site('/biljett#abc.def', '/x', <span />)
