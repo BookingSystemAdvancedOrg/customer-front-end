@@ -319,6 +319,115 @@ describe('CateringPage', () => {
     expect(date).toHaveAttribute('aria-describedby', expect.stringMatching(/^catering-error-/))
   })
 
+  it('keeps a date the guest chose when more guests need a later day, and does not send it', async () => {
+    const user = userEvent.setup()
+    // Under 50 gäster räcker 5 dagar, annars 20.
+    api.getSettings.mockResolvedValue(SETTINGS)
+    api.getTiers.mockResolvedValue([])
+    api.getCateringMenu.mockResolvedValue({ dishes: [{ dishId: 'd1', name: 'Kycklingspett' }], packages: [] })
+    api.getQuote.mockImplementation(async (_id: string, q: { guests: number }) =>
+      // 70 gäster: prisförslaget dröjer.
+      q.guests === 70 ? new Promise(() => {})
+        : { ...QUOTE, guests: q.guests, earliestDate: firstDate(q.guests < 50 ? 5 : 20) })
+    api.createRequest.mockResolvedValue({ requestId: 'req-9', locationId: 'loc-1', token: 'tok-9' })
+    renderCalculator()
+    const guests = await screen.findByLabelText('Antal gäster')
+    await user.type(guests, '20')
+    await user.type(screen.getByLabelText('Portioner Kycklingspett'), '20')
+    await user.click(screen.getByRole('radio', { name: 'Rengjord utrustning (ingen extra kostnad)' }))
+    await user.type(screen.getByLabelText('Namn'), 'Anna Andersson')
+    await user.type(screen.getByLabelText('E-post'), 'anna@example.se')
+    await user.type(screen.getByLabelText('Mobilnummer'), '070-123 45 67')
+    // Avsnittet monteras om när antalet gäster töms: hämta fältet på nytt varje gång.
+    const date = () => screen.getByLabelText<HTMLInputElement>(/^Datum/)
+    const typeDate = async (iso: string) => {
+      await user.clear(date())
+      await user.type(date(), formatDate(iso))
+    }
+    await typeDate(firstDate(10))
+    const dayName = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('sv-SE',
+      { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Stockholm' })
+    const early = `För 60 gäster är tidigaste dagen ${dayName(firstDate(20))}. Välj ett nytt datum.`
+
+    await user.clear(guests)
+    await user.type(guests, '60')
+    expect(await screen.findByText(early)).toBeInTheDocument()
+    expect(date()).toHaveValue(formatDate(firstDate(10)))
+    expect(date()).toHaveAttribute('aria-invalid', 'true')
+    expect(date().getAttribute('aria-describedby')).toBe(screen.getByText(early).id)
+    // Kalendern börjar på tidigaste dagen, så att tangenterna fungerar.
+    await user.click(screen.getByRole('button', { name: 'Öppna kalender' }))
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-iso', firstDate(20)))
+    await user.keyboard('{Escape}')
+
+    const send = () => user.click(screen.getByRole('button', { name: 'Skicka förfrågan' }))
+    await send()
+    expect(api.createRequest).not.toHaveBeenCalled()
+    expect(date()).toHaveFocus()
+
+    // Innan förslaget för ett nytt antal har kommit påstås inget om det antalet.
+    fireEvent.change(guests, { target: { value: '70' } })
+    await waitFor(() => expect(api.getQuote).toHaveBeenCalledWith('loc-1', expect.objectContaining({ guests: 70 })))
+    expect(screen.getByText(early)).toBeInTheDocument()
+    expect(screen.queryByText(/För 70 gäster/)).not.toBeInTheDocument()
+
+    // Färre gäster igen: datumet duger och felet försvinner.
+    await user.clear(guests)
+    await user.type(guests, '20')
+    await waitFor(() => expect(date()).not.toHaveAttribute('aria-invalid'))
+    expect(screen.queryByText(/tidigaste dagen/)).not.toBeInTheDocument()
+
+    // Ett för tidigt datum som skrivs in får samma fel.
+    await user.clear(guests)
+    await user.type(guests, '60')
+    await screen.findByText(early)
+    await typeDate(firstDate(8))
+    expect(date()).toHaveValue(formatDate(firstDate(8)))
+    expect(screen.getByText(early)).toBeInTheDocument()
+
+    await typeDate(firstDate(25))
+    expect(screen.queryByText(early)).not.toBeInTheDocument()
+    await send()
+    expect(api.createRequest).toHaveBeenCalledWith('loc-1', expect.objectContaining({ deliveryDate: firstDate(25) }))
+    expect(api.createRequest.mock.calls[0][1]).not.toHaveProperty('dateChosen')
+  })
+
+  it('does not send a passed date when there is no quote', async () => {
+    const user = userEvent.setup()
+    api.getSettings.mockResolvedValue(SETTINGS)
+    api.getTiers.mockResolvedValue([])
+    api.getCateringMenu.mockResolvedValue({ dishes: [{ dishId: 'd1', name: 'Kycklingspett' }], packages: [] })
+    api.getQuote.mockRejectedValue(new Error('offline'))
+    renderCalculator()
+    await user.type(await screen.findByLabelText('Antal gäster'), '30')
+    await user.type(screen.getByLabelText('Portioner Kycklingspett'), '30')
+    await user.click(screen.getByRole('radio', { name: 'Rengjord utrustning (ingen extra kostnad)' }))
+    await user.type(screen.getByLabelText('Namn'), 'Anna Andersson')
+    await user.type(screen.getByLabelText('E-post'), 'anna@example.se')
+    await user.type(screen.getByLabelText('Mobilnummer'), '070-123 45 67')
+    const date = screen.getByLabelText(/^Datum/)
+    await user.clear(date)
+    await user.type(date, formatDate(firstDate(-1)))
+    await user.click(screen.getByRole('button', { name: 'Skicka förfrågan' }))
+    expect(api.createRequest).not.toHaveBeenCalled()
+    expect(date).toHaveFocus()
+    expect(screen.getByText(/^Välj ett datum mellan/)).toBeInTheDocument()
+  })
+
+  it('moves the prefilled date to the earliest day for the number of guests', async () => {
+    const user = userEvent.setup()
+    api.getSettings.mockResolvedValue(SETTINGS)
+    api.getTiers.mockResolvedValue([])
+    api.getCateringMenu.mockResolvedValue({ dishes: [{ dishId: 'd1', name: 'Kycklingspett' }], packages: [] })
+    api.getQuote.mockResolvedValue({ ...QUOTE, earliestDate: firstDate(20) })
+    renderCalculator()
+    await user.type(await screen.findByLabelText('Antal gäster'), '60')
+    await user.type(screen.getByLabelText('Portioner Kycklingspett'), '60')
+    const date = screen.getByLabelText(/^Datum/)
+    await waitFor(() => expect(date).toHaveValue(formatDate(firstDate(20))))
+    expect(date).not.toHaveAttribute('aria-invalid')
+  })
+
   it('offers the catering packages per guest and asks a company for its signatory', async () => {
     const user = userEvent.setup()
     api.getSettings.mockResolvedValue({ ...SETTINGS, delivery: true, cleaningFee: 300 })
