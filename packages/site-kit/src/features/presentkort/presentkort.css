@@ -7,6 +7,10 @@
 .presentkort-page .booking-grid + .guest-notice {
   margin-top: var(--bq-space-4);
 }
+/* Spåret syns även i ljust läge, så att de andra beloppen läses som val. */
+.presentkort-page .bq-bar--tab[data-bq-glide='track'] {
+  background: color-mix(in srgb, var(--ink) 9%, var(--surface));
+}
 /* Beloppsväljaren får aldrig klippa ett belopp: på smala skärmar delar
    knapparna på bredden och bryts till en andra rad när de inte får plats.
    Hörnradien gör en rad till en pille och två rader till ett rundat kort. */

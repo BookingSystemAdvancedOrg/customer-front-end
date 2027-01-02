@@ -144,6 +144,25 @@
   color-scheme: dark;
 }
 
+/* Mörkt läge: huvudknappen minst så ljus att den syns på kortet (3:1) utan
+   kant; bandet behåller sin färg. Räknas ur --accent, så att en sajts egen
+   accent följer med, och :where gör att en sajts egen --cta vinner. */
+@supports (color: oklch(from red max(l, 0.54) c h)) {
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme='light'])) {
+      --cta: oklch(from var(--accent) max(l, 0.54) c h);
+      --cta-hover: color-mix(in srgb, var(--cta) 86%, #000);
+      --cta-active: color-mix(in srgb, var(--cta) 76%, #000);
+    }
+  }
+
+  :root:where([data-theme='dark']) {
+    --cta: oklch(from var(--accent) max(l, 0.54) c h);
+    --cta-hover: color-mix(in srgb, var(--cta) 86%, #000);
+    --cta-active: color-mix(in srgb, var(--cta) 76%, #000);
+  }
+}
+
 /* Sidorna med @booqy/brand-delar (presentkort, saldo, kö, evenemang) läser
    samma tokens som resten av sajten. Väljarna väger lika tungt som brandens
    mörka, som laddas före. */

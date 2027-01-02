@@ -69,6 +69,22 @@ describe('Menu category text and hours', () => {
   })
 })
 
+describe('Menu price', () => {
+  beforeEach(() => getMenu.mockReset())
+
+  it('says "från" in the row and the sheet when a choice can change the price', async () => {
+    const user = userEvent.setup()
+    getMenu.mockResolvedValue({
+      items: [{ ...dish, options: [{ name: 'Storlek', required: true, maxChoices: 1, choices: [{ name: 'Stor', price: 30 }] }] }],
+      categories: [{ categoryId: 'mains', name: 'Varmrätter' }],
+    })
+    render(site(<Menu />))
+    expect(await screen.findByText('från 120 kr')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Pasta' }))
+    expect(within(screen.getByRole('dialog', { name: 'Pasta' })).getByText('från 120 kr')).toBeInTheDocument()
+  })
+})
+
 describe('Menu outside serving hours', () => {
   beforeEach(() => getMenu.mockReset())
 

@@ -5,6 +5,14 @@
 .ko-page form > .bq-btn {
   margin-block: var(--bq-space-3);
 }
+/* "Lämna kön" börjar där texten börjar, inte ute till höger. Utan list bakom:
+   i mörkt läge syns den, och knappen låg då mot dess vänsterkant. */
+.ko-page > .bq-bar--action {
+  justify-content: flex-start;
+  padding-inline: 0;
+  background: none;
+  box-shadow: none;
+}
 /* Länkarna under texten (boka, ring) går att träffa var för sig. */
 .ko-page > p + p {
   margin-top: var(--bq-space-3);

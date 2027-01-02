@@ -2528,6 +2528,20 @@
   .catering-dishes .dish:not(:has(.plate)) {
     grid-template-columns: minmax(0, 1fr) auto 84px;
   }
+
+  /* Tallriken till vänster som i menyn och på telefonen, aldrig bredvid "Välj". */
+  .catering-dishes .dish > .plate {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .catering-dishes .dish:has(.plate) > .dish-text {
+    grid-column: 2;
+  }
+
+  .catering-dishes .dish:has(.plate) > .dish-price {
+    grid-column: 3;
+  }
 }
 
 /* Paketraden: stegaren på en egen rad under texten, så att texten får plats. */

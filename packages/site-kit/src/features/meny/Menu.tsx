@@ -5,7 +5,7 @@ import { Plate } from '../../shared/Plate'
 import { DishSheet } from '../../shared/DishSheet'
 import { useMenuList } from './useMenuList'
 import { useSite } from '../../shared/SiteContext'
-import { allergenAnswer, allergenText, formatPrice, lacksAllergenAnswer, groupByCategory, menuImagePosition, menuImageUrl } from './menuApi'
+import { allergenAnswer, allergenText, dishPriceLabel, lacksAllergenAnswer, groupByCategory, menuImagePosition, menuImageUrl } from './menuApi'
 import type { MenuCategory, PublicMenuItem } from './menuApi'
 import { SkelDishes } from '../../shared/Skeleton'
 import { availabilityLabels } from '../../shared/locationApi'
@@ -136,7 +136,7 @@ export function Menu({ hideHeading = false }: {
                         </p>
                       )}
                     </div>
-                    <span className="dish-price">{formatPrice(dish.price)}</span>
+                    <span className="dish-price">{dishPriceLabel(dish)}</span>
                   </li>
                 )
               })}
@@ -155,7 +155,7 @@ export function Menu({ hideHeading = false }: {
           imageFocus={shown.imageFocus}
           allergens={shown.allergens}
           allergenLine={allergenAnswer(shown)}
-          priceText={formatPrice(shown.price)}
+          priceText={dishPriceLabel(shown)}
           onClose={() => setOpen(null)}
         >
           {canOrder && shown.availableNow !== false && !shown.alcohol && (

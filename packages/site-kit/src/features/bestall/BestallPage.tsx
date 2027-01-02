@@ -17,6 +17,7 @@ import { currentLang, language } from '../../shared/lang/languages'
 import {
   allergenText,
   DEFAULT_CATEGORIES,
+  dishPriceLabel,
   lacksAllergenAnswer,
   getPublicMenuWithCategories,
   groupByCategory,
@@ -1168,7 +1169,7 @@ function PickupOrder() {
                         </h3>
                         {dish.description && <p className="dish-desc">{dish.description}</p>}
                         {allergens && <p className="dish-allergens">{allergens}</p>}
-                        <span className="dish-price">{hasOptions ? `från ${kronor(ore(dish.price))}` : kronor(ore(dish.price))}</span>
+                        <span className="dish-price">{dishPriceLabel(dish)}</span>
                       </div>
                       <div className="dish-action">
                         {blocked ? (
