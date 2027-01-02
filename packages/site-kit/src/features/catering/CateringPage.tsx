@@ -61,6 +61,8 @@ interface Form {
   signatoryRole: string
   signatoryAuthority: boolean
   deliveryDate: string
+  /** Gästen har själv valt datumet: då flyttas det aldrig, bara det förifyllda gör det. */
+  dateChosen: boolean
   deliveryTime: string
   fulfilment: 'pickup' | 'delivery'
   /** Inget förvalt: gästen väljer själv (avgiften ska vara ett aktivt val). */
@@ -76,7 +78,7 @@ interface Form {
 const EMPTY: Form = {
   customerType: 'private', name: '', email: '', phone: '', companyName: '', orgNumber: '', invoiceReference: '',
   signatoryName: '', signatoryRole: '', signatoryAuthority: false,
-  deliveryDate: '', deliveryTime: '12:00', fulfilment: 'delivery', equipmentReturn: '', street: '', postalCode: '',
+  deliveryDate: '', dateChosen: false, deliveryTime: '12:00', fulfilment: 'delivery', equipmentReturn: '', street: '', postalCode: '',
   city: '', guests: '', notes: '', consent: NO_CONSENT,
 }
 
@@ -124,7 +126,17 @@ interface Split {
   sum: number
 }
 
-function check(form: Form, guests: number, minGuests: number, chosen: number, dates: { min: string; max: string },
+/** Felet för ett valt datum som ligger före prisförslagets tidigaste dag. */
+const tooEarlyText = (earliest: string, guests: number) =>
+  `För ${guests} gäster är tidigaste dagen ${dayText(earliest)}. Välj ett nytt datum.`
+
+/** "tisdag 8 december" (översätts med meningen runt om). */
+function dayText(iso: string): string {
+  return new Date(`${iso}T12:00:00Z`).toLocaleDateString('sv-SE',
+    { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Stockholm' })
+}
+
+function check(form: Form, guests: number, minGuests: number, chosen: number, dates: { min: string; max: string; tooEarly: string | null },
   split: Split, now: Date = new Date()): { field: FieldKey; message: string }[] {
   const found: { field: FieldKey; message: string }[] = []
   const fail = (field: FieldKey, message: string) => found.push({ field, message })
@@ -134,6 +146,11 @@ function check(form: Form, guests: number, minGuests: number, chosen: number, da
   else if (chosen === 0) fail(null, 'Välj minst ett paket eller en rätt.')
   else if (split.on && split.sum !== 100) fail('percent', `Procenten ska bli 100 tillsammans. Nu är det ${split.sum} %.`)
   if (!form.deliveryDate) fail('deliveryDate', `Välj ett datum mellan ${formatDate(dates.min)} och ${formatDate(dates.max)}.`)
+  else if (dates.tooEarly) fail('deliveryDate', dates.tooEarly)
+  // Utan prisförslag finns ingen tidigaste dag att jämföra med: ett passerat datum stoppas ändå.
+  else if (form.deliveryDate < firstDate(0, now)) {
+    fail('deliveryDate', `Välj ett datum mellan ${formatDate(dates.min)} och ${formatDate(dates.max)}.`)
+  }
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(form.deliveryTime)) fail('deliveryTime', 'Välj en tid.')
   else if (form.deliveryDate === firstDate(0, now)) {
     const [h, m] = form.deliveryTime.split(':').map(Number)
@@ -264,17 +281,22 @@ export default function CateringPage() {
     setForm((f) => ({ ...f, [key]: value }))
     clear(key)
   }
-  /** id, aria-invalid och aria-describedby för ett fält som kan vara fel. */
-  const field = (key: keyof Form, hint?: string) => ({
-    id: `catering-${key}`,
-    'aria-invalid': Boolean(errors[key]) || undefined,
-    'aria-describedby': errors[key] ? errorId(key) : hint,
-  })
-  const fieldError = (key: keyof Errors) => errors[key]
-    ? <small className="field-hint error" id={errorId(key)}>{errors[key]}</small> : null
   const phone = info.phone ? formatPhoneNational(info.phone) : undefined
   const minGuests = settings?.minGuests ?? 1
   const guests = Number(form.guests) || 0
+  /** Syns direkt under Datum, utan att gästen först trycker på Skicka. */
+  const tooEarly = quote?.earliestDate && form.deliveryDate && form.deliveryDate < quote.earliestDate
+    // Prisförslagets antal gäster: det nya kan vara ändrat innan nästa förslag har kommit.
+    ? tooEarlyText(quote.earliestDate, quote.guests) : null
+  const shown: Errors = tooEarly ? { ...errors, deliveryDate: tooEarly } : errors
+  /** id, aria-invalid och aria-describedby för ett fält som kan vara fel. */
+  const field = (key: keyof Form, hint?: string) => ({
+    id: `catering-${key}`,
+    'aria-invalid': Boolean(shown[key]) || undefined,
+    'aria-describedby': shown[key] ? errorId(key) : hint,
+  })
+  const fieldError = (key: keyof Errors) => shown[key]
+    ? <small className="field-hint error" id={errorId(key)}>{shown[key]}</small> : null
   const dishById = useMemo(() => new Map(cateringMenu.dishes.map((d) => [d.dishId, d])), [cateringMenu])
   const legacyIds = useMemo(() => new Set(legacyMenu.map((d) => d.menuItemId)), [legacyMenu])
   /** Rätternas mängd: portioner, eller andel i procent när mängden är fördelad. */
@@ -322,7 +344,7 @@ export default function CateringPage() {
           if (cancelled) return
           setQuote(q)
           setQuoteError(null)
-          setForm((f) => (f.deliveryDate && f.deliveryDate < q.earliestDate ? { ...f, deliveryDate: q.earliestDate } : f))
+          setForm((f) => (!f.dateChosen && f.deliveryDate && f.deliveryDate < q.earliestDate ? { ...f, deliveryDate: q.earliestDate } : f))
         })
         .catch((err: unknown) => {
           if (cancelled) return
@@ -363,6 +385,8 @@ export default function CateringPage() {
 
   function setGuests(value: string) {
     set('guests', value)
+    // Tidigaste dagen beror på antalet gäster.
+    clear('deliveryDate')
     const n = Number(value) || 0
     setQuantities((q) => ({ ...q, ...Object.fromEntries(following.map((id) => [id, Math.max(n, packageMin(id))])) }))
   }
@@ -417,7 +441,7 @@ export default function CateringPage() {
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!settings) return
-    const problems = check(form, guests, minGuests, chosenCount, { min: minDate, max: maxDate },
+    const problems = check(form, guests, minGuests, chosenCount, { min: minDate, max: maxDate, tooEarly },
       { on: split, count: shareIds.length, sum: percentSum })
       // Leverans och uppgifter syns först när menyn är vald: deras fel väntar tills dess.
       .filter((p) => (chosenCount > 0 && guests >= minGuests) || [null, 'guests', 'split', 'percent'].includes(p.field))
@@ -790,9 +814,12 @@ export default function CateringPage() {
                 <div className="catering-field">
                   <label className="booking-field">
                     Datum
-                    <DateInput min={minDate} max={maxDate}
+                    <DateInput min={minDate} max={maxDate} keepBeforeMin
                       value={form.deliveryDate} {...field('deliveryDate')}
-                      onChange={(e) => set('deliveryDate', e.target.value)} />
+                      onChange={(e) => {
+                        set('deliveryDate', e.target.value)
+                        set('dateChosen', true)
+                      }} />
                   </label>
                   {fieldError('deliveryDate')}
                 </div>
@@ -804,9 +831,8 @@ export default function CateringPage() {
                   {fieldError('deliveryTime')}
                 </div>
               </div>
-              {quote?.earliestDate && (
-                <p className="order-hint">{`Tidigast ${new Date(`${quote.earliestDate}T12:00:00Z`).toLocaleDateString('sv-SE',
-                  { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Stockholm' })} för ${guests} gäster.`}</p>
+              {quote?.earliestDate && !tooEarly && (
+                <p className="order-hint">{`Tidigast ${dayText(quote.earliestDate)} för ${quote.guests} gäster.`}</p>
               )}
             </fieldset>
             {settings.pickup && settings.delivery && (

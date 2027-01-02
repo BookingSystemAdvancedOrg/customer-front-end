@@ -101,23 +101,30 @@ function todayIso() {
 }
 
 /** Datum som DD/MM/ÅÅÅÅ, med en kalender (veckan börjar på måndag). */
-export function DateInput({ value, onChange, min, max, ...rest }: Common & { min?: string; max?: string }) {
+export function DateInput({ value, onChange, min, max, keepBeforeMin, ...rest }: Common & {
+  min?: string
+  max?: string
+  /** Ett datum före min lämnas ändå till onChange (fältet markeras fel): formuläret säger varför. */
+  keepBeforeMin?: boolean
+}) {
   const [text, setText] = useState(() => formatDate(value))
   const [open, setOpen] = useState(false)
   const wrap = useRef<HTMLSpanElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const close = useRef(() => setOpen(false)).current
 
+  const floor = keepBeforeMin ? undefined : min
+
   // Följ värdet utifrån (t.ex. "Rensa schema") men skriv inte över det som håller på att skrivas.
   useEffect(() => {
     const current = parseDate(text)
-    if ((current && inRange(current, min, max) ? current : '') !== value) setText(formatDate(value))
+    if ((current && inRange(current, floor, max) ? current : '') !== value) setText(formatDate(value))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value])
 
   function update(next: string) {
     const iso = parseDate(next)
-    const ok = iso && inRange(iso, min, max) ? iso : ''
+    const ok = iso && inRange(iso, floor, max) ? iso : ''
     setText(iso && /^\d{4}-/.test(next) ? formatDate(iso) : next)
     onChange({ target: { value: ok } })
   }
@@ -286,7 +293,8 @@ function Calendar({
   onClose: () => void
 }) {
   const today = todayIso()
-  const start = selected || (min && min > today ? min : today)
+  // Ett valt datum före min går inte att fokusera (dagen är avstängd): börja då på min.
+  const start = selected && (!min || selected >= min) ? selected : min && min > today ? min : today
   const [view, setView] = useState({ y: +start.slice(0, 4), m: +start.slice(5, 7) })
   const [focus, setFocus] = useState(start)
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
