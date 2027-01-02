@@ -3,6 +3,7 @@ import { apiGet, ApiError } from '../../shared/api'
 import { prefetchTexts } from '../../shared/lang/loads'
 import { availabilityLabels } from '../../shared/locationApi'
 import type { BusinessHours } from '../../shared/locationApi'
+import { formatOre } from '../../shared/money'
 
 /**
  * Klient mot backendens PUBLIKA meny-endpoint (openapi.yaml, Menu-taggen):
@@ -240,6 +241,12 @@ export function groupByCategory(
 /** Pris i öre från menyns kronor (servern räknar likadant). */
 export function ore(price: number): number {
   return Math.round(price * 100)
+}
+
+/** Priset på menyn och i beställningen: "från" när ett tillval kan ändra det. */
+export function dishPriceLabel(dish: Pick<PublicMenuItem, 'price' | 'options'>): string {
+  const price = formatOre(ore(dish.price))
+  return dish.options?.length ? `från ${price}` : price
 }
 
 /** Tillvalens pristillägg i öre för gästens val (servern räknar likadant). */

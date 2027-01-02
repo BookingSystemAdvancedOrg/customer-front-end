@@ -35,7 +35,9 @@
 .btn-secondary,
 .btn.ghost,
 .btn.small {
-  background: var(--fill);
+  /* Tyst men synlig: tonen mot papperet, ingen kant. Räknas där knappen står,
+     så att kvittots ljusa yta i mörkt läge får sin egen. */
+  background: color-mix(in srgb, var(--ink) 14%, var(--surface));
   color: var(--ink);
 }
 
@@ -71,7 +73,7 @@
   .btn-secondary:hover:not(:disabled),
   .btn.ghost:hover:not(:disabled),
   .btn.small:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--fill) 90%, var(--ink));
+    background: color-mix(in srgb, var(--ink) 21%, var(--surface));
   }
 }
 
