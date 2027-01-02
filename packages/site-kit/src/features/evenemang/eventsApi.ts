@@ -108,6 +108,8 @@ export interface TicketView {
   pendingTransferId?: string
   pendingTransfer?: PendingTransfer
   resale?: ResaleState
+  /** Biljetten togs emot som gåva: vid vidareförsäljning går pengarna till köparen, inte till innehavaren. */
+  gifted?: boolean
 }
 
 export interface TicketPageData {

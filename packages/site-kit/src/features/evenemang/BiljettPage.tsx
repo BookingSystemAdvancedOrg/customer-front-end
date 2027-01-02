@@ -45,9 +45,10 @@ const STATUS: Record<TicketStatus, { label: string; tone: ChipTone }> = {
  * läggas ut till försäljning på restaurangens evenemangssida, alltid till
  * samma pris som den köptes för (K20 kind resale); den kan tas tillbaka tills
  * någon betalar (K22). När den sålts är den gamla biljetten ogiltig och
- * pengarna går tillbaka till säljarens kort. Wallet-knapparna (K19) visas per
- * giltig biljett bara när servern säger att Apple respektive Google Wallet
- * finns (av som standard).
+ * pengarna går tillbaka till säljarens kort; för en biljett man fått som gåva
+ * (gifted) går de till den som köpte den, och det säger sidan. Wallet-knapparna
+ * (K19) visas per giltig biljett bara när servern säger att Apple respektive
+ * Google Wallet finns (av som standard).
  */
 export default function BiljettPage() {
   const { hash } = useLocation()
@@ -155,7 +156,7 @@ function TicketCard({ token, ticket, n, count, data, onChanged }: {
       {ticket.status === 'refunded' ? <p className="evenemang-ticket-line">Biljetten är återbetald och gäller inte längre.</p> : null}
       {ticket.status === 'void' && ticket.resale === 'sold' ? (
         <p className="evenemang-ticket-line">
-          Biljetten är såld vidare och gäller inte längre. Pengarna går tillbaka till kortet den betalades med inom några bankdagar.
+          {`Biljetten är såld vidare och gäller inte längre. Pengarna går tillbaka till ${ticket.gifted ? 'den som köpte biljetten, inte till dig,' : 'kortet den betalades med'} inom några bankdagar.`}
         </p>
       ) : null}
       {ticket.status === 'void' && ticket.resale !== 'sold' ? <p className="evenemang-ticket-line">Biljetten gäller inte.</p> : null}
@@ -240,8 +241,8 @@ function Transfer({ token, ticket, giftOpen, resaleOpen, onChanged }: {
         <div className="evenemang-gift">
           <p className="evenemang-ticket-line evenemang-ticket-line--mono">
             {paying
-              ? `Någon håller på att betala för biljetten (${kr(pending.priceOre / 100)}). Den kan inte tas tillbaka just nu.`
-              : `Biljetten är till salu för ${kr(pending.priceOre / 100)} på restaurangens evenemangssida. Den gäller här tills någon har köpt den; då får du pengarna tillbaka till kortet.`}
+              ? `Någon håller på att betala för biljetten (${kr(pending.priceOre / 100)}). Den kan inte tas tillbaka just nu.${ticket.gifted ? ' Pengarna går tillbaka till den som köpte biljetten, inte till dig.' : ''}`
+              : `Biljetten är till salu för ${kr(pending.priceOre / 100)} på restaurangens evenemangssida. Den gäller här tills någon har köpt den; då ${ticket.gifted ? 'går pengarna tillbaka till den som köpte biljetten, inte till dig' : 'får du pengarna tillbaka till kortet'}.`}
           </p>
           {error ? <Bar variant="banner" tone="danger">{error}</Bar> : null}
           <Button size="sm" busy={busy} busyLabel="Tar bort…" disabled={paying}
@@ -281,7 +282,7 @@ function Transfer({ token, ticket, giftOpen, resaleOpen, onChanged }: {
     return (
       <div className="evenemang-gift" role="group" aria-labelledby={`salj-${ticket.ticketId}`}>
         <p className="evenemang-ticket-line" id={`salj-${ticket.ticketId}`}>
-          {`Biljetten läggs ut för ${kr(price / 100)}, samma pris som du betalade. Den syns på restaurangens evenemangssida och kan köpas av vem som helst. När någon betalar slutar din biljett gälla och ${kr(price / 100)} går tillbaka till kortet du betalade med.`}
+          {`Biljetten läggs ut för ${kr(price / 100)}, samma pris som ${ticket.gifted ? 'den köptes för' : 'du betalade'}. Den syns på restaurangens evenemangssida och kan köpas av vem som helst. När någon betalar slutar din biljett gälla och ${kr(price / 100)} går tillbaka till ${ticket.gifted ? 'den som köpte biljetten, inte till dig' : 'kortet du betalade med'}.`}
         </p>
         {error ? <Bar variant="banner" tone="danger">{error}</Bar> : null}
         <p className="evenemang-actions">
